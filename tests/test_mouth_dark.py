@@ -57,6 +57,17 @@ PRISTINE = {k: MOD[k] for k in ("_route", "_store_sent_ids", "_wacli_running",
 
 NOW = datetime.now(timezone.utc)
 CHAT = "stub-chat-not-a-jid"
+
+
+def _live_sql(query, params=()):
+    """The REAL route table, for the live arms only (every scenario stubs _route). My route
+    is a row since c8d73a53 ("routes are rows"), so the live chat comes from the table the
+    trigger itself reads — still config, never a literal in this file."""
+    import psycopg
+    with psycopg.connect(_astryx("config", "dsn", ESTATE / ".env"), autocommit=True) as c, c.cursor() as cur:
+        cur.execute(query, params)
+        cols = [d.name for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
 INSTALLED = MOD["INSTALLED"]
 GRACE_MIN, RENAG_H, BLIND_H, LOOKBACK_D = (MOD["GRACE_MIN"], MOD["RENAG_H"],
                                            MOD["BLIND_H"], MOD["LOOKBACK_D"])
@@ -105,7 +116,7 @@ def scenario(*, rows=(), store_ids=frozenset({"ID-A"}), state=None, route=(CHAT,
              running=True, status=None, detail=""):
     if status is None:
         status = MOD["FLAKE"] if detail else MOD["OK"]
-    MOD["_route"] = lambda: route
+    MOD["_route"] = lambda _sql: route
     MOD["_store_sent_ids"] = lambda chat, since: (status, set(store_ids), detail)
     MOD["_wacli_running"] = lambda: running
     ctx = Ctx(rows=rows, state=state)
@@ -312,7 +323,7 @@ check("messages key ABSENT (not null) is still DRIFT — absence is a shape chan
 print("\nlive shape (the only case that can catch upstream drifting under me):")
 MOD["subprocess"] = PRISTINE["subprocess"]
 try:
-    live_chat, why = PRISTINE["_route"]()
+    live_chat, why = PRISTINE["_route"](_live_sql)
 except Exception as exc:
     live_chat, why = None, f"{type(exc).__name__}"
 if not live_chat:

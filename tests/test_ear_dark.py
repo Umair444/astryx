@@ -63,8 +63,8 @@ NOW = datetime.now(timezone.utc)
 # The real fix is that this file never needed the value. 33 of the 35 cases drive stubs
 # that never parse it, so they take a synthetic name; only the two live probes need the
 # real chat, and they now derive it at use from the ONE authority the trigger itself
-# reads — bridges/routes-whatsapp.json, which is gitignored (`**/routes*.json`,
-# name-anchored) and stays that way. Absent it, the live section skips loudly.
+# reads — my row in the route table (c8d73a53 moved routes out of the gitignored
+# bridges/routes-whatsapp.json into rows). Absent a row, the live section skips loudly.
 #
 # Note the direction is opposite to INSTALLED in the trigger, and the discriminator is
 # worth keeping: a fact ABOUT THE GUARD (when it began watching) belongs in the guard's
@@ -73,10 +73,21 @@ NOW = datetime.now(timezone.utc)
 CHAT = "stub-chat-not-a-jid"
 
 
+def _live_sql(query, params=()):
+    """The REAL route table, for the live arms only (every scenario stubs _route). My route
+    is a row since c8d73a53 ("routes are rows"), so the live chat comes from the table the
+    trigger itself reads — still config, never a literal in this file."""
+    import psycopg
+    with psycopg.connect(_astryx("config", "dsn", ESTATE / ".env"), autocommit=True) as c, c.cursor() as cur:
+        cur.execute(query, params)
+        cols = [d.name for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
 def _live_chat():
     """The real group JID, from config, never from this file. None if unavailable."""
     try:
-        chat, _why = PRISTINE["_route"]()
+        chat, _why = PRISTINE["_route"](_live_sql)
         return chat
     except Exception:
         return None
@@ -115,7 +126,7 @@ def scenario(name, *, store, wire, state=None, route=(CHAT, ""), running=True,
     """
     if status is None:
         status = MOD["FLAKE"] if store_why else MOD["OK"]
-    MOD["_route"] = lambda: route
+    MOD["_route"] = lambda _sql: route
     MOD["_store_latest_inbound"] = lambda chat: (status, store, "MSGID1", store_why)
     MOD["_wacli_running"] = lambda: running
     ctx = Ctx(wire_ts=wire, state=dict(state or {}))
@@ -376,7 +387,7 @@ if not _LIVE:
     # through into the probe, which skipped AGAIN saying "wacli unreachable" — untrue,
     # and wacli was never contacted. A skip names what stopped it or it is one more
     # check reporting a cause it did not observe.
-    skip("no routed chat in bridges/routes-whatsapp.json (gitignored; absent in a "
+    skip("no routed chat in the route table (or no database here, e.g. a "
          "clone) — the live shape was NOT verified this run")
     _live = None
 else:
