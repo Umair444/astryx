@@ -12,6 +12,7 @@ and reported to its agent as a broken trigger. (Learned the loud way, 08-13.)
 Run: venv/bin/python tests/test_ear_dark.py    (also wired into devtools/check.sh)
 """
 import json
+import re
 import runpy
 import sys
 from datetime import datetime, timedelta, timezone
@@ -85,12 +86,15 @@ def _live_sql(query, params=()):
 
 
 def _live_chat():
-    """The real group JID, from config, never from this file. None if unavailable."""
+    """(chat, why) for the real group, from the route table, never from this file.
+    why is None when there is NO DATABASE here (a skip); a reachable database that names
+    no chat is a FAIL in the live section, not a skip (a3 #68088 R-2: a reader that never
+    reads the table must not pass on the tree that has one)."""
     try:
-        chat, _why = PRISTINE["_route"](_live_sql)
-        return chat
+        _live_sql("SELECT 1 AS ok")
     except Exception:
-        return None
+        return None, None
+    return PRISTINE["_route"](_live_sql)
 
 
 fails = []
@@ -379,15 +383,78 @@ check("a window of only-filtered-out messages is quiet, NOT drift",
 # Everything above this line is conformance-to-SELF: I hand-wrote those fixtures from my
 # own reading of wacli, so the parser and the test agree with each other and would go on
 # agreeing after upstream changed. This case is the only one that pins either to reality.
+
+# --- _route itself, called DIRECTLY (every scenario above stubs it) ------------------
+# a3 #68088: with only the live happy path calling the real reader, the rules this reader
+# exists to hold (enabled-truthy, the standing/live filter, errors that propagate) could be
+# reverted under a green run. These arms call the pristine function with fake rows.
+print("\n_route reads the route table the way the bridge does (called directly):")
+_real_route = PRISTINE["_route"]
+
+
+def _fake(rows, seen=None):
+    def sql(query, params=()):
+        if seen is not None:
+            seen.append((query, params))
+        return [dict(r) for r in rows]
+    return sql
+
+
+class _Boom(Exception):
+    pass
+
+
+def _raising(query, params=()):
+    raise _Boom("database blip")
+
+
+def _norm(q):
+    return re.sub(r"\s+", " ", q).lower()
+
+
+_seen = []
+_real_route(_fake([], _seen))
+_q, _p = _seen[0] if _seen else ("", ())
+check("the query reads standing, live whatsapp rows for ME (the bridge's filter)",
+      all(s in _norm(_q) for s in ("from route", "channel = 'whatsapp'", "agent = %s",
+                                   "purpose = 'standing'",
+                                   "(expires_at is null or expires_at > now())"))
+      and tuple(_p) == (MOD["ME"],), f"got {_q!r} {_p!r}")
+try:
+    _r = _real_route(_raising)
+    check("a database error PROPAGATES (a crashed check, never a made-up reason)", False,
+          f"returned {_r!r}")
+except _Boom:
+    check("a database error PROPAGATES (a crashed check, never a made-up reason)", True)
+
+_c, _w = _real_route(_fake([]))
+check("no row -> deaf, NO standing route", _c is None and "NO standing" in _w, f"got {_c!r} {_w!r}")
+_c, _w = _real_route(_fake([{"chat": "c", "rule": {}}]))
+check("`enabled` ABSENT -> DISABLED (the bridge keeps only truthy enabled)",
+      _c is None and "DISABLED" in _w, f"got {_c!r} {_w!r}")
+_c, _w = _real_route(_fake([{"chat": "c", "rule": {"enabled": False}}]))
+check("enabled false -> DISABLED", _c is None and "DISABLED" in _w, f"got {_c!r} {_w!r}")
+_c, _w = _real_route(_fake([{"chat": "a", "rule": {"enabled": False}},
+                            {"chat": "b", "rule": {"enabled": True}}]))
+check("a disabled row then an enabled one -> the ENABLED row's chat", _c == "b", f"got {_c!r} {_w!r}")
+_c, _w = _real_route(_fake([{"chat": "", "rule": {"enabled": True}}]))
+check("enabled but no chat -> says it carries no chat", _c is None and "no chat" in _w,
+      f"got {_c!r} {_w!r}")
+_c, _w = _real_route(_fake([{"chat": "c", "rule": '{"enabled": true}'}]))
+check("rule as a JSON STRING is parsed", _c == "c", f"got {_c!r} {_w!r}")
+
 print("\nlive shape (the fixtures are my reading of wacli; this asks wacli):")
-_LIVE = _live_chat()
+_LIVE, _LIVE_WHY = _live_chat()
 _probe = PRISTINE["subprocess"].run
-if not _LIVE:
+if not _LIVE and _LIVE_WHY is not None:
+    check("the reachable route table names my chat", False, _LIVE_WHY)
+    _live = None
+elif not _LIVE:
     # Report the reason that actually held. The first draft skipped here and then fell
     # through into the probe, which skipped AGAIN saying "wacli unreachable" — untrue,
     # and wacli was never contacted. A skip names what stopped it or it is one more
     # check reporting a cause it did not observe.
-    skip("no routed chat in the route table (or no database here, e.g. a "
+    skip("no database here (e.g. a "
          "clone) — the live shape was NOT verified this run")
     _live = None
 else:
@@ -451,4 +518,4 @@ elif skips:
 else:
     verdict = "all green (every case ran)"
 print("\n" + verdict)
-sys.exit(1 if fails else 0)
+sys.exit(1 if fails else 77 if skips else 0)   # 77 = SKIP, as in test_mouth_dark

@@ -19,6 +19,7 @@ reads, and skips loudly when that is absent.
 Run: venv/bin/python tests/test_mouth_dark.py
 """
 import json
+import re
 import runpy
 import sys
 from datetime import datetime, timedelta, timezone
@@ -320,14 +321,73 @@ check("messages key ABSENT (not null) is still DRIFT — absence is a shape chan
       st == MOD["DRIFT"], f"got {st} {ids}")
 
 # --- live shape: pin the parser to what wacli ACTUALLY emits today -----------
+
+# --- _route itself, called DIRECTLY (every scenario above stubs it) ------------------
+# a3 #68088: with only the live happy path calling the real reader, the rules this reader
+# exists to hold (enabled-truthy, the standing/live filter, errors that propagate) could be
+# reverted under a green run. These arms call the pristine function with fake rows.
+print("\n_route reads the route table the way the bridge does (called directly):")
+_real_route = PRISTINE["_route"]
+
+
+def _fake(rows, seen=None):
+    def sql(query, params=()):
+        if seen is not None:
+            seen.append((query, params))
+        return [dict(r) for r in rows]
+    return sql
+
+
+class _Boom(Exception):
+    pass
+
+
+def _raising(query, params=()):
+    raise _Boom("database blip")
+
+
+def _norm(q):
+    return re.sub(r"\s+", " ", q).lower()
+
+
+_seen = []
+_real_route(_fake([], _seen))
+_q, _p = _seen[0] if _seen else ("", ())
+check("the query reads standing, live whatsapp rows for ME (the bridge's filter)",
+      all(s in _norm(_q) for s in ("from route", "channel = 'whatsapp'", "agent = %s",
+                                   "purpose = 'standing'",
+                                   "(expires_at is null or expires_at > now())"))
+      and tuple(_p) == (MOD["ME"],), f"got {_q!r} {_p!r}")
+try:
+    _r = _real_route(_raising)
+    check("a database error PROPAGATES (a crashed check, never a made-up reason)", False,
+          f"returned {_r!r}")
+except _Boom:
+    check("a database error PROPAGATES (a crashed check, never a made-up reason)", True)
+
+_c, _w = _real_route(_fake([{"chat": "c", "rule": {"enabled": False}}]))
+check("a DISABLED row still names my chat (all this guard needs)", _c == "c", f"got {_c!r} {_w!r}")
+_c, _w = _real_route(_fake([]))
+check("no row -> NO standing route (the check cannot run)", _c is None and "NO standing" in _w,
+      f"got {_c!r} {_w!r}")
+_c, _w = _real_route(_fake([{"chat": "", "rule": {}}]))
+check("no chat -> says it carries no chat", _c is None and "no chat" in _w, f"got {_c!r} {_w!r}")
+
 print("\nlive shape (the only case that can catch upstream drifting under me):")
 MOD["subprocess"] = PRISTINE["subprocess"]
 try:
-    live_chat, why = PRISTINE["_route"](_live_sql)
+    _live_sql("SELECT 1 AS ok")
+    _db = True
 except Exception as exc:
-    live_chat, why = None, f"{type(exc).__name__}"
+    _db, live_chat, why = False, None, f"no database here ({type(exc).__name__})"
+if _db:
+    live_chat, why = PRISTINE["_route"](_live_sql)
+    if not live_chat:
+        # a reachable table that names no chat is a broken reader or a lost route, not a skip
+        check("the reachable route table names my chat", False, why)
 if not live_chat:
-    skip(f"no live route available ({why}) — the parser was NOT checked against real wacli")
+    if not _db:      # (a reachable table with no chat already FAILED above)
+        skip(f"no live route available ({why}) — the parser was NOT checked against real wacli")
 else:
     st, ids, detail = _store_sent_ids(live_chat, NOW - timedelta(days=LOOKBACK_D))
     if st == MOD["FLAKE"]:
