@@ -32,7 +32,7 @@ from contextlib import asynccontextmanager
 import asyncpg
 from fastapi import FastAPI
 
-from .common import env, listen
+from .common import REPO, env, listen
 from astryx.core import arun, charter
 
 DSN = env("ASTRYX_DSN")
@@ -152,14 +152,37 @@ async def deaf_watch():
                 "AND to_agent = ANY($1::text[]) AND ts < now() - make_interval(mins => $2) GROUP BY to_agent ORDER BY to_agent",
                 sorted(RESIDENTS), DEAF_MIN)
             deaf = tuple(r["to_agent"] for r in rows)
+            # a resident whose latest arun turn is HELD for a cause that does not clear by itself (a failed sign-in,
+            # billing): its mail waits inside arun while the astryx rows read delivered, so the pending check above never
+            # sees it (abstractor, after 1.4.1). Rate limits and overload clear on their own and are left out.
+            held = []
+            for name in sorted(RESIDENTS):
+                page = await hub.resource(f"rt://agent/{name}/turns?limit=1") or {}
+                t = (page.get("turns") or [None])[0]
+                if t and t.get("stop_reason") == "held" and any(k in (t.get("error") or "") for k in ("authentication_failed", "billing_error", "oauth_org_not_allowed")):
+                    held.append((name, (t.get("error") or "")[:160]))
+            deaf = tuple(sorted(set(deaf) | {n for n, _ in held}))
             state["deaf"] = list(deaf)
             now = asyncio.get_running_loop().time()
             if deaf and (deaf != said or now - at >= RENAG_MIN * 60):
                 to = "owner" if "seed" in deaf else "seed"
-                lines = "; ".join(f"{r['to_agent']}: {r['n']} row(s), oldest {r['oldest']:%H:%M}" for r in rows)
+                healed = ""
+                if deaf != said:
+                    # self-heal once per deaf SET (abstractor, lens 10b): a deaf ear never comes back by itself (the SDK
+                    # does not respawn an MCP server), so a fresh body is tried once; a set that stays deaf after it is
+                    # the next nag's, and a held account is never restarted (a new body cannot fix a login)
+                    tried = []
+                    for r in rows:
+                        p = await asyncio.create_subprocess_exec(str(REPO / "venv" / "bin" / "python"), str(REPO / "scripts" / "arun_move.py"),
+                                                                 "restart", r["to_agent"], stdout=asyncio.subprocess.DEVNULL,
+                                                                 stderr=asyncio.subprocess.DEVNULL)
+                        tried.append(f"{r['to_agent']} rc {await p.wait()}")
+                    healed = f" Restarted once by the bridge: {', '.join(tried)}." if tried else ""
+                lines = "; ".join([f"{r['to_agent']}: {r['n']} row(s), oldest {r['oldest']:%H:%M}" for r in rows]
+                                  + [f"{n}: its arun turn is HELD for the account ({why})" for n, why in held])
                 await pool.execute(
                     "INSERT INTO messages (from_agent, to_agent, thread, intent, body) VALUES ('arun-bridge', $1, 'arun-deaf', 'alert', $2)",
-                    to, f"DEAF on arun (mail pending > {DEAF_MIN} min, the ear is not taking it): {lines}. "
+                    to, f"DEAF on arun (mail pending > {DEAF_MIN} min, the ear is not taking it): {lines}.{healed} "
                         f"Check: journalctl -u arun; the resident's ear (channel/server.mjs ASTRYX_EAR=arun) log; "
                         f"Fix a deaf ear: scripts/arun_move.py restart <agent>; roll back: scripts/arun_move.py back <agent>.")
                 said, at = deaf, now
