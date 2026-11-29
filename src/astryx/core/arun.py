@@ -44,6 +44,9 @@ def resident_args(name: str, charter_path: Path, entry: dict) -> dict:
             break
     return {"name": name, "charter": POINTER.format(name=name), "harness": entry.get("harness") or RESIDENT_HARNESS,
             "model": entry.get("model") or model, "keep": "forever", "pool": name, "max_turn_s": RESIDENT_TURN_S,
+            # its record is astryx's (messages, steps, turns, its transcript); arun keeps no second copy of its words,
+            # which may carry tier content the door released to it alone (review pass 18, S3)
+            "retain": "none",
             "workspace": str(paths.estate(__file__) / "homes" / name)}
 
 

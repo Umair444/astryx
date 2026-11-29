@@ -161,7 +161,7 @@ async def deaf_watch():
                     "INSERT INTO messages (from_agent, to_agent, thread, intent, body) VALUES ('arun-bridge', $1, 'arun-deaf', 'alert', $2)",
                     to, f"DEAF on arun (mail pending > {DEAF_MIN} min, the ear is not taking it): {lines}. "
                         f"Check: journalctl -u arun; the resident's ear (channel/server.mjs ASTRYX_EAR=arun) log; "
-                        f"scripts/arun_move.py status <agent>. Rollback: scripts/arun_move.py back <agent>.")
+                        f"Fix a deaf ear: scripts/arun_move.py restart <agent>; roll back: scripts/arun_move.py back <agent>.")
                 said, at = deaf, now
             elif not deaf and said:
                 said = ()                         # recovered: re-armed, the next deaf set is said at once
