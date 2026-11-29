@@ -340,6 +340,22 @@ Environment=ASTRYX_HOME=$ORGH
 WantedBy=multi-user.target
 EOF
 
+  # the agents runtime (bridges/arun.py): written once the org holds a client token for an arun hub
+  grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && _uw astryx-arun service && cat > "$_UF" <<EOF
+[Unit]
+Description=astryx arun bridge — agents on the agents runtime, their mail over its MCP hub
+After=network.target
+[Service]
+WorkingDirectory=$PWD
+ExecStart=${UEXEC}$PWD/venv/bin/uvicorn bridges.arun:app --host 127.0.0.1 --port ${_UP:-8487}
+Restart=always
+RestartSec=5
+User=$USER
+Environment=ASTRYX_HOME=$ORGH
+[Install]
+WantedBy=multi-user.target
+EOF
+
   # ── 3. senses — one service per present sense (module + a grant) ─────────────
   # A sense is inbound PERCEPTION → org STATE, not the wire. Its presence signal is
   # its MODULE + a charter GRANT (NOT a routes file — a sense never routes to the

@@ -52,7 +52,7 @@ def _tree(agents_dir: Path | None) -> Path:
 #              memory, tools off by default. Invoked via src/astryx/core/station.py, never spawned.
 #   worker     RESERVED — ephemeral but stateful for one bounded job, then dies.
 #   envoy      RESERVED — this org's face to a peer org across federation.
-TYPES = ("resident", "stationed", "worker", "envoy")
+TYPES = ("resident", "stationed", "worker", "envoy", "arun")
 DEFAULT_TYPE = "resident"
 
 
@@ -160,6 +160,10 @@ def agent_type(name: str, agents_dir: Path = AGENTS) -> str | None:
     p = resolve(name, agents_dir)
     if p is None:
         return None
+    if agents_dir == AGENTS:                       # runs on the agents runtime (its runtime.json entry): no tmux body
+        from astryx.core import arun
+        if name in arun.agents():
+            return "arun"
     for line in p.read_text().splitlines():
         if line.startswith("Type:"):
             t = line.split(":", 1)[1].strip().lower()
