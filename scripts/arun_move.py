@@ -242,13 +242,12 @@ async def unconsumed_rows(name: str) -> list[int]:
 def back(name: str):
     if not runtime().get(name, {}).get("resident"):
         die(f"{name} is not a resident on arun")
-    h = hub()
-    print(f"  stop: {asyncio.run(h.tool('agent', {'name': name, 'stop': True}))}")
+    print(f"  stop: {asyncio.run(hub().tool('agent', {'name': name, 'stop': True}))}")
     if not wait(lambda: not ears(name), 60, "its arun ear to go"):
         die(f"{name}: its ear is still alive ({ears(name)}) after the stop; it stays stopped, look before retrying")
     returned = asyncio.run(unconsumed_rows(name))
     print(f"  wakes arun had not consumed, back to pending for the tmux ear: {returned or 'none'}")
-    print(f"  retire: {asyncio.run(h.tool('agent', {'name': name, 'retire': True}))}")
+    print(f"  retire: {asyncio.run(hub().tool('agent', {'name': name, 'retire': True}))}")
     rt = runtime()
     rt.pop(name, None)
     write_runtime(rt)
@@ -263,12 +262,11 @@ def back(name: str):
 def restart(name: str):
     if not runtime().get(name, {}).get("resident"):
         die(f"{name} is not a resident on arun")
-    h = hub()
-    asyncio.run(h.tool("agent", {"name": name, "stop": True}))
+    asyncio.run(hub().tool("agent", {"name": name, "stop": True}))
     if not wait(lambda: not ears(name) and not (asyncio.run(agent_row(name)) or {}).get("warm"), 60, "its body to go"):
         die(f"{name}: an ear is still alive ({ears(name)}); it stays stopped")
     time.sleep(12)                                   # the runtime reaps the stopped body's process (10 s grace)
-    asyncio.run(h.tool("agent", {"name": name, "stop": False}))
+    asyncio.run(hub().tool("agent", {"name": name, "stop": False}))
     if not wait(lambda: any(ear_mode(p) == "arun" for p in ears(name)), 120, "the new ear"):
         die(f"{name}: no ear came back; scripts/arun_move.py back {name}")
     print(f"RESTARTED: {name} (ear {ears(name)})")
