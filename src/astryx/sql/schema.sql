@@ -292,6 +292,16 @@ DO $$ BEGIN
   ALTER TABLE messages ADD CONSTRAINT messages_turn_fk
     FOREIGN KEY (turn_id) REFERENCES turns(id) ON DELETE SET NULL;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- arun (the agents runtime, a separate standard; astryx is one of its clients): an agent whose runtime.json entry says
+-- "runtime": "arun" runs as an rt.agent row, not a tmux resident. bridges/arun.py carries its mail over the hub's MCP
+-- (send/receive). rt_id = the rt.message id a row became (outbound) or came from (inbound): the idempotency key both
+-- ways, and how an inbound reply_to finds the astryx row it answers. arun_cursor = the last rt.message id received.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS rt_id bigint;
+CREATE UNIQUE INDEX IF NOT EXISTS messages_rt_id ON messages (tenant, rt_id) WHERE rt_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS arun_cursor (
+  tenant text   PRIMARY KEY DEFAULT 'astryx',
+  after  bigint NOT NULL DEFAULT 0
+);
 -- The full causal graph: messages.turn_id -> the turn that emitted it;
 -- turns.input_msg_id -> the message that triggered it (soft link). One message is
 -- thus the sender-turn's output and the receiver-turn's input, chaining turns across agents.

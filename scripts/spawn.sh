@@ -100,6 +100,12 @@ if [ "$ATYPE" = "stationed" ]; then
   echo "'$AGENT' is stationed — a stateless claude -p API, not a resident. Invoke it with src/astryx/core/station.py; there is no body to spawn."
   exit 0
 fi
+# An agent whose runtime.json entry says "runtime": "arun" runs on the agents runtime (bridges/arun.py carries its
+# mail): it has no tmux body here, so this is a skip, not a failure (charter.py --type says arun).
+if [ "$ATYPE" = "arun" ]; then
+  echo "'$AGENT' runs on arun (runtime.json) — the agents runtime is its body; bridges/arun.py carries its mail. No tmux to spawn."
+  exit 0
+fi
 # A charter the Claude Code plugin's /astryx:join wrote (its line `Plugin: joined`) belongs to a person's own
 # session on the wire: that session IS its body. Embodying it here (spawn-all, or agent_dark's FIX line) would put
 # a second ear on its doorbell, and a resident body never takes the plugin's one-body lock, so the lock can't
