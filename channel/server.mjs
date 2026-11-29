@@ -15,6 +15,7 @@ import { asker } from './asker.mjs'
 import { reply } from './reply.mjs'
 import { midTask } from './midtask.mjs'
 import { team } from './team.mjs'
+import { EAR, hubSend } from './ear.mjs'
 
 // mode 'repo' (spawn.sh's residents: ASTRYX_AGENT only) is the behaviour this file always had. The Claude Code
 // plugin sets ASTRYX_JOIN_DIR, and then a project that has not run /astryx:join gets a DORMANT server: no database,
@@ -615,9 +616,7 @@ async function pushMessage(row) {
     ? `[redelivered wake · sent ${new Date(row.ts).toISOString()} · the session it was ` +
       `first delivered to ended before taking any turn, so nothing read it]\n${said}`
     : said
-  await mcp.notification({
-    method: 'notifications/claude/channel',
-    params: {
+  const params = {
       content,
       meta: {
         from: `${row.from_agent}@${row.from_org}`, thread: row.thread || '',
@@ -628,11 +627,45 @@ async function pushMessage(row) {
         ...(again ? { redelivered: String(again) } : {}),
         ...(busy ? { mid_task: busy } : {}),
       },
-    },
-  })
+    }
+  if (EAR === 'arun') return hubSend(AGENT, params, `ax-${row.id}`, row.thread)   // throws: the row stays pending
+  await mcp.notification({ method: 'notifications/claude/channel', params })
+}
+
+// ear=arun (review R3): the row is marked delivered only AFTER the hub took it; a failure leaves it pending, and the
+// sweep below offers it again (the key makes a repeat the same rt.message). Permission verdicts never come this way:
+// an agent whose permissions relay through polls is never moved to arun.
+const inflight = new Set()
+async function deliverViaArun(id) {
+  if (inflight.has(id)) return
+  inflight.add(id)
+  try {
+    const r = await pool.query(`SELECT * FROM messages WHERE id=$1 AND status='pending' AND to_agent=$2`, [id, AGENT])
+    const row = r.rows[0]
+    if (!row) return
+    const rt = await pushMessage(row)
+    await pool.query(
+      `UPDATE messages SET status='delivered', delivered_at=now(),
+              delivery = coalesce(delivery, '{}'::jsonb) || jsonb_build_object('via', 'arun', 'rt_id', $3::text)
+        WHERE id=$1 AND status='pending' AND to_agent=$2`, [id, AGENT, String(rt)])
+  } catch (e) {
+    console.error(`[channel] ear=arun: message ${id} not handed to the hub (it stays pending): ${e.message}`)
+  } finally {
+    inflight.delete(id)
+  }
+}
+if (EAR === 'arun') {
+  setInterval(async () => {
+    try {
+      const pend = await pool.query(
+        `SELECT id FROM messages WHERE to_agent=$1 AND to_org='local' AND status='pending' ORDER BY id`, [AGENT])
+      for (const row of pend.rows) await deliverViaArun(row.id)
+    } catch (e) { console.error('[channel] ear=arun sweep failed:', e.message) }
+  }, 30_000)
 }
 
 async function deliverMessage(id) {
+  if (EAR === 'arun') return deliverViaArun(id)
   const r = await pool.query(
     `UPDATE messages SET status='delivered', delivered_at=now()
      WHERE id=$1 AND status='pending' AND to_agent=$2 RETURNING *`, [id, AGENT])
@@ -691,13 +724,12 @@ async function maybePushStep(payload) {
   // step's content under a subscription to someone else (defense in depth, a4 #22117).
   const r = await pool.query(`SELECT * FROM steps WHERE id=$1 AND agent=$2`, [id, agent])
   const s = r.rows[0]; if (!s) return
-  await mcp.notification({
-    method: 'notifications/claude/channel',
-    params: {
-      content: s.content.slice(0, 1500),
-      meta: { kind: 'step', agent: s.agent, step_kind: s.kind, step_id: String(s.id) },
-    },
-  })
+  const params = { content: s.content.slice(0, 1500), meta: { kind: 'step', agent: s.agent, step_kind: s.kind, step_id: String(s.id) } }
+  if (EAR === 'arun') {
+    await hubSend(AGENT, params, `axs-${AGENT}-${s.id}`, null).catch(e => console.error(`[channel] ear=arun: step ${s.id} not sent: ${e.message}`))
+    return
+  }
+  await mcp.notification({ method: 'notifications/claude/channel', params })
 }
 
 // ── a wake delivered into a void is lost FOREVER, so recover it at spawn ────────────

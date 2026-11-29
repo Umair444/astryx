@@ -302,6 +302,9 @@ CREATE TABLE IF NOT EXISTS arun_cursor (
   tenant text   PRIMARY KEY DEFAULT 'astryx',
   after  bigint NOT NULL DEFAULT 0
 );
+-- one cursor per hub client the bridge reads as: 'client' (the bridge's own) and 'ear' (the ears', arun's alerts)
+ALTER TABLE arun_cursor ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT 'client';
+CALL pg_temp.widen_key('arun_cursor', 'arun_cursor_pkey', 'p', '{tenant,name}');
 -- The full causal graph: messages.turn_id -> the turn that emitted it;
 -- turns.input_msg_id -> the message that triggered it (soft link). One message is
 -- thus the sender-turn's output and the receiver-turn's input, chaining turns across agents.

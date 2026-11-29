@@ -106,6 +106,16 @@ async def arms(fx_url, tenant):
         await B.deliver(r)                       # the same row again (a racing bell): the key makes it the same message
         n = rt.execute("SELECT count(*) FROM rt.message WHERE tenant=%s AND to_agent='probe-ax'", (tenant,)).fetchone()[0]
         check("C a repeat send is the same rt.message (key ax-<id>)", n == 1, n)
+        # R1 (review pass 17): mail from one arun agent to another relays from the client's own name, never refused
+        B.AGENTS = {**got, "probe-bx": {"runtime": "arun", "harness": "opencode", "model": "gpt-5.4-nano"}}
+        await B.hub.tool("agent", {"name": "probe-bx", "charter": "b", "harness": "opencode", "model": "gpt-5.4-nano"})
+        mr1 = await B.pool.fetchval("INSERT INTO messages (from_agent, to_agent, body) VALUES ('probe-ax','probe-bx','peer hello') RETURNING id")
+        await B.deliver(await B.pool.fetchrow("SELECT * FROM messages WHERE id=$1", mr1))
+        st1 = await B.pool.fetchrow("SELECT status, rt_id FROM messages WHERE id=$1", mr1)
+        rr1 = rt.execute("SELECT from_agent, body FROM rt.message WHERE id=%s", (st1["rt_id"],)).fetchone() if st1["rt_id"] else None
+        check("R1 arun agent -> arun agent: relayed from 'astryx', the sender named in the body",
+              st1["status"] == "delivered" and rr1 == ("astryx", "[from probe-ax] peer hello"), (dict(st1), rr1))
+        B.AGENTS = got
         # D (+F)
         task = asyncio.create_task(B.inbound())
         await asyncio.sleep(0.5)                 # the long-poll is now open on an empty mailbox

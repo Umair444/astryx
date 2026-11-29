@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Move a RESIDENT between its tmux body and arun (the agents runtime), and back. The ONLY way a resident moves: each
+direction runs in the order that never leaves two ears or none (review pass 17, R4), and refuses what must not move.
+
+    scripts/arun_move.py census           every charter: may it move? (R10: a relay or non-bypass permission mode never does)
+    scripts/arun_move.py status <agent>   its entry, its rt row, its ear, its tmux
+    scripts/arun_move.py move <agent>     tmux -> arun
+    scripts/arun_move.py back <agent>     arun -> tmux
+
+move:  preconditions (a resident charter, permissions bypass, arun up as this user, the ears' token) -> the runtime.json
+       entry -> kill the tmux body -> wait until NO ear of it is alive -> spawn.sh renders its home for arun -> put it
+       to the hub and adopt its last session (session/load continues the conversation) -> restart the bridge -> wait
+       for the warm session AND the new ear.
+back:  stop it on arun -> wait until NO ear of it is alive -> retire it -> drop the entry -> restart the bridge ->
+       spawn.sh (tmux resumes its transcript, the same session arun continued).
+"""
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "src"))
+from astryx import config, paths  # noqa: E402
+from astryx.core import arun, charter  # noqa: E402
+
+ESTATE = paths.estate(__file__)
+RUNTIME = ESTATE / "runtime.json"
+PY = str(REPO / "venv" / "bin" / "python")
+
+
+def die(msg: str):
+    print(f"arun_move: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def wait(pred, deadline: float, what: str) -> bool:
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < deadline:
+        if pred():
+            return True
+        time.sleep(0.5)
+    print(f"arun_move: deadline {deadline:.0f}s passed waiting for {what}", file=sys.stderr)
+    return False
+
+
+def ears(agent: str) -> list[int]:
+    """pids of every channel server whose ASTRYX_AGENT is this agent (tmux's or arun's), read from /proc."""
+    out = []
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            cmd = (d / "cmdline").read_bytes().split(b"\0")
+            if not any(c.endswith(b"channel/server.mjs") for c in cmd):
+                continue
+            env = (d / "environ").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if f"ASTRYX_AGENT={agent}".encode() in env:
+            out.append(int(d.name))
+    return out
+
+
+def ear_mode(pid: int) -> str:
+    try:
+        env = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    except OSError:
+        return "?"
+    return "arun" if b"ASTRYX_EAR=arun" in env else "channel"
+
+
+def tmux_alive(agent: str) -> bool:
+    return subprocess.run(["tmux", "has-session", "-t", f"=ax-{agent}"], capture_output=True).returncode == 0
+
+
+def runtime() -> dict:
+    try:
+        return json.loads(RUNTIME.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_runtime(d: dict):
+    fd, tmp = tempfile.mkstemp(dir=str(ESTATE), prefix=".runtime.json.")
+    with os.fdopen(fd, "w") as f:
+        f.write(json.dumps(d, indent=2, sort_keys=True) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, RUNTIME)
+
+
+def env() -> dict:
+    return config.read_env(ESTATE / ".env")
+
+
+def hub(token_key: str = "ARUN_CLIENT_TOKEN") -> arun.Hub:
+    e = env()
+    if not e.get(token_key):
+        die(f"no {token_key} in .env")
+    return arun.Hub(e.get("ARUN_HUB_URL") or arun.HUB_DEFAULT, e[token_key])
+
+
+async def agent_row(name: str) -> dict | None:
+    return await hub().resource(f"rt://agent/{name}")
+
+
+def eligible(name: str) -> str | None:
+    """None when the agent may move; else why not."""
+    p = charter.resolve(name)
+    if p is None:
+        return "no charter"
+    text = p.read_text()
+    kind = charter.agent_type(name)
+    if kind not in ("resident", "arun"):
+        return f"type {kind}"
+    if any(line.strip() == "Body: none" for line in text.splitlines()):
+        return "Body: none (the org keeps it without a body; that stays as it is)"
+    e = runtime().get(name)
+    if e and e.get("runtime") == "arun" and not e.get("resident"):
+        return "a standalone arun agent, not a resident"
+    if any(line.strip() == "Plugin: joined" for line in text.splitlines()):
+        return "a plugin-joined session is its own body"
+    perm = next((line.split(":", 1)[1].strip() for line in text.splitlines() if line.startswith("Permissions:")), "")
+    if perm:
+        return f"Permissions: {perm} (arun answers every permission request allow_once; only bypass residents move)"
+    return None
+
+
+def last_session(name: str) -> str | None:
+    """The resident's newest Claude Code session whose transcript exists (what spawn.sh resumes)."""
+    tdir = Path.home() / ".claude" / "projects" / str(ESTATE / "homes" / name).replace("/", "-")
+    dsn = env().get("ASTRYX_DSN")
+    sid = subprocess.run(["psql", dsn, "-Atqc", f"SELECT session_id FROM turns WHERE agent = '{name}' AND session_id IS NOT NULL "
+                          "ORDER BY ended_at DESC NULLS LAST LIMIT 1"], capture_output=True, text=True).stdout.strip()
+    if sid and (tdir / f"{sid}.jsonl").is_file():
+        newest = max(tdir.glob("*.jsonl"), key=lambda f: f.stat().st_mtime, default=None)
+        if newest and newest.stem != sid and not newest.name.startswith("agent-") and newest.stat().st_mtime > (tdir / f"{sid}.jsonl").stat().st_mtime:
+            return newest.stem
+        return sid
+    files = sorted((f for f in tdir.glob("*.jsonl") if not f.name.startswith("agent-")), key=lambda f: f.stat().st_mtime)
+    return files[-1].stem if files else None
+
+
+def preflight():
+    if subprocess.run(["systemctl", "is-active", "--quiet", "arun"]).returncode != 0:
+        die("arun.service is not active")
+    user = subprocess.run(["systemctl", "show", "arun", "-p", "User", "--value"], capture_output=True, text=True).stdout.strip()
+    if user != os.environ.get("USER", ""):
+        die(f"arun.service runs as '{user}', not as {os.environ.get('USER')}: session/load, auto-memory and the tmux rollback "
+            "all read this user's ~/.claude (review R7)")
+    if not env().get("ARUN_EAR_TOKEN"):
+        die("no ARUN_EAR_TOKEN in .env (the ears' own client: arun client <tenant> astryx-ear)")
+
+
+def restart_bridge():
+    subprocess.run(["sudo", "systemctl", "restart", "astryx-arun"], check=True)
+    import urllib.request
+    wait(lambda: _ok("http://127.0.0.1:8487/health"), 30, "the bridge")
+
+
+def _ok(url) -> bool:
+    import urllib.request
+    try:
+        return urllib.request.urlopen(url, timeout=2).status == 200
+    except OSError:
+        return False
+
+
+def move(name: str):
+    why = eligible(name)
+    if why:
+        die(f"{name} may not move: {why}")
+    preflight()
+    sid = last_session(name)
+    rt = runtime()
+    rt[name] = {"runtime": "arun", "resident": True}
+    write_runtime(rt)                               # from here spawn.sh and agent_heal never start its tmux again
+    print(f"  entry written; resume session: {sid or 'none (a fresh session)'}")
+    if tmux_alive(name):
+        subprocess.run(["tmux", "kill-session", "-t", f"=ax-{name}"], check=False)
+    if not wait(lambda: not tmux_alive(name) and not ears(name), 30, "its tmux body and ear to go"):
+        die(f"{name}: an ear is still alive ({ears(name)}); the entry stays (no tmux restarts it); look before retrying")
+    print("  tmux body gone, no ear alive")
+    out = subprocess.run([str(REPO / "scripts" / "spawn.sh"), name], capture_output=True, text=True)
+    print("  " + (out.stdout.strip().splitlines() or ["(spawn said nothing)"])[-1])
+    if out.returncode != 0:
+        die(f"spawn.sh failed: {out.stderr.strip()[-300:]}")
+    args = arun.resident_args(name, charter.resolve(name), rt[name])
+    args["stop"] = False
+    if sid:
+        args["session"] = sid
+    r = asyncio.run(hub().tool("agent", args))
+    print(f"  put on arun: {r}")
+    restart_bridge()
+    ok = wait(lambda: any(ear_mode(p) == "arun" for p in ears(name)), 120, "the warm session's ear")
+    row = asyncio.run(agent_row(name)) or {}
+    print(f"  ear: {ears(name)} ({', '.join(ear_mode(p) for p in ears(name))}); rt: keep={row.get('keep')} "
+          f"has_session={row.get('has_session')} stopped={row.get('stopped_at')}")
+    if not ok:
+        die(f"{name}: no arun ear came up; roll back with: scripts/arun_move.py back {name}")
+    print(f"MOVED: {name} runs on arun")
+
+
+def back(name: str):
+    if not runtime().get(name, {}).get("resident"):
+        die(f"{name} is not a resident on arun")
+    h = hub()
+    print(f"  stop: {asyncio.run(h.tool('agent', {'name': name, 'stop': True}))}")
+    if not wait(lambda: not ears(name), 60, "its arun ear to go"):
+        die(f"{name}: its ear is still alive ({ears(name)}) after the stop; it stays stopped, look before retrying")
+    print(f"  retire: {asyncio.run(h.tool('agent', {'name': name, 'retire': True}))}")
+    rt = runtime()
+    rt.pop(name, None)
+    write_runtime(rt)
+    restart_bridge()
+    out = subprocess.run([str(REPO / "scripts" / "spawn.sh"), name], capture_output=True, text=True)
+    print("  " + (out.stdout.strip().splitlines() or ["(spawn said nothing)"])[-1])
+    if out.returncode != 0 or not wait(lambda: tmux_alive(name), 30, "the tmux body"):
+        die(f"spawn.sh: {out.stderr.strip()[-300:]}")
+    print(f"BACK: {name} is a tmux resident again")
+
+
+def status(name: str):
+    e = runtime().get(name)
+    row = asyncio.run(agent_row(name)) if e else None
+    print(json.dumps({"entry": e, "tmux": tmux_alive(name), "ears": {p: ear_mode(p) for p in ears(name)},
+                      "rt": {k: (row or {}).get(k) for k in ("harness", "model", "keep", "has_session", "stopped_at")} if row else None},
+                     indent=2))
+
+
+def census():
+    for n in charter.roster():
+        why = eligible(n)
+        print(f"{'may move' if why is None else 'stays   '}  {n}{'' if why is None else '  (' + why + ')'}")
+
+
+if __name__ == "__main__":
+    cmd, arg = (sys.argv[1:] + ["", ""])[:2]
+    if cmd == "census":
+        census()
+    elif cmd in ("move", "back", "status") and arun.NAME.match(arg or ""):
+        {"move": move, "back": back, "status": status}[cmd](arg)
+    else:
+        print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
+        sys.exit(2)
