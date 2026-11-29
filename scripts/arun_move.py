@@ -205,6 +205,39 @@ def move(name: str):
     print(f"MOVED: {name} runs on arun")
 
 
+# a turn that ended this way marked its span delivered in arun (close_ok, or quarantine); any other did not
+UNCONSUMED = {"stopped", "expired", "error", "timeout", "budget", "infra", "held", None}
+
+
+async def unconsumed_rows(name: str) -> list[int]:
+    """astryx rows the ear handed to arun (delivery.via = arun, rt_id set) that no finished turn consumed: a stop
+    mid-turn leaves them delivered here and pending there. They go back to pending so the tmux ear delivers them."""
+    import asyncpg
+    db = await asyncpg.connect(env()["ASTRYX_DSN"])
+    try:
+        rows = await db.fetch("SELECT id, (delivery->>'rt_id')::bigint AS rt FROM messages WHERE to_agent = $1 AND status = 'delivered' "
+                              "AND delivery->>'via' = 'arun' AND delivery->>'rt_id' ~ '^[0-9]+$' AND delivered_at > now() - interval '14 days'", name)
+        if not rows:
+            return []
+        lo = min(r["rt"] for r in rows)
+        spans, before = [], ""
+        while True:                                  # newest first; page back until the spans are older than every row
+            page = await hub().resource(f"rt://agent/{name}/turns?limit=200{before}") or {}
+            turns = page.get("turns") or []
+            spans += [(t["from_msg_id"], t["to_msg_id"]) for t in turns if t.get("stop_reason") not in UNCONSUMED]
+            if not turns or page.get("next_before") is None or min(t["to_msg_id"] for t in turns) < lo:
+                break
+            before = f"&before={page['next_before']}"
+        back_ids = [r["id"] for r in rows if not any(a <= r["rt"] <= b for a, b in spans)]
+        if back_ids:
+            # a new generation: if it goes to arun again, it is a fresh rt message under a fresh key (review S4)
+            await db.execute("UPDATE messages SET status = 'pending', delivery = delivery || jsonb_build_object('via', 'arun, returned unread on back', "
+                             "'arun_gen', coalesce((delivery->>'arun_gen')::int, 0) + 1) WHERE id = ANY($1::bigint[]) AND status = 'delivered'", back_ids)
+        return back_ids
+    finally:
+        await db.close()
+
+
 def back(name: str):
     if not runtime().get(name, {}).get("resident"):
         die(f"{name} is not a resident on arun")
@@ -212,6 +245,8 @@ def back(name: str):
     print(f"  stop: {asyncio.run(h.tool('agent', {'name': name, 'stop': True}))}")
     if not wait(lambda: not ears(name), 60, "its arun ear to go"):
         die(f"{name}: its ear is still alive ({ears(name)}) after the stop; it stays stopped, look before retrying")
+    returned = asyncio.run(unconsumed_rows(name))
+    print(f"  wakes arun had not consumed, back to pending for the tmux ear: {returned or 'none'}")
     print(f"  retire: {asyncio.run(h.tool('agent', {'name': name, 'retire': True}))}")
     rt = runtime()
     rt.pop(name, None)

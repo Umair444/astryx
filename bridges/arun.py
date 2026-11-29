@@ -111,6 +111,11 @@ async def inbound(h=None, cursor="client", to_seed=False):
         try:
             r = await h.tool("receive", {"after": after, "wait": 25})
             for m in r.get("messages", []):
+                if m["from"] == "astryx-ear":
+                    # an ear's wake (a retired resident's unread mail): already back on the astryx row it came from
+                    # (arun_move.py back), never a second copy of it
+                    after = max(after, m["id"])
+                    continue
                 if to_seed:
                     m = {**m, "to": "seed", "body": f"[arun → astryx-ear, about a resident's mail] {m['body']}"}
                 reply = await pool.fetchval("SELECT id FROM messages WHERE rt_id=$1", m.get("reply_to")) if m.get("reply_to") else None

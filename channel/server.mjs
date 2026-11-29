@@ -15,7 +15,7 @@ import { asker } from './asker.mjs'
 import { reply } from './reply.mjs'
 import { midTask } from './midtask.mjs'
 import { team } from './team.mjs'
-import { EAR, hubSend } from './ear.mjs'
+import { EAR, hubSend, keyOf } from './ear.mjs'
 
 // mode 'repo' (spawn.sh's residents: ASTRYX_AGENT only) is the behaviour this file always had. The Claude Code
 // plugin sets ASTRYX_JOIN_DIR, and then a project that has not run /astryx:join gets a DORMANT server: no database,
@@ -628,7 +628,7 @@ async function pushMessage(row) {
         ...(busy ? { mid_task: busy } : {}),
       },
     }
-  if (EAR === 'arun') return hubSend(AGENT, params, `ax-${row.id}`, row.thread)   // throws: the row stays pending
+  if (EAR === 'arun') return hubSend(AGENT, params, keyOf(row), row.thread)   // throws: the row stays pending
   await mcp.notification({ method: 'notifications/claude/channel', params })
 }
 
