@@ -847,6 +847,10 @@ def handle_stop(cur, agent, h, strip=None):
 
     open_ev = events[start]
     input_prompt = open_ev.get("message", {}).get("content")
+    # a prompt sent over ACP (a resident on arun) is stored as text blocks, not a string: their text IS the prompt
+    # (json.dumps would escape the <channel msg_id="..."> quotes and parse_source would lose the wake's id)
+    if isinstance(input_prompt, list) and input_prompt and all(isinstance(b, dict) and b.get("type") == "text" for b in input_prompt):
+        input_prompt = "\n".join(str(b.get("text", "")) for b in input_prompt)
     if not isinstance(input_prompt, str):
         input_prompt = json.dumps(input_prompt)
     started_at = open_ev.get("timestamp")
