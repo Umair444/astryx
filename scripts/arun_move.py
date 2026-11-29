@@ -6,6 +6,7 @@ direction runs in the order that never leaves two ears or none (review pass 17, 
     scripts/arun_move.py status <agent>   its entry, its rt row, its ear, its tmux
     scripts/arun_move.py move <agent>     tmux -> arun
     scripts/arun_move.py back <agent>     arun -> tmux
+    scripts/arun_move.py restart <agent>  a fresh body on arun, the same session (a deaf ear: the DEAF alarm's fix)
 
 move:  preconditions (a resident charter, permissions bypass, arun up as this user, the ears' token) -> the runtime.json
        entry -> kill the tmux body -> wait until NO ear of it is alive -> spawn.sh renders its home for arun -> put it
@@ -259,6 +260,20 @@ def back(name: str):
     print(f"BACK: {name} is a tmux resident again")
 
 
+def restart(name: str):
+    if not runtime().get(name, {}).get("resident"):
+        die(f"{name} is not a resident on arun")
+    h = hub()
+    asyncio.run(h.tool("agent", {"name": name, "stop": True}))
+    if not wait(lambda: not ears(name) and not (asyncio.run(agent_row(name)) or {}).get("warm"), 60, "its body to go"):
+        die(f"{name}: an ear is still alive ({ears(name)}); it stays stopped")
+    time.sleep(12)                                   # the runtime reaps the stopped body's process (10 s grace)
+    asyncio.run(h.tool("agent", {"name": name, "stop": False}))
+    if not wait(lambda: any(ear_mode(p) == "arun" for p in ears(name)), 120, "the new ear"):
+        die(f"{name}: no ear came back; scripts/arun_move.py back {name}")
+    print(f"RESTARTED: {name} (ear {ears(name)})")
+
+
 def status(name: str):
     e = runtime().get(name)
     row = asyncio.run(agent_row(name)) if e else None
@@ -277,8 +292,8 @@ if __name__ == "__main__":
     cmd, arg = (sys.argv[1:] + ["", ""])[:2]
     if cmd == "census":
         census()
-    elif cmd in ("move", "back", "status") and arun.NAME.match(arg or ""):
-        {"move": move, "back": back, "status": status}[cmd](arg)
+    elif cmd in ("move", "back", "status", "restart") and arun.NAME.match(arg or ""):
+        {"move": move, "back": back, "status": status, "restart": restart}[cmd](arg)
     else:
         print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
         sys.exit(2)
