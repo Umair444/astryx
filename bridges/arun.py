@@ -12,7 +12,15 @@ only place astryx speaks to it, through the hub's MCP alone (src/astryx/core/aru
             the first time this bridge sends from it) -> a wire row (rt_id unique: at-least-once becomes exactly-once
             here), reply_to mapped back to the astryx row it answers -> the cursor (arun_cursor) moves past it
 
-Config (.env): ARUN_HUB_URL (default http://127.0.0.1:8471/mcp), ARUN_CLIENT_TOKEN (the client token; never printed).
+  residents an entry with "resident": true is a RESIDENT whose body is arun (keep=forever, its own pool, its home as
+            its workspace, the claude-resident harness): its EAR is its own channel server (ASTRYX_EAR=arun), so this
+            bridge never delivers its rows (one deliverer per row). It still carries arun's own mail back, and watches
+            for a deaf ear: rows to a resident pending past DEAF_MIN minutes alarm the seed (the owner when the seed is
+            the deaf one), re-nagged on a cadence, keyed on the set (review pass 17, R6). Moves go through
+            scripts/arun_move.py only.
+
+Config (.env): ARUN_CLIENT_TOKEN (the bridge's client token), ARUN_EAR_TOKEN (the ears' own client: mail to
+astryx-ear, arun's alerts about a resident's span, comes back through it); ARUN_HUB_URL overrides the hub's address.
 Run: uvicorn bridges.arun:app --host 127.0.0.1 --port 8487   (repo root)
 """
 
@@ -30,12 +38,17 @@ from astryx.core import arun, charter
 DSN = env("ASTRYX_DSN")
 log = logging.getLogger("arun-bridge")
 AGENTS = arun.agents()
-# the rows this bridge delivers: names are checked by arun.NAME, so they quote safely
-CLAIM = "to_agent IN (" + ",".join(f"'{n}'" for n in sorted(AGENTS)) + ")" if AGENTS else "false"
+RESIDENTS = {n for n, e in AGENTS.items() if e.get("resident") is True}
+DEAF_MIN, RENAG_MIN = 10, 30
+# the rows this bridge delivers (standalone agents only: a resident's ear delivers its own); names are checked by
+# arun.NAME, so they quote safely
+_mine = sorted(set(AGENTS) - RESIDENTS)
+CLAIM = "to_agent IN (" + ",".join(f"'{n}'" for n in _mine) + ")" if _mine else "false"
 
 pool: asyncpg.Pool | None = None
 hub: arun.Hub | None = None
-state = {"synced": [], "sent": 0, "received": 0, "error": None}
+ear_hub: arun.Hub | None = None
+state = {"synced": [], "sent": 0, "received": 0, "error": None, "deaf": []}
 
 
 async def sync_agents():
@@ -44,8 +57,11 @@ async def sync_agents():
         if path is None:
             log.warning("arun: %s has no charter in agents/: not put", name)
             continue
-        args = {"name": name, "charter": path.read_text()}
-        args.update({k: e[k] for k in ("harness", "model", "credential", "pool") if e.get(k)})
+        if name in RESIDENTS:
+            args = arun.resident_args(name, path, e)
+        else:
+            args = {"name": name, "charter": path.read_text()}
+            args.update({k: e[k] for k in ("harness", "model", "credential", "pool") if e.get(k)})
         try:                                       # one bad entry (no model, a harness the runtime lacks) never blocks the rest
             await hub.tool("agent", args)
         except Exception as ex:
@@ -57,7 +73,12 @@ async def sync_agents():
 
 async def deliver(row):
     sender = row["from_agent"] if row["from_org"] == "local" else f"{row['from_agent']}@{row['from_org']}"
-    args = {"from": sender, "to": row["to_agent"], "body": row["body"], "key": f"ax-{row['id']}"}
+    body = row["body"]
+    if row["from_org"] == "local" and row["from_agent"] in AGENTS:
+        # the hub never lets a client speak as an agent (review R1): one arun agent's mail to another goes from the
+        # client's own name, its true sender named in the body
+        sender, body = "astryx", f"[from {row['from_agent']}] {body}"
+    args = {"from": sender, "to": row["to_agent"], "body": body, "key": f"ax-{row['id']}"}
     if row["thread"]:
         args["thread"] = row["thread"]
     try:
@@ -81,12 +102,22 @@ async def sweep():
         await deliver(row)
 
 
-async def inbound():
-    after = await pool.fetchval("SELECT after FROM arun_cursor") or 0
+async def inbound(h=None, cursor="client", to_seed=False):
+    """The hub's mail to the names this client owns -> wire rows. The ears' client (to_seed) owns only astryx-ear:
+    what reaches it is arun's own word about a resident's span (quarantine, bypass), so it goes to the seed."""
+    h = h or hub
+    after = await pool.fetchval("SELECT after FROM arun_cursor WHERE name = $1", cursor) or 0
     while True:
         try:
-            r = await hub.tool("receive", {"after": after, "wait": 25})
+            r = await h.tool("receive", {"after": after, "wait": 25})
             for m in r.get("messages", []):
+                if m["from"] == "astryx-ear":
+                    # an ear's wake (a retired resident's unread mail): already back on the astryx row it came from
+                    # (arun_move.py back), never a second copy of it
+                    after = max(after, m["id"])
+                    continue
+                if to_seed:
+                    m = {**m, "to": "seed", "body": f"[arun → astryx-ear, about a resident's mail] {m['body']}"}
                 reply = await pool.fetchval("SELECT id FROM messages WHERE rt_id=$1", m.get("reply_to")) if m.get("reply_to") else None
                 await pool.execute(
                     "INSERT INTO messages (from_agent, to_agent, thread, intent, body, rt_id, delivery) "
@@ -95,7 +126,8 @@ async def inbound():
                     json.dumps({"reply_to_id": reply}) if reply else None)
                 after = max(after, m["id"])
                 state["received"] += 1
-            await pool.execute("INSERT INTO arun_cursor (after) VALUES ($1) ON CONFLICT (tenant) DO UPDATE SET after=$1", after)
+            await pool.execute("INSERT INTO arun_cursor (name, after) VALUES ($2, $1) ON CONFLICT (tenant, name) DO UPDATE SET after=$1",
+                               after, cursor)
             state["error"] = None
         except asyncio.CancelledError:
             raise
@@ -105,18 +137,54 @@ async def inbound():
             await asyncio.sleep(5)                 # the hub is down: back off, never spin
 
 
+async def deaf_watch():
+    """A resident whose rows sit pending past DEAF_MIN minutes is deaf (its ear crashed, was refused the one-body lock,
+    or holds a bad token), whatever its session looks like. Said to the seed (the owner if the seed is deaf), again
+    every RENAG_MIN minutes while the SET of deaf agents is unchanged and non-empty, at once when it changes."""
+    said, at = (), 0.0
+    while True:
+        await asyncio.sleep(60)
+        if not RESIDENTS:
+            continue
+        try:
+            rows = await pool.fetch(
+                "SELECT to_agent, count(*) n, min(ts) oldest FROM messages WHERE status='pending' AND to_org='local' "
+                "AND to_agent = ANY($1::text[]) AND ts < now() - make_interval(mins => $2) GROUP BY to_agent ORDER BY to_agent",
+                sorted(RESIDENTS), DEAF_MIN)
+            deaf = tuple(r["to_agent"] for r in rows)
+            state["deaf"] = list(deaf)
+            now = asyncio.get_running_loop().time()
+            if deaf and (deaf != said or now - at >= RENAG_MIN * 60):
+                to = "owner" if "seed" in deaf else "seed"
+                lines = "; ".join(f"{r['to_agent']}: {r['n']} row(s), oldest {r['oldest']:%H:%M}" for r in rows)
+                await pool.execute(
+                    "INSERT INTO messages (from_agent, to_agent, thread, intent, body) VALUES ('arun-bridge', $1, 'arun-deaf', 'alert', $2)",
+                    to, f"DEAF on arun (mail pending > {DEAF_MIN} min, the ear is not taking it): {lines}. "
+                        f"Check: journalctl -u arun; the resident's ear (channel/server.mjs ASTRYX_EAR=arun) log; "
+                        f"scripts/arun_move.py status <agent>. Rollback: scripts/arun_move.py back <agent>.")
+                said, at = deaf, now
+            elif not deaf and said:
+                said = ()                         # recovered: re-armed, the next deaf set is said at once
+        except Exception as ex:
+            log.warning("arun: deaf watch: %s", ex)
+
+
 @asynccontextmanager
 async def lifespan(_):
     global pool, hub
     pool = await asyncpg.create_pool(DSN, min_size=1, max_size=3)
-    hub = arun.Hub(env("ARUN_HUB_URL", "http://127.0.0.1:8471/mcp"), env("ARUN_CLIENT_TOKEN"))
+    hub = arun.Hub(env("ARUN_HUB_URL", arun.HUB_DEFAULT), env("ARUN_CLIENT_TOKEN"))
     try:
         await sync_agents()
     except Exception as ex:
         state["error"] = f"agent sync: {str(ex)[:300]}"
         log.warning("arun: %s", state["error"])
-    tasks = [asyncio.create_task(inbound())]
-    if AGENTS:
+    tasks = [asyncio.create_task(inbound()), asyncio.create_task(deaf_watch())]
+    if env("ARUN_EAR_TOKEN"):
+        global ear_hub
+        ear_hub = arun.Hub(env("ARUN_HUB_URL", arun.HUB_DEFAULT), env("ARUN_EAR_TOKEN"))
+        tasks.append(asyncio.create_task(inbound(ear_hub, "ear", to_seed=True)))
+    if _mine:
         await sweep()
         tasks.append(asyncio.create_task(listen(DSN, CLAIM, deliver, lambda _ev: asyncio.sleep(0), on_idle=sweep)))
     yield

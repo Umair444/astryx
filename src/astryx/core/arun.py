@@ -9,7 +9,9 @@ entry says "runtime": "arun" (never through '*': moving an agent is one delibera
 harness/model/credential name the runtime's harness spec, model and credential row (not astryx's vault). spawn.sh
 starts no tmux for such an agent; bridges/arun.py syncs its charter and carries its mail both ways.
 
-    python src/astryx/core/arun.py on <agent>     exit 0 when the agent runs on arun, 1 otherwise
+    python src/astryx/core/arun.py on <agent>        exit 0 when the agent runs on arun, 1 otherwise
+    python src/astryx/core/arun.py resident <agent>  exit 0 when it is a RESIDENT on arun ("resident": true)
+    python src/astryx/core/arun.py ear <.mcp.json>   mark a home's astryx server as an arun ear (spawn.sh)
 """
 
 import json
@@ -21,6 +23,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from astryx import paths  # noqa: E402
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+HUB_DEFAULT = "http://127.0.0.1:8471/mcp"
+RESIDENT_HARNESS = "claude-resident"
+RESIDENT_TURN_S = 4 * 3600          # a resident's real turns run past 15 min (review R2: p99 20 min, max < 1 h)
+
+# what arun holds as a resident's charter: the real one is CLAUDE.md in its home, read by the harness itself
+POINTER = ("You are {name}, a resident of this astryx org. Your charter, the org's law and your methods are CLAUDE.md in "
+           "your working directory, as always. Your mail arrives as <channel source=\"astryx\" ...> tags exactly as before; "
+           "act on them with your astryx tools and reply with the astryx `send` tool (to = the tag's from, thread = its "
+           "thread). Never reply to telemetry (kind=\"step\").")
+
+
+def resident_args(name: str, charter_path: Path, entry: dict) -> dict:
+    """The hub `agent` arguments for a resident on arun: its home is its workspace, its own pool (one process, as a
+    tmux body was), forever, the charter's Model: line. The session is never touched here: arun_move.py adopts it."""
+    model = "opus"
+    for line in charter_path.read_text().splitlines():
+        if line.startswith("Model:"):
+            model = line.split(":", 1)[1].strip() or model
+            break
+    return {"name": name, "charter": POINTER.format(name=name), "harness": entry.get("harness") or RESIDENT_HARNESS,
+            "model": entry.get("model") or model, "keep": "forever", "pool": name, "max_turn_s": RESIDENT_TURN_S,
+            "workspace": str(paths.estate(__file__) / "homes" / name)}
 
 
 def agents(runtime: dict | None = None) -> dict[str, dict]:
@@ -62,9 +86,36 @@ class Hub:
             raise HubError(f"{name}: {text}")
         return res.get("structuredContent") or (json.loads(text) if text.startswith("{") else {})
 
+    async def resource(self, uri: str) -> dict | None:
+        """resources/read -> the resource's JSON (None when the hub has no such resource)."""
+        self.n += 1
+        r = await self.http.post(self.url, headers={"Authorization": f"Bearer {self.token}"},
+                                 json={"jsonrpc": "2.0", "id": self.n, "method": "resources/read", "params": {"uri": uri}})
+        v = r.json() if r.status_code == 200 else {}
+        if "error" in v or "result" not in v:
+            return None
+        text = (v["result"].get("contents") or [{}])[0].get("text", "")
+        return json.loads(text) if text.startswith("{") else None
+
+
+def mark_ear(mcp_json: Path) -> None:
+    """The home's astryx server becomes an arun ear holding the one-body lock (review R4): atomically rewritten."""
+    d = json.loads(mcp_json.read_text())
+    srv = d["mcpServers"]["astryx"]
+    srv["env"] = {**(srv.get("env") or {}), "ASTRYX_EAR": "arun", "ASTRYX_ONE_BODY": "1"}
+    tmp = mcp_json.with_name(mcp_json.name + ".arun")
+    tmp.write_text(json.dumps(d, indent=2) + "\n")
+    tmp.chmod(mcp_json.stat().st_mode & 0o777)
+    tmp.replace(mcp_json)
+
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "on":
         sys.exit(0 if sys.argv[2] in agents() else 1)
+    if len(sys.argv) == 3 and sys.argv[1] == "resident":
+        sys.exit(0 if agents().get(sys.argv[2], {}).get("resident") is True else 1)
+    if len(sys.argv) == 3 and sys.argv[1] == "ear":
+        mark_ear(Path(sys.argv[2]))
+        sys.exit(0)
     print(__doc__.strip().splitlines()[-1].strip(), file=sys.stderr)
     sys.exit(2)

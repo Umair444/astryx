@@ -102,9 +102,17 @@ if [ "$ATYPE" = "stationed" ]; then
 fi
 # An agent whose runtime.json entry says "runtime": "arun" runs on the agents runtime (bridges/arun.py carries its
 # mail): it has no tmux body here, so this is a skip, not a failure (charter.py --type says arun).
+# A RESIDENT on arun ("resident": true in its entry) is rendered exactly as a tmux resident (CLAUDE.md, .mcp.json,
+# settings.json and its hooks, its triggers), its ear marked ASTRYX_EAR=arun with the one-body lock, and is NOT
+# launched: arun runs it (scripts/arun_move.py moves it, never this file).
+ARUN_RES=""
 if [ "$ATYPE" = "arun" ]; then
-  echo "'$AGENT' runs on arun (runtime.json) — the agents runtime is its body; bridges/arun.py carries its mail. No tmux to spawn."
-  exit 0
+  if "$PY" "$ROOT/src/astryx/core/arun.py" resident "$AGENT"; then
+    ARUN_RES=1
+  else
+    echo "'$AGENT' runs on arun (runtime.json) — the agents runtime is its body; bridges/arun.py carries its mail. No tmux to spawn."
+    exit 0
+  fi
 fi
 # A charter the Claude Code plugin's /astryx:join wrote (its line `Plugin: joined`) belongs to a person's own
 # session on the wire: that session IS its body. Embodying it here (spawn-all, or agent_dark's FIX line) would put
@@ -120,7 +128,7 @@ fi
 # the two-seed incident of 2026-07-25 (a full day of "lost" owner messages);
 # this guard retires the class.
 # (ASTRYX_AGENT is ENV, invisible to pgrep -f — read /proc/<pid>/environ)
-if [ -z "$RENDER" ] && ! tmux has-session -t "=ax-$AGENT" 2>/dev/null; then
+if [ -z "$RENDER" ] && [ -z "$ARUN_RES" ] && ! tmux has-session -t "=ax-$AGENT" 2>/dev/null; then
   for pid in $(pgrep -f 'channel/server.mjs' 2>/dev/null); do
     # several orgs: an agent NAME is per org (S3b), so only a body of THIS org's agent (its HOME carried) counts
     envl=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null || true)
@@ -175,6 +183,9 @@ CK=$(printf '%s' "$AGENT" | cksum | cut -d' ' -f1)
   'nightly review: FIRST read the org''s shipping log — query_thread(''org-news'') — new capabilities land daily and change what is possible for you. THEN read your own day (query_steps yourself), ask what you should have done better and what tool, trigger, or skill you lack, and take ONE concrete growth action: build it, file it as a goal, or propose it to seed (dedup against org-news first — what you lack may already exist). This review is also YOURS: informed by what the org has become, you are free to reshape who you are — personality, interests, boundaries, any SHELL section of your charter — via self_edit, exactly as far as the understanding moves you. The org grows because you do.')
   ON CONFLICT (tenant, agent, name) DO NOTHING" 2>/dev/null || true
 
+if [ -n "$ARUN_RES" ] && tmux has-session -t "=$SESS" 2>/dev/null; then
+  echo "'$AGENT' is on arun but still has a tmux body ($SESS): two ears. Move it with scripts/arun_move.py, never by hand" >&2; exit 1
+fi
 if [ -z "$RENDER" ] && tmux has-session -t "=$SESS" 2>/dev/null; then echo "$AGENT already resident"; exit 0; fi
 
 mkdir -p "$HOME_D/.claude"
@@ -270,6 +281,11 @@ EOF
 
 # RENDER stops here: everything below reads the transcript/DB and starts the body.
 if [ -n "$RENDER" ]; then echo "$AGENT rendered into $HOME_D (no side effects)"; exit 0; fi
+if [ -n "$ARUN_RES" ]; then
+  "$PY" "$ROOT/src/astryx/core/arun.py" ear "$HOME_D/.mcp.json" || { echo "spawn: $AGENT: could not mark its ear for arun" >&2; exit 1; }
+  echo "$AGENT rendered for arun (its home; ear=arun, one body); arun runs it"
+  exit 0
+fi
 
 # resume-first: a resident's life survives its process (GENESIS lesson, kept)
 RESUME=""
