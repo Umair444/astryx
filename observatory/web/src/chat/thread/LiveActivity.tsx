@@ -5,8 +5,6 @@ import type { Pending } from './pending'
 import { clock, useNow } from '../data'
 import { stepLine, visible } from '../model'
 import { Presence } from '../shell/AgentRail'
-import Prose from './Prose'
-import { useDraft } from './stream'
 
 /* THE LIVE ACTIVITY LINE (DESIGN.md "presence beats spinners"): under the last turn, one line per agent that was
    asked and hasn't answered: "● Db is running a query · get_schema za · 00:42". It names the agent, the action in
@@ -176,14 +174,6 @@ function Team({ pending, now, onStop }: { pending: Pending[]; now: number; onSto
   )
 }
 
-/* the words an agent on arun is writing, under its line, as they arrive (thread/stream.ts): the answer as it forms, the
-   same Prose every answer is drawn with, so a fenced deliverable becomes its card while it is still being written */
-function DraftView({ agent }: { agent: string }) {
-  const d = useDraft(agent)
-  if (!d?.text.trim()) return null
-  return <div className="ws-draft pl-9 pr-2 pt-1 pb-2" aria-live="off"><Prose text={d.text} /></div>
-}
-
 function Line({ p, now, onStop }: { p: Pending; now: number; onStop?: StopFn }) {
   const [open, setOpen] = useState(false)
   const [stop, setStop] = useState<StopState | null>(null)
@@ -242,7 +232,6 @@ function Line({ p, now, onStop }: { p: Pending; now: number; onStop?: StopFn }) 
           ))}
         </ol>
       )}
-      <DraftView agent={p.agent} />
     </div>
   )
 }

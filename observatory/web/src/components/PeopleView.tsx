@@ -20,7 +20,6 @@ import type {
 import { type AvatarStatus } from './Avatar'
 import AgentFace from './AgentFace'
 import AgentConnection from './harness/AgentConnection'
-import BodySection from './BodySection'
 import { Action, Empty, FaceStack, LiveDot, Panel, SectionHead, Skeleton, Spark, ViewHeader, useNow } from '../ui/kit'
 import HarnessKeys from './harness/HarnessKeys'
 import { moodOf, nowLine, type Mood } from '../ui/life'
@@ -551,13 +550,6 @@ function ProfileModal({
             <div className="mt-5">
               <CharterSection name={p.name} isOwner={who.owner} />
             </div>
-
-            {/* body — what it runs on, resident or standalone, and the owner's stop/start (owner-only) */}
-            {who.owner && (
-              <div className="mt-3">
-                <BodySection name={p.name} />
-              </div>
-            )}
 
             {/* runtime — provider/key/model map (owner-only), the same editor as the drawer */}
             {who.owner && (

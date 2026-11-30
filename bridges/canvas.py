@@ -767,7 +767,7 @@ async def upload(request: Request):
     data = await request.body()
     if not data or len(data) > 50_000_000:
         return deny(400, "empty or over 50MB")
-    name = re.sub(r"[^A-Za-z0-9._-]", "_", request.headers.get("x-filename", "file.bin"))[-80:]
+    name = request.headers.get("x-filename", "file.bin")      # media.place makes it a safe stored name
     kind = request.headers.get("x-kind", "")
     p = media_path(_upload_sub(v.wire), name)
     p.write_bytes(data)

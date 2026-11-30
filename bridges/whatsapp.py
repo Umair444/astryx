@@ -164,6 +164,7 @@ async def fetch_media(chat: str, msgid: str, media: str) -> Path | str:
         return f"<{media} attached, refused: its message id is not a WhatsApp id>"
     rel = f"store/media/{chat.replace('@', '_')}/{msgid}"
     base = Path(DATA_HOST) / rel
+    dst = None                             # the copy's one name in the media store, however many tries it takes
     for _ in range(20):
         try:
             # ANY file under the message's dir: wacli names a photo message-*, but a document keeps
@@ -173,11 +174,12 @@ async def fetch_media(chat: str, msgid: str, media: str) -> Path | str:
         except PermissionError:
             files = []
         if files:                          # copied into the org's media store: wacli's store keeps its own retention
-            dst = media_path("whatsapp", files[0].name)
+            dst = dst or media_path("whatsapp", files[0].name)
             try:
-                shutil.copyfile(files[0], dst)
+                await asyncio.to_thread(shutil.copyfile, files[0], dst)   # a video is large: never on the event loop
                 return dst
             except OSError:
+                dst.unlink(missing_ok=True)
                 return files[0]
         if WA_DOCKER:                      # store unreadable from host: copy out
             try:
@@ -187,7 +189,7 @@ async def fetch_media(chat: str, msgid: str, media: str) -> Path | str:
                 out, _ = await asyncio.wait_for(proc.communicate(), timeout=10)
                 ctr_path = next((l.strip() for l in out.decode().splitlines() if not _partial(Path(l.strip()).name)), "")
                 if ctr_path:
-                    dst = media_path("whatsapp", Path(ctr_path).name)   # a token: two resume.pdf never collide
+                    dst = dst or media_path("whatsapp", Path(ctr_path).name)   # a token: two resume.pdf never collide
                     with open(dst, "wb") as f:
                         proc = await asyncio.create_subprocess_exec(
                             "docker", "exec", WA_DOCKER, "cat", ctr_path, stdout=f)
@@ -197,6 +199,8 @@ async def fetch_media(chat: str, msgid: str, media: str) -> Path | str:
             except Exception:
                 pass
         await asyncio.sleep(1)
+    if dst is not None:
+        dst.unlink(missing_ok=True)        # an empty copy-out is no file
     return f"<{media} attached, file never landed in the store>"
 
 

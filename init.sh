@@ -341,14 +341,16 @@ WantedBy=multi-user.target
 EOF
 
   # the agents runtime itself (infra/arun): its own database, the org's homes as the only workspaces it may open
-  grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && [ -x "${ARUN_BIN:-$HOME/.cargo/bin/arun}" ] && _uw arun service && cat > "$_UF" <<EOF
+  # its DSN may carry a password: in a file only this user reads, never in the unit (systemctl show is world-readable)
+  grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && [ -x "${ARUN_BIN:-$HOME/.cargo/bin/arun}" ] && _uw arun service \
+    && (umask 077; mkdir -p "$HOME/.arun" && printf 'ARUN_DSN=%s\n' "$(_arun_dsn)" > "$HOME/.arun/arun.env") && cat > "$_UF" <<EOF
 [Unit]
 Description=arun — the agents runtime (hub :8471, gateway :8480)
 After=network.target docker.service
 [Service]
 WorkingDirectory=$HOME/.arun
 ExecStart=${ARUN_BIN:-$HOME/.cargo/bin/arun} run
-Environment=ARUN_DSN=$(_arun_dsn)
+EnvironmentFile=$HOME/.arun/arun.env
 Environment=ARUN_HOME=$HOME/.arun
 Environment=ARUN_HARNESSES=$HOME/.arun/harnesses.json
 Environment=ARUN_HUB=127.0.0.1:8471
@@ -828,7 +830,7 @@ _chk_login() { [ -n "$(printf 'reply with exactly: ok' | env -u ASTRYX_AGENT tim
 ARUN_VERSION=v1.6.1
 ARUN_BIN=${ARUN_BIN:-$HOME/.cargo/bin/arun}
 _arun_dsn() { venv/bin/python -c 'import sys; from urllib.parse import urlsplit, urlunsplit; u = urlsplit(sys.argv[1]); print(urlunsplit(u._replace(path="/arun")))' "$(dsn)"; }
-_chk_arun() { [ -x "$ARUN_BIN" ] && "$ARUN_BIN" 2>&1 | head -1 | grep -q arun; }
+_chk_arun() { [ -x "$ARUN_BIN" ] && cargo install --list 2>/dev/null | grep -qF "arun ${ARUN_VERSION} "; }   # the pinned version, so a new pin reinstalls
 _act_arun() {
   command -v cargo >/dev/null || { say "arun needs Rust: install it (https://rustup.rs), then run ./init.sh again"; return 1; }
   say "installing arun $ARUN_VERSION (the agents runtime)"
@@ -844,12 +846,13 @@ _act_aruntok() { local t; say "arun: astryx's client tokens (the bridge's and th
   grep -q '^ARUN_EAR_TOKEN=.' .env || { t=$(ARUN_DSN="$(_arun_dsn)" "$ARUN_BIN" client astryx astryx-ear) && [ -n "$t" ] && echo "ARUN_EAR_TOKEN=$t" | env_add; }; }
 _chk_arunbody() { [ -x infra/arun/node_modules/.bin/claude-agent-acp ] && [ -f "$HOME/.arun/harnesses.json" ]; }
 _act_arunbody() { say "arun: Claude Code over ACP (infra/arun), and ~/.arun/harnesses.json from its template"
-  (cd infra/arun && npm install --no-fund --no-audit >/dev/null) || return 1
+  (cd infra/arun && npm ci --no-fund --no-audit >/dev/null) || return 1   # the committed lock: no dependency floats
   mkdir -p "$HOME/.arun"
   venv/bin/python - "$PWD/infra/arun" "$HOME" "$PATH" "$HOME/.arun/harnesses.json" <<'PYARUN'
 import json, sys
 src, home, path, out = sys.argv[1:]
-t = open(f"{src}/harnesses.json").read().replace("{acp}", f"{src}/node_modules/.bin/claude-agent-acp").replace("{user_home}", home).replace("{path}", path)
+q = lambda v: json.dumps(v)[1:-1]          # each value lands inside a JSON string: a quote or backslash stays one
+t = open(f"{src}/harnesses.json").read().replace("{acp}", q(f"{src}/node_modules/.bin/claude-agent-acp")).replace("{user_home}", q(home)).replace("{path}", q(path))
 json.loads(t)
 open(out, "w").write(t)
 PYARUN

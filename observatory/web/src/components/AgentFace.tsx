@@ -2,7 +2,6 @@ import { useState } from 'react'
 import Avatar, { type AvatarStatus } from './Avatar'
 import { displayName } from '../api'
 import { focusBase, safeBase } from '../cog'
-import StopFace from './StopFace'
 
 /* An agent's FACE: the avatar it authored for itself (agents/<x>/avatar.svg, mandatory since
    2026-10-09), served at /api/agents/<x>/avatar. Anyone without one — a human on a channel, a
@@ -22,11 +21,7 @@ const HUMAN = /^(owner|(wa|tg|dc|cv|canvas)-.+)$|@/
 
 const RING: Record<AvatarStatus, string> = { live: 'var(--t-good)', dormant: 'var(--t-mute)', retired: 'var(--t-warn)' }
 
-export default function AgentFace(props: Parameters<typeof Face>[0]) {
-  return <StopFace name={props.name} size={props.size ?? 32}><Face {...props} /></StopFace>
-}
-
-function Face({ name, size = 32, radius = '9999px', dim = false, title, status, base }: {
+export default function AgentFace({ name, size = 32, radius = '9999px', dim = false, title, status, base }: {
   name: string
   size?: number
   radius?: string
@@ -42,7 +37,7 @@ function Face({ name, size = 32, radius = '9999px', dim = false, title, status, 
         style={{ width: size, height: size, borderRadius: radius, padding: pad,
                  boxShadow: `0 0 0 ${pad}px ${RING[status]}`, opacity: status === 'dormant' ? 0.85 : 1,
                  outline: status === 'retired' ? `1px dashed ${RING.retired}` : undefined }}>
-        <Face name={name} size={size - pad * 2} radius={radius} dim={dim} title={title} base={base} />
+        <AgentFace name={name} size={size - pad * 2} radius={radius} dim={dim} title={title} base={base} />
       </span>
     )
   }

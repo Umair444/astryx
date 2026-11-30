@@ -39,6 +39,11 @@ def harnesses(rows: dict | None = None) -> dict:
     return cli_adapters.load() if rows is None else rows
 
 
+def spoken(p: dict, entry: dict | None = None) -> list:
+    """The wire formats a key of provider `p` speaks: its catalog's, or a custom endpoint's one named format."""
+    return [(entry or {}).get("format")] if p.get("custom") else list(p.get("speaks") or {})
+
+
 def fmt(harness: dict, pid: str, entry: dict | None = None, cat: dict | None = None) -> str | None:
     """How a key of provider `pid` plugs into `harness`: 'login', a format both speak, or None (it doesn't fit). A
     custom endpoint speaks the one format its entry names."""
@@ -47,8 +52,7 @@ def fmt(harness: dict, pid: str, entry: dict | None = None, cat: dict | None = N
         return None
     if p["auth"] == "login":
         return "login" if pid in harness.get("logins", ()) else None
-    served = [(entry or {}).get("format")] if p.get("custom") else list(p.get("speaks") or {})
-    return next((f for f in harness.get("speaks", ()) if f in served), None)
+    return next((f for f in harness.get("speaks", ()) if f in spoken(p, entry)), None)
 
 
 def fits(harness: dict, pid: str, entry: dict | None = None, cat: dict | None = None) -> bool:

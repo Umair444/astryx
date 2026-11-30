@@ -32,7 +32,8 @@ from contextlib import asynccontextmanager
 import asyncpg
 from fastapi import FastAPI
 
-from .common import REPO, env, listen
+from .common import ESTATE, REPO, env, listen
+from astryx import config
 from astryx.core import arun, charter
 
 DSN = env("ASTRYX_DSN")
@@ -52,6 +53,13 @@ state = {"synced": [], "sent": 0, "received": 0, "error": None, "deaf": []}
 
 
 async def sync_agents():
+    # the vault's keys first (an agent's credential must exist before the agent names it): both ways, so a key deleted
+    # from the vault is retired here too. Runs at every bridge start, and arun_move.py restarts the bridge on each move.
+    try:
+        await arun.sync_keys(hub, ESTATE, config.read_env(ESTATE / ".env"))
+    except Exception as ex:
+        state["error"] = f"keys: {str(ex)[:300]}"
+        log.warning("arun: %s", state["error"])
     for name, e in sorted(AGENTS.items()):
         path = charter.resolve(name)
         if path is None:
@@ -156,7 +164,7 @@ async def deaf_watch():
                 "AND to_agent = ANY($1::text[]) AND ts < now() - make_interval(mins => $2) GROUP BY to_agent ORDER BY to_agent",
                 sorted(RESIDENTS), DEAF_MIN)
             # an agent the owner stopped keeps its mail waiting by design: never deaf, never restarted (pass 19, T1)
-            down = {n for n in RESIDENTS if arun.stopped(n) or ((await hub.resource(f"rt://agent/{n}")) or {}).get("stopped_at")}
+            down = {n for n in RESIDENTS if arun.down(n, await hub.resource(f"rt://agent/{n}"))}
             rows = [r for r in rows if r["to_agent"] not in down]
             deaf = tuple(r["to_agent"] for r in rows)
             # a resident whose latest arun turn is HELD for a cause that does not clear by itself (a failed sign-in,

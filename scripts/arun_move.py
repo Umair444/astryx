@@ -282,7 +282,7 @@ def back(name: str):
 def restart(name: str):
     if not runtime().get(name, {}).get("resident"):
         die(f"{name} is not a resident on arun")
-    if arun.stopped(name, runtime()) or (asyncio.run(agent_row(name)) or {}).get("stopped_at"):
+    if arun.down(name, asyncio.run(agent_row(name)), runtime()):
         die(f"{name} is stopped by the owner: a restart never starts it (scripts/arun_move.py start {name})")
     asyncio.run(hub().tool("agent", {"name": name, "stop": True}))
     if not wait(lambda: not ears(name) and not (asyncio.run(agent_row(name)) or {}).get("warm"), 60, "its body to go"):

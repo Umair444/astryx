@@ -88,6 +88,11 @@ def stopped(name: str, runtime: dict | None = None) -> bool:
     return isinstance(e, dict) and e.get("stopped") is True
 
 
+def down(name: str, row: dict | None, runtime: dict | None = None) -> bool:
+    """Held down: by the owner's runtime.json flag, or by the runtime's own stop (`row` is rt://agent/<name>)."""
+    return stopped(name, runtime) or bool((row or {}).get("stopped_at"))
+
+
 # arun's two credential kinds are the catalog's two wire formats; a key that speaks both is two credentials
 KINDS = ("anthropic", "openai")
 
@@ -105,7 +110,7 @@ def key_credentials(estate: Path, env: dict) -> list[dict]:
             continue
         secret = env.get(vault.PREFIX + vault.slug(name), "")
         p = cat[e["provider"]]
-        spoken = [e.get("format")] if p.get("custom") else list(p.get("speaks") or {})
+        spoken = catalog.spoken(p, e)
         kinds = [k for k in KINDS if k in spoken]
         for i, k in enumerate(kinds):
             url = catalog.endpoint(e["provider"], e, k).rstrip("/")
@@ -155,10 +160,9 @@ async def _gone(hub: "Hub", estate: Path) -> list[str]:
     """Our credentials whose vault key is GONE, or whose format its provider no longer speaks. Never one merely skipped
     this time (a secret missing from the env this process read, a provider the catalog lacks), and nothing at all when
     the vault file can't be read: a bad read retires nothing (review pass 23, the hold on X1)."""
-    import json as _json
     from astryx.core import catalog, vault
     try:
-        _json.loads(vault.path(estate).read_text())
+        json.loads(vault.path(estate).read_text())
     except (OSError, ValueError):
         return []
     entries, cat = vault.load(estate), catalog.providers()
@@ -173,7 +177,7 @@ async def _gone(hub: "Hub", estate: Path) -> list[str]:
             out.append(c["name"])                 # the key left the vault
             continue
         p = cat.get(e.get("provider"))
-        if p is not None and fmt and fmt not in ([e.get("format")] if p.get("custom") else list(p.get("speaks") or {})):
+        if p is not None and fmt and fmt not in catalog.spoken(p, e):
             out.append(c["name"])                 # the provider no longer speaks this format
     return out
 
@@ -216,69 +220,6 @@ class Hub:
         if res.get("isError"):
             raise HubError(f"{name}: {text}")
         return res.get("structuredContent") or (json.loads(text) if text.startswith("{") else {})
-
-    async def updates(self, uris, every: float = 30):
-        """Watch through MCP (arun 1.6): a session, its GET stream, resources/subscribe on each of `uris()` (re-read
-        every `every` s, so a new agent is watched too). Yields each URI the hub says changed, for as long as the
-        stream holds; the caller reads it. Notifications carry no content: the record is the truth. A URI newly
-        subscribed is yielded once itself, so a turn already running is read now, not at its next step; a subscription
-        the hub refuses for the session (not an unknown agent) ends the watch, so the caller reconnects."""
-        import asyncio
-        import httpx
-        r = await self.http.post(self.url, json={"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}})
-        sid = r.headers.get("mcp-session-id")
-        if not sid:
-            raise HubError("initialize: no Mcp-Session-Id (arun before 1.6 cannot be watched)")
-        h = {"Authorization": f"Bearer {self.token}", "Mcp-Session-Id": sid}
-
-        fresh: asyncio.Queue = asyncio.Queue()
-
-        async def subscribe():
-            held: set[str] = set()
-            while True:
-                for u in uris():
-                    self.n += 1
-                    r = await self.http.post(self.url, headers=h, json={"jsonrpc": "2.0", "id": self.n, "method": "resources/subscribe",
-                                                                        "params": {"uri": u}})
-                    err = (r.json() if r.status_code == 200 else {"error": {"code": r.status_code}}).get("error")
-                    if err and err.get("code") != -32002:   # not found = an agent not on arun (yet): asked again next round
-                        await fresh.put(HubError(f"subscribe {u}: {err.get('message') or err.get('code')}"))
-                        return
-                    if not err and u not in held:
-                        held.add(u)
-                        await fresh.put(u)
-                await asyncio.sleep(every)
-
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=60)) as c, c.stream("GET", self.url, headers=h) as s:
-            if s.status_code != 200:
-                raise HubError(f"watch: http {s.status_code}")
-            task = asyncio.create_task(subscribe())
-            lines = s.aiter_lines()
-            nxt = asyncio.ensure_future(anext(lines))
-            try:
-                while True:
-                    got = asyncio.ensure_future(fresh.get())
-                    done, _ = await asyncio.wait({nxt, got}, return_when=asyncio.FIRST_COMPLETED)
-                    if got in done:
-                        u = got.result()
-                        if isinstance(u, Exception):
-                            raise u
-                        yield u
-                    else:
-                        got.cancel()
-                    if nxt in done:
-                        line = nxt.result()   # StopAsyncIteration when the stream ends: the watch is over
-                        nxt = asyncio.ensure_future(anext(lines))
-                        if line.startswith("data: "):
-                            try:
-                                yield json.loads(line[6:])["params"]["uri"]
-                            except (ValueError, KeyError, TypeError):
-                                continue
-            except StopAsyncIteration:
-                return
-            finally:
-                task.cancel()
-                nxt.cancel()
 
     async def resource(self, uri: str) -> dict | list | None:
         """resources/read -> the resource's JSON (None when the hub has no such resource)."""

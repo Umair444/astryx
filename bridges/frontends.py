@@ -114,14 +114,14 @@ def _kind_of(content_type: str, filename: str) -> str:
 async def _save_attachment(frontend: str, att: dict) -> str:
     """One inbound attachment (base64 in JSON) -> a media/ path, described for the body.
     A malformed entry becomes a visible note in the body, never a silent drop or a 500."""
-    name = re.sub(r"[^A-Za-z0-9._\-]", "_", str(att.get("filename") or "attachment"))[:120]
+    name = str(att.get("filename") or "attachment")        # media.place makes it a safe stored name
     data_b64 = att.get("data_b64") or att.get("data") or ""
     if not data_b64:
-        return f"<attachment {name!r} had no data_b64 — skipped>"
+        return f"<attachment {name[:120]!r} had no data_b64 — skipped>"
     try:
         raw = base64.b64decode(data_b64, validate=True)
     except Exception:
-        return f"<attachment {name!r} was not valid base64 — skipped>"
+        return f"<attachment {name[:120]!r} was not valid base64 — skipped>"
     dst = media_path(f"fe-{frontend}", name)
     dst.write_bytes(raw)
     return await describe_media(dst, _kind_of(att.get("content_type", ""), name))

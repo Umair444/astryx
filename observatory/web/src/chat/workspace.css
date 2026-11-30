@@ -148,14 +148,6 @@
   -webkit-background-clip: text; background-clip: text; color: transparent; animation: ws-shimmer 2.4s linear infinite; }
 @keyframes ws-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 
-/* the live draft: the answer as it forms, a little quieter than a finished one, with a caret at its end */
-.ws-draft { color: var(--t-dim); max-height: 46vh; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end;
-  mask-image: linear-gradient(to bottom, transparent 0, #000 2.5rem); }
-.ws-draft .ws-prose > :last-child::after { content: ''; display: inline-block; width: .5ch; height: 1em; margin-left: 2px; vertical-align: -.15em;
-  background: var(--ws-agent, var(--t-fg)); border-radius: 1px; animation: ws-caret 1s steps(2) infinite; }
-@keyframes ws-caret { 50% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .ws-draft .ws-prose > :last-child::after { animation: none; } }
-
 /* the team cards on the empty state: hairline, no lift, the face carries the colour */
 .ws-card { border: 1px solid var(--t-line); background: color-mix(in srgb, var(--t-panel) 72%, transparent); border-radius: 16px;
   transition: border-color 140ms ease-out, background-color 140ms ease-out; }
