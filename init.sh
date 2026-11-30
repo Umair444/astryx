@@ -340,6 +340,28 @@ Environment=ASTRYX_HOME=$ORGH
 WantedBy=multi-user.target
 EOF
 
+  # the agents runtime itself (infra/arun): its own database, the org's homes as the only workspaces it may open
+  grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && [ -x "${ARUN_BIN:-$HOME/.cargo/bin/arun}" ] && _uw arun service && cat > "$_UF" <<EOF
+[Unit]
+Description=arun — the agents runtime (hub :8471, gateway :8480)
+After=network.target docker.service
+[Service]
+WorkingDirectory=$HOME/.arun
+ExecStart=${ARUN_BIN:-$HOME/.cargo/bin/arun} run
+Environment=ARUN_DSN=$(_arun_dsn)
+Environment=ARUN_HOME=$HOME/.arun
+Environment=ARUN_HARNESSES=$HOME/.arun/harnesses.json
+Environment=ARUN_HUB=127.0.0.1:8471
+Environment=ARUN_GATEWAY=127.0.0.1:8480
+Environment=ARUN_WORKSPACE_ROOTS=$ORGH/homes
+KillMode=control-group
+Restart=always
+RestartSec=5
+User=$USER
+[Install]
+WantedBy=multi-user.target
+EOF
+
   # the agents runtime (bridges/arun.py): written once the org holds a client token for an arun hub
   grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && _uw astryx-arun service && cat > "$_UF" <<EOF
 [Unit]
@@ -801,6 +823,38 @@ _chk_login() { [ -n "$(printf 'reply with exactly: ok' | env -u ASTRYX_AGENT tim
 
 # seed: interior but NON-PERSISTENT (the body can crash) → re-checked & re-spawned every
 # pass. spawn.sh is idempotent (has-session guard), so re-actuation is safe.
+# ── arun, the agents runtime (infra/arun/README.md): installed pinned, its OWN database on this server (never the
+# org's: rt has no RLS and NOTIFY is database-wide, review pass 19 T5), astryx's two client tokens, the harnesses
+ARUN_VERSION=v1.5.0
+ARUN_BIN=${ARUN_BIN:-$HOME/.cargo/bin/arun}
+_arun_dsn() { venv/bin/python -c 'import sys; from urllib.parse import urlsplit, urlunsplit; u = urlsplit(sys.argv[1]); print(urlunsplit(u._replace(path="/arun")))' "$(dsn)"; }
+_chk_arun() { [ -x "$ARUN_BIN" ] && "$ARUN_BIN" 2>&1 | head -1 | grep -q arun; }
+_act_arun() {
+  command -v cargo >/dev/null || { say "arun needs Rust: install it (https://rustup.rs), then run ./init.sh again"; return 1; }
+  say "installing arun $ARUN_VERSION (the agents runtime)"
+  cargo install --quiet --locked --git https://github.com/Umair444/agents-runtime --tag "$ARUN_VERSION" arun
+}
+_chk_arundb() { psql "$(_arun_dsn)" -XAtqc "SELECT 1 FROM rt.agent LIMIT 0" >/dev/null 2>&1; }
+_act_arundb() { say "arun: its own database (arun) on the org's server, and its schema"
+  psql_q -XAtqc "SELECT 1 FROM pg_database WHERE datname = 'arun'" | grep -q 1 || psql_q -XAtqc "CREATE DATABASE arun" >/dev/null
+  ARUN_DSN="$(_arun_dsn)" "$ARUN_BIN" migrate >/dev/null; }
+_chk_aruntok() { grep -q '^ARUN_CLIENT_TOKEN=.' .env 2>/dev/null && grep -q '^ARUN_EAR_TOKEN=.' .env 2>/dev/null; }
+_act_aruntok() { local t; say "arun: astryx's client tokens (the bridge's and the ears'), into .env"
+  grep -q '^ARUN_CLIENT_TOKEN=.' .env || { t=$(ARUN_DSN="$(_arun_dsn)" "$ARUN_BIN" client astryx astryx) && [ -n "$t" ] && echo "ARUN_CLIENT_TOKEN=$t" | env_add; }
+  grep -q '^ARUN_EAR_TOKEN=.' .env || { t=$(ARUN_DSN="$(_arun_dsn)" "$ARUN_BIN" client astryx astryx-ear) && [ -n "$t" ] && echo "ARUN_EAR_TOKEN=$t" | env_add; }; }
+_chk_arunbody() { [ -x infra/arun/node_modules/.bin/claude-agent-acp ] && [ -f "$HOME/.arun/harnesses.json" ]; }
+_act_arunbody() { say "arun: Claude Code over ACP (infra/arun), and ~/.arun/harnesses.json from its template"
+  (cd infra/arun && npm install --no-fund --no-audit >/dev/null) || return 1
+  mkdir -p "$HOME/.arun"
+  venv/bin/python - "$PWD/infra/arun" "$HOME" "$PATH" "$HOME/.arun/harnesses.json" <<'PYARUN'
+import json, sys
+src, home, path, out = sys.argv[1:]
+t = open(f"{src}/harnesses.json").read().replace("{acp}", f"{src}/node_modules/.bin/claude-agent-acp").replace("{user_home}", home).replace("{path}", path)
+json.loads(t)
+open(out, "w").write(t)
+PYARUN
+}
+
 _chk_seed() { tmux has-session -t "=ax-seed" 2>/dev/null; }
 _act_seed() { say "spawning the seed"; scripts/spawn.sh seed >/dev/null; }
 
@@ -997,6 +1051,7 @@ RECONCILE_NODES=(
   "peoplegate|interior" "derivedgraphs|interior" "geoschema|interior" "model|interior" "chan|interior" "obs|interior" "obskey|interior" "ident|interior"
   "units|interior" "law|interior" "prehook|interior" "ccompact|interior" "prreview|interior" "androidlic|halt"
   "android|interior" "phonesweep|interior" "winidle|interior" "agentheal|interior" "orgbackup|interior" "influence|interior" "usageidle|interior" "connsweep|interior" "latefail|interior" "upstreamprs|interior" "login|halt"
+  "arun|halt" "arundb|interior" "aruntok|interior" "arunbody|interior"
   "seed|interior" "prompt|interior")
 
 # >>> trigger reinstall

@@ -11,6 +11,7 @@ the arms test the bridge's plumbing, which is everything astryx owns.
   F  the long-poll: inbound returns on arrival, not at its 25 s deadline
   S  the owner's stop: an entry's stop reaches the runtime, and an entry without one never un-stops it
   T  a standalone's put carries its keep and sets back what a resident set
+  G  a row handed back twice goes out under a new key each time (its generation survives delivery)
 
 Needs: ARUN_BIN (default ~/agents-runtime/target/release/arun) and ARUN_TEST_DSN (an arun database). Exit 0 pass ·
 1 fail · 77 skipped.
@@ -126,6 +127,18 @@ async def arms(fx_url, tenant):
         await B.deliver(r)                       # the same row again (a racing bell): the key makes it the same message
         n = rt.execute("SELECT count(*) FROM rt.message WHERE tenant=%s AND to_agent='probe-ax'", (tenant,)).fetchone()[0]
         check("C a repeat send is the same rt.message (key ax-<id>)", n == 1, n)
+        # G (review pass 22, W1): a row handed back twice (arun_move drain's re-pend) is sent under a new key each time,
+        # so a withdrawn rt message is never the one it comes back as
+        repend = ("UPDATE messages SET status='pending', delivery = delivery || jsonb_build_object('arun_gen', "
+                  "coalesce((delivery->>'arun_gen')::int, 0) + 1) WHERE id = $1")
+        ids = [st["rt_id"]]
+        for _ in range(2):
+            await B.pool.execute(repend, mid)
+            await B.deliver(await B.pool.fetchrow("SELECT * FROM messages WHERE id=$1", mid))
+            ids.append(await B.pool.fetchval("SELECT rt_id FROM messages WHERE id=$1", mid))
+        gen = await B.pool.fetchval("SELECT delivery->>'arun_gen' FROM messages WHERE id=$1", mid)
+        check("G a row handed back twice is a new rt message each time, its generation kept", len(set(ids)) == 3 and gen == "2", (ids, gen))
+        st = await B.pool.fetchrow("SELECT status, rt_id FROM messages WHERE id=$1", mid)   # D answers the row's CURRENT rt message
         # R1 (review pass 17): mail from one arun agent to another relays from the client's own name, never refused
         B.AGENTS = {**got, "probe-bx": {"runtime": "arun", "harness": "opencode", "model": "gpt-5.4-nano"}}
         await B.hub.tool("agent", {"name": "probe-bx", "charter": "b", "harness": "opencode", "model": "gpt-5.4-nano"})

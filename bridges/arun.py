@@ -89,8 +89,10 @@ async def deliver(row):
         state["error"] = str(ex)[:300]
         log.warning("arun: send of %s failed: %s", row["id"], ex)
         return
-    await pool.execute("UPDATE messages SET status='delivered', delivered_at=now(), rt_id=$2, delivery=$3 "
-                       "WHERE id=$1 AND status='pending'", row["id"], r.get("id"),
+    # merged, never replaced: the row's generation (arun_gen) must survive its delivery, or a second hand-back would
+    # name a key already withdrawn and the row would be lost in silence (review pass 22, W1)
+    await pool.execute("UPDATE messages SET status='delivered', delivered_at=now(), rt_id=$2, "
+                       "delivery = coalesce(delivery, '{}'::jsonb) || $3::jsonb WHERE id=$1 AND status='pending'", row["id"], r.get("id"),
                        json.dumps({"ok": True, "via": "arun", "rt_id": r.get("id")}))
     state["sent"] += 1
 

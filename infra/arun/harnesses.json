@@ -1,0 +1,23 @@
+{
+  "claude-resident": {
+    "argv": ["{acp}"],
+    "env": {"HOME": "{user_home}", "PATH": "{path}"},
+    "pass": [],
+    "model_via": "option",
+    "login": "anthropic",
+    "resume": true,
+    "hub": false,
+    "framing": "raw",
+    "session_meta": {"claudeCode": {"options": {"strictMcpConfig": true, "extraArgs": {"mcp-config": "{workspace}/.mcp.json"},
+      "disallowedTools": ["AskUserQuestion"], "permissionMode": "bypassPermissions"}}}
+  },
+  "claude": {
+    "argv": ["{acp}"],
+    "env": {"HOME": "{user_home}", "PATH": "{path}"},
+    "pass": [],
+    "model_via": "option",
+    "login": "anthropic",
+    "kind": "anthropic",
+    "gateway": {"ANTHROPIC_BASE_URL": "{url}", "ANTHROPIC_API_KEY": "{token}"}
+  }
+}
