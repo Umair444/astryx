@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# astryx init — everything from zero to a living org in one script. Idempotent.
-# Usage: ./init.sh            core org (postgres, schema, deps, seed, observatory)
-#        ./init.sh whatsapp   wire WhatsApp as an owner surface (needs wacli, wacli.sh)
+# astryx init — everything from zero to a living org in one script. Idempotent: re-run it any time.
+# Usage: ./init.sh            set up (or repair) the org: postgres, schema, deps, identity, units, the CLI, the seed
+#        ./init.sh doctor     check everything; every ✗ line carries its fix
+# Day to day, use the `astryx` command this writes (src/astryx/cli.py, `astryx --help`); it calls this script.
 set -euo pipefail
 # >>> self dir
-# Start in the REPO however this was invoked. Through the PATH link (~/.local/bin/astryx → <repo>/init.sh), $0 is the
+# Start in the REPO however this was invoked. Through a link (an old ~/.local/bin/astryx → <repo>/init.sh), $0 is the
 # LINK, so `cd "$(dirname "$0")"` landed in ~/.local/bin and every `astryx <verb>` ran outside the repo (a2 #39198).
 # Resolve link chains in plain POSIX (older macOS readlink has no -f): a relative target is relative to its link's dir.
 _self="$0"; _hops=0
@@ -530,7 +531,7 @@ active_dep_groups() {  # which manifest groups this org needs, from the channel 
 org_identity() {  # federation identity: org name + Ed25519 keypair, once
   grep -q '^ASTRYX_ORG=' .env 2>/dev/null || {
     echo "ASTRYX_ORG=$(hostname -s | tr 'A-Z' 'a-z')" | env_add
-    say "org name set to '$(hostname -s | tr 'A-Z' 'a-z')' — edit ASTRYX_ORG in .env (your domain, once you have one)"; }
+    say "org name set to '$(hostname -s | tr 'A-Z' 'a-z')' for now (ASTRYX_ORG in .env; the seed asks you for the real one)"; }
   grep -q '^ASTRYX_SECRET_KEY=' .env 2>/dev/null || {
     venv/bin/python - <<'PYEOF' | env_add
 from nacl.signing import SigningKey
@@ -712,32 +713,50 @@ _chk_derivedgraphs() { venv/bin/python src/astryx/memory/social_age.py check >/d
 _act_derivedgraphs() { say "derived graphs: astryx_social / astryx_people as social_age.DESIGN declares"
   venv/bin/python src/astryx/memory/social_age.py ensure >/dev/null; }
 
+# >>> cli entry
+# ONE `astryx` command: the Python CLI (src/astryx/cli.py), run by this checkout's venv. venv/bin/astryx is a small
+# launcher written here, not `pip install -e .`: an editable install's .pth would put THIS checkout's src/ on the
+# venv's path, so every worktree sharing the venv would import it (tests/test_identity_gate.py's foreign-copy RED).
+# `python <root>/astryx.py` runs the root shim, whose __main__ is the CLI's (as `python -m astryx` from the root).
+_CLI_MARK='# written by init.sh: the astryx CLI (src/astryx/cli.py) on this checkout'   # _link_path knows ours by it
+_cli_entry() { printf '#!/bin/sh\n%s\nexec %s %s "$@"\n' "$_CLI_MARK" "'$PWD/venv/bin/python'" "'$PWD/astryx.py'"; }
+_chk_cli() { [ -x venv/bin/astryx ] && [ "$(cat venv/bin/astryx)" = "$(_cli_entry)" ]; }
+_act_cli() { _cli_entry > venv/bin/astryx && chmod 755 venv/bin/astryx; }
+# <<< cli entry
+
 # >>> dispatcher link
-# The repo's `astryx` is a TRACKED symlink to the RELATIVE `init.sh`. Rewriting it to "$PWD/init.sh" dirtied the tree
-# on every run and put a host path one `git add -A` away from a commit (seed #38930). Relative, and only when it
-# doesn't already resolve to init.sh (the PATH link in ~/.local/bin stays absolute: it lives outside the repo).
-# Only where a REAL init.sh sits in this directory: run through the ~/.local/bin link, line 6's cd lands in
-# ~/.local/bin, and a relative link there would replace the PATH link with a broken one.
+# The repo's `astryx` is a TRACKED symlink to the RELATIVE `venv/bin/astryx` (the CLI, above). Rewriting it to an
+# absolute path dirtied the tree on every run and put a host path one `git add -A` away from a commit (seed #38930).
+# Relative, and only when it doesn't already point there (the PATH link in ~/.local/bin stays absolute: it lives
+# outside the repo). Only where a REAL init.sh sits in this directory, i.e. in the checkout itself.
 _link_dispatcher() { [ -f init.sh ] && [ ! -L init.sh ] || return 0
-  [ "$(readlink astryx 2>/dev/null)" = "init.sh" ] || ln -sfn init.sh astryx 2>/dev/null; }
+  [ "$(readlink astryx 2>/dev/null)" = "venv/bin/astryx" ] || ln -sfn venv/bin/astryx astryx 2>/dev/null; }
 # <<< dispatcher link
 
 # >>> path link
-# `astryx` on PATH: ~/.local/bin/astryx -> this init.sh, but ONLY where nothing else owns the name. A pip install
-# puts the Python CLI's console script there (plan-10224 S3), and the old `ln -sf` on every run replaced it with
-# this script. Written when absent, or re-pointed when it is already a link to SOME init.sh; a regular file, or a
-# link to anything else, is left alone. Oracle: tests/test_init_path_link.py.
-_link_path() { local bin="$HOME/.local/bin" cur
-  [ -d "$bin" ] || return 0
+# `astryx` on PATH: ~/.local/bin/astryx -> this checkout's CLI (venv/bin/astryx), but ONLY where nothing else owns the
+# name. A pip/pipx install puts its own console script there (plan-10224 S3), never replaced. Written when absent, or
+# re-pointed when it is a link this script wrote, judged by the TARGET's content, never its path (a foreign
+# `pip install astryx` in another project's venv is also */venv/bin/astryx): a launcher carrying $_CLI_MARK (another
+# checkout's), or an init.sh (the link before the CLI was the one command). Anything else is left alone. Needs the
+# cli-entry block above (_CLI_MARK). Oracle: tests/test_init_path_link.py.
+_link_path() { local bin="$HOME/.local/bin" want="$PWD/venv/bin/astryx" cur t
+  mkdir -p "$bin" 2>/dev/null || return 0
   if [ -L "$bin/astryx" ]; then
     cur=$(readlink "$bin/astryx")
-    case "$cur" in */init.sh|init.sh) ;; *) return 0 ;; esac
-    [ "$cur" = "$PWD/init.sh" ] && return 0
+    case "$cur" in /*) t=$cur ;; *) t="$bin/$cur" ;; esac
+    if [ "$cur" != "$want" ]; then
+      case "$cur" in */init.sh|init.sh) ;; *) grep -qxF "$_CLI_MARK" "$t" 2>/dev/null || return 0 ;; esac
+      rm -f "$bin/astryx"
+    fi
   elif [ -e "$bin/astryx" ]; then
     return 0
   fi
-  ln -sfn "$PWD/init.sh" "$bin/astryx" 2>/dev/null \
-    && say "linked: astryx → this repo (run 'astryx doctor' / 'astryx wall' from anywhere)"; }
+  [ -L "$bin/astryx" ] || { ln -s "$want" "$bin/astryx" 2>/dev/null || return 0
+                            say "linked: astryx → this checkout's CLI (astryx --help, from anywhere)"; }
+  case ":$PATH:" in *":$bin:"*) ;; *)
+    say "$bin isn't on your PATH: add  export PATH=\"\$HOME/.local/bin:\$PATH\"  to your shell's rc file (until then: ./astryx)" ;;
+  esac; }
 # <<< path link
 
 _chk_venv() { [ -d venv ]; }
@@ -790,7 +809,7 @@ _chk_units() {
 _act_units() { units; }
 
 _chk_law() { [ -f local.md ]; }
-_act_law() { cp local.template.md local.md; say "created local.md from template — EDIT IT: it is your org's law"; }
+_act_law() { cp local.template.md local.md; say "created local.md from the template: your org's law (the seed drafts it with you)"; }
 
 # login: NOT-actuatable boundary — the terminal observable is an AUTHENTICATED call
 # succeeding (not reachability). A human logs in; halt-report, converge around it.
@@ -806,7 +825,7 @@ _act_seed() { say "spawning the seed"; scripts/spawn.sh seed >/dev/null; }
 
 # initial prompt DELIVERED ON THE WIRE (a messages row → the doorbell), never send-keys.
 _chk_prompt() { [ "$(psql_q -tAc "SELECT count(*) FROM messages WHERE to_agent='seed' AND from_agent='owner'" 2>/dev/null | tr -d '[:space:]')" != "0" ]; }
-_act_prompt() { psql_q -c "INSERT INTO messages (from_agent,to_agent,intent,body) VALUES ('owner','seed','task','You have just been initialized. Read local.md and found the org it describes.')" >/dev/null; }
+_act_prompt() { psql_q -c "INSERT INTO messages (from_agent,to_agent,intent,body) VALUES ('owner','seed','task','You have just been initialized and a new owner is here. Read onboard.md beside your charter and onboard them.')" >/dev/null; }
 
 # pre-push privacy hook: ACTUATABLE + NON-PERSISTENT (.git/hooks isn't version-controlled,
 # so a re-clone/reset drops it and privacy_gate reverts to running nowhere). Install it
@@ -993,7 +1012,7 @@ _act_latefail() {
 
 # the precondition DAG, in dependency order (top depends on nothing).  name|class
 RECONCILE_NODES=(
-  "pg|interior" "pgready|wait" "schema|interior" "harden|interior" "hardencut|halt" "venv|interior" "deps|interior"
+  "pg|interior" "pgready|wait" "schema|interior" "harden|interior" "hardencut|halt" "venv|interior" "deps|interior" "cli|interior"
   "peoplegate|interior" "derivedgraphs|interior" "geoschema|interior" "model|interior" "chan|interior" "obs|interior" "obskey|interior" "ident|interior"
   "units|interior" "law|interior" "prehook|interior" "ccompact|interior" "prreview|interior" "androidlic|halt"
   "android|interior" "phonesweep|interior" "winidle|interior" "agentheal|interior" "orgbackup|interior" "influence|interior" "usageidle|interior" "connsweep|interior" "latefail|interior" "upstreamprs|interior" "login|halt"
@@ -1099,8 +1118,6 @@ setup() {
   reconcile || true
   # terminal green-gate: the doctor is the single source of truth for "done".
   echo; say "— doctor (the terminal green-gate) —"; "$0" doctor || true
-  echo; say "the seed is awake and reading your law."
-
   # PEOPLE BOOTSTRAP — generic, opt-in, and skipped silently when no channel is connected.
   # A new org's People lens is empty until something has read a channel, which reads as a
   # broken feature rather than an unstarted one. This does the first pass so the graph
@@ -1119,33 +1136,34 @@ setup() {
     # The labelling pass costs model calls, so it is bounded here and left for the nightly
     # sweep to extend. Failure is non-fatal: an unlabelled graph is still a useful graph.
     venv/bin/python src/astryx/people/persona_llm.py 25 >/dev/null 2>&1 || true
-    ok "people graph built — open the observatory Memory tab, People lens"
+    say "people graph built — open the observatory Memory tab, People lens"
   fi
   referral_optin       # opt-in, interactive-only (see the function's CI-asserted guards)
-  # install dance — unit NAMES derived from the generated units/ (never a hardcoded
-  # subset); install by COPY to /etc (deploy.sh units), never a symlink into /home.
-  local inst
-  inst=$(_enable_list units $(ls units 2>/dev/null))
-  say "install the org's services (sudo; residents.service among them = reboot-safety):"
-  say "  sudo ./scripts/deploy.sh units          # cp units/*.{service,timer} → /etc + daemon-reload"
-  say "  sudo systemctl enable --now$inst"
-  # OBS_KEY is a CREDENTIAL: shown in the TERMINAL and copied to the CLIPBOARD only —
-  # it never touches the wire, a step, or a committed file (it lives in .env, gitignored;
-  # this code reads it at runtime, no key literal in tracked source).
-  local key url copied=""
-  key=$(grep '^OBS_KEY=' .env 2>/dev/null | cut -d= -f2-)
-  url="http://localhost:8090/"              # NO key in what's PRINTED (seed #43278): stdout reaches logs and agent contexts
-  if   command -v wl-copy >/dev/null 2>&1; then printf '%s' "$key" | wl-copy 2>/dev/null && copied=1
-  elif command -v xclip   >/dev/null 2>&1; then printf '%s' "$key" | xclip -selection clipboard 2>/dev/null && copied=1
-  elif command -v pbcopy  >/dev/null 2>&1; then printf '%s' "$key" | pbcopy 2>/dev/null && copied=1; fi
-  echo; say "observatory (your private dashboard): $url  (append ?key=<OBS_KEY>; the key is OBS_KEY in .env)"
-  [ -n "$copied" ] && say "  ↳ OBS_KEY copied to your clipboard: paste it after ?key=."
-  say "  that key lives in .env (gitignored) — it's a credential: guard it, never paste it in chat or commit it."
   # `astryx` from anywhere — link the one dispatcher onto PATH (no file clutter, one surface).
   _link_dispatcher
   _link_path
-  say "watch it think:   astryx wall        (or: astryx connect seed  — read-only)"
-  say "whatsapp surface: astryx channels"
+  # NEXT STEPS: the ONE place a fresh owner reads what to do now (`astryx init` prints nothing after it; the seed's
+  # onboard.md picks up from step 2). Unit NAMES derive from the generated units/ (never a hardcoded subset); install
+  # by COPY to /etc (deploy.sh units), never a symlink into /home. OBS_KEY is a CREDENTIAL: copied to the clipboard,
+  # never printed (stdout reaches logs and agent contexts, seed #43278).
+  local inst key copied=""
+  inst=$(_enable_list units $(ls units 2>/dev/null))
+  key=$(grep '^OBS_KEY=' .env 2>/dev/null | cut -d= -f2-)
+  if   command -v wl-copy >/dev/null 2>&1; then printf '%s' "$key" | wl-copy 2>/dev/null && copied=1
+  elif command -v xclip   >/dev/null 2>&1; then printf '%s' "$key" | xclip -selection clipboard 2>/dev/null && copied=1
+  elif command -v pbcopy  >/dev/null 2>&1; then printf '%s' "$key" | pbcopy 2>/dev/null && copied=1; fi
+  echo; say "next:"
+  say "  1. install the services (sudo, once; residents.service brings every agent back after a reboot):"
+  say "       sudo ./scripts/deploy.sh units${inst:+ && sudo systemctl enable --now$inst}"
+  if _chk_seed; then
+    say "  2. talk to the seed, which onboards you (your law, agents, channels, network, first goals):"
+    say "       tmux attach -t ax-seed        # detach: Ctrl-b d"
+  else
+    say "  2. the seed isn't up yet: fix the ✗ lines above, then run ./init.sh again (it resumes where it stopped)"
+  fi
+  say "  3. the observatory: http://localhost:8090/?key=<OBS_KEY>   (OBS_KEY in .env is a credential${copied:+; copied to your clipboard})"
+  local ax=astryx; command -v astryx >/dev/null 2>&1 || ax=./astryx      # no ~/.local/bin on PATH: the repo's link
+  say "  any time: $ax doctor (a fix for every ✗) · $ax status · $ax wall (watch the org think) · $ax --help"
 }
 
 # >>> org-serving: doctor serves ANY org of the cog (S7b): its estate reads are its HOME's ($ORGH), judged as a serving file's
@@ -1182,11 +1200,14 @@ if [ "${1:-}" = "doctor" ]; then
   elif command -v apt >/dev/null; then PKG="sudo apt install"
   elif command -v brew >/dev/null; then PKG="brew install"
   else PKG="your package manager:"; fi
-  for c in node python3 tmux psql docker; do
-    command -v "$c" >/dev/null && ok "$c" || bad "$c missing — $PKG $c"
-  done
+  # the package that holds each tool (node is `nodejs` everywhere but brew); docker from Docker's own script
+  _nodepkg=nodejs; [ "$PKG" = "brew install" ] && _nodepkg=node
+  command -v node >/dev/null && ok "node" || bad "node missing (need 20+) — $PKG $_nodepkg"
+  for c in python3 tmux; do command -v "$c" >/dev/null && ok "$c" || bad "$c missing — $PKG $c"; done
+  command -v docker >/dev/null && ok "docker" || bad "docker missing — curl -fsSL https://get.docker.com | sudo sh"
+  command -v psql >/dev/null && ok "psql" || warn "psql not installed (optional: init.sh uses the postgres container's own)"
   command -v claude >/dev/null && ok "claude ($(claude --version 2>/dev/null | head -c 20))" \
-    || bad "claude missing — https://claude.com/claude-code"
+    || bad "claude missing — curl -fsSL https://claude.ai/install.sh | bash   (then run claude once to log in)"
   # LOGIN (boundary node — 2×2 NOT-actuatable × NON-persistent): the terminal observable
   # is an AUTHENTICATED model call SUCCEEDING, not `claude` on PATH (present≠logged-in)
   # and not mere reachability (a reachable box with an EXPIRED token is the silent
@@ -1210,9 +1231,14 @@ if [ "${1:-}" = "doctor" ]; then
     fi
     rm -f "$_login_err"
   fi
+  # a fresh clone (never set up: no venv, no .env): every check below could only say "run ./init.sh", so say it once
+  if [ ! -d venv ] && [ ! -f "$ORGH/.env" ]; then
+    if [ -z "$FAIL" ]; then say "doctor: not set up yet. Next: ./init.sh"; exit 0; fi
+    say "doctor: not set up yet. Fix the ✗ lines above (or let install.sh do it), then: ./init.sh"; exit 1
+  fi
   if [ -f "$ORGH/.env" ]; then
     DSN=$(grep '^ASTRYX_DSN=' "$ORGH/.env" | cut -d= -f2-)
-    psql "$DSN" -c 'SELECT 1' >/dev/null 2>&1 && ok "postgres reachable" || bad "postgres unreachable (docker start $PG_CONTAINER? the design is infra/pg)"
+    psql_q -c 'SELECT 1' >/dev/null 2>&1 && ok "postgres reachable" || bad "postgres unreachable (docker start $PG_CONTAINER? the design is infra/pg)"
     # every org's database is LOCALHOST-ONLY (owner, 2026-10-10): any listener on the DSN's port
     # that isn't loopback is a database a LAN (or the world) can knock on. An instrument that can't
     # look must not report what it would have seen (a2 #42283): no ss listing → UNVERIFIED, never ok.
@@ -1467,6 +1493,12 @@ if [ "${1:-}" = "doctor" ]; then
   done < <(venv/bin/python -m astryx.core.routes agents --estate "$ORGH" 2>/dev/null)
   [ -z "$routebad" ] && ok "every enabled route targets a real agent" \
     || bad "enabled routes to UNKNOWN agents (mis-route risk):$routebad"
+  # the org's shared tables judged by their ONE authorities (src/astryx/cli.py org_checks: the routes by the bridges'
+  # own validator, .env for a key held twice). Called, not copied: this is the one doctor, `astryx doctor` runs it.
+  if [ -x venv/bin/python ]; then
+    venv/bin/python -c 'import sys; from astryx import cli; sys.exit(1 if cli.org_checks(cli.Ctx(sys.argv[1])) else 0)' \
+      "$ORGH" || FAIL=1
+  fi
   # durability: the org's whole state is one docker volume — a recent dump is the only
   # thing that makes "production ready" true. Terminal observable = a fresh backup on
   # disk (reads local file mtimes only, never the dump's PII content). Red if stale/absent.
@@ -1531,8 +1563,10 @@ if [ "${1:-}" = "doctor" ]; then
     fi
   fi
   tmux has-session -t =ax-seed 2>/dev/null && ok "seed resident alive" || warn "seed not resident — scripts/spawn.sh seed"   # org-home: org_tmux.sh's tmux in a cog
-  [ -z "$FAIL" ] && say "doctor: healthy" || say "doctor: fix the ✗ lines above (sudo lines are for your human)"
-  exit 0
+  # rc like a standard tool: 0 healthy, 1 when any ✗ was printed (FAIL), 3 a refusal (the org-home guard above)
+  [ -z "$FAIL" ] && { say "doctor: healthy"; exit 0; }
+  say "doctor: fix the ✗ lines above, then run it again (a line that starts with sudo is yours to run)"
+  exit 1
 fi
 # <<< org-serving
 
@@ -1559,9 +1593,8 @@ if [ "${1:-}" = "whatsapp" ] || [ "${1:-}" = "channels" ]; then
   exit 0
 fi
 
-# --- dispatch (the verb router; doctor + channels handled above) -----------
-# init.sh IS the whole surface — a thin verb-dispatcher, no file clutter. `astryx`
-# symlinks here so `astryx <verb>` works from anywhere.
+# --- dispatch (doctor + channels handled above) -----------------------------
+# The setup script's own verbs, for `./init.sh <verb>`. `astryx` is the Python CLI (>>> cli entry), never this script.
 case "${1:-setup}" in
   setup|"") setup ;;
   wall)     exec scripts/wall.sh ;;
@@ -1573,5 +1606,5 @@ case "${1:-setup}" in
   # In a cog it serves the org ASTRYX_HOME names (none carried: the cog's own units), S3f S2.
   units)    units; say "units: wrote ${UNITS_DIR:-units}/ ($(ls "${UNITS_DIR:-units}" | wc -l) files); installing them is a sudo step" ;;
   --reinstall|reinstall) reinstall_trigger "${2:?usage: ./init.sh --reinstall <trigger>}" ;;
-  *) die "unknown command '$1' — usage: ./init.sh [setup|doctor|wall|connect <agent>|channels|join <url>|units|--reinstall <trigger>]" ;;
+  *) die "unknown command '$1' — ./init.sh [setup|doctor|wall|connect <agent>|channels|join <url>|units|--reinstall <trigger>]; day to day: astryx --help" ;;
 esac

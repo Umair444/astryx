@@ -84,9 +84,9 @@ def materialize(home: Path) -> dict:
         tmp.write_bytes(data)
         os.chmod(tmp, 0o755 if _executable(src) else 0o644)
         os.replace(tmp, dst)
-    link = home / "astryx"                                      # the repo's relative dispatcher link
+    link = home / "astryx"                       # the repo's relative link to the CLI's launcher (init.sh writes it)
     if not link.exists() and not link.is_symlink():
-        os.symlink("init.sh", link)
+        os.symlink("venv/bin/astryx", link)
     return n
 
 

@@ -56,7 +56,7 @@ class Fake:
             rc = 0 if self.sudo else 1
         elif len(c) > 1 and c[1].endswith("charter.py"):
             rc, so = (0, self.charter) if self.charter else (1, "")
-        elif len(c) > 1 and c[0] == "bash" and c[1].endswith("init.sh") and len(c) == 2:
+        elif len(c) > 1 and c[0] == "bash" and c[1].endswith("init.sh"):          # setup, doctor, …
             rc = self.init_rc
         return subprocess.CompletedProcess(cmd, rc, so if capture_output else None, "")
 
@@ -128,6 +128,8 @@ def main():
         arm(f"`astryx {' '.join(argv)}` -> {' '.join(want[1:])[len(str(h)) + 1:]}",
             rc == 0 and c.get("cmd") == want and c.get("cwd") == h and c["env"].get("ASTRYX_HOME") == str(h),
             str(c)[:300])
+    rc, o = call(["doctor"] + H, Fake(init_rc=1))
+    arm("`astryx doctor` is init.sh doctor: its rc 1 (a ✗ printed) comes back as the CLI's", rc == 1, o[-200:])
     f = Fake()
     rc, o = call(["pause", "on"] + H, f)
     arm("`pause on` without a reason: rc 2, a fix, nothing run", rc == 2 and "fix:" in o and not f.calls, o)
@@ -248,15 +250,16 @@ def main():
     arm("init --yes into a fresh HOME: says full control + dedicated VM, installs the tree, runs its init.sh",
         rc == 0 and "full control" in o and "dedicated VM" in o and (fresh / "init.sh").is_file()
         and len(initc) == 1 and initc[0]["cwd"] == fresh, o[-600:])
-    arm("init hands off to the seed (attach + observatory, key by location only)",
-        "the seed is up" in o and "tmux attach -t ax-seed" in o and "as OBS_KEY" in o, o[-400:])
+    arm("init hands off to the seed, pointing at init.sh's one next-steps block (no second copy of it)",
+        "the seed is up" in o and "tmux attach -t ax-seed" in o and "next steps above" in o
+        and "localhost:8090" not in o, o[-400:])
     arm("the installed tree holds the allowlist only (no tests/, harness/, docs/, .env, local.md, homes/)",
         (fresh / "scripts" / "spawn.sh").is_file() and (fresh / "agents" / "seed" / "seed.md").is_file()
         and not any((fresh / x).exists() for x in ("tests", "harness", "docs", ".env", "local.md", "homes")),
         str(sorted(p.name for p in fresh.iterdir())))
     arm("scripts are executable, the marker is written, the dispatcher link is relative",
         os.access(fresh / "init.sh", os.X_OK) and os.access(fresh / "scripts" / "pause.sh", os.X_OK)
-        and (fresh / ".astryx").is_file() and os.readlink(fresh / "astryx") == "init.sh")
+        and (fresh / ".astryx").is_file() and os.readlink(fresh / "astryx") == "venv/bin/astryx")
     f = Fake(init_rc=3)
     rc, o = call(["init", "--yes", "--home", str(fresh)], f)
     arm("init.sh failing: its rc comes back with `fix: astryx doctor`, no traceback",

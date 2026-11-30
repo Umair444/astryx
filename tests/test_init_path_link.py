@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Oracle for init.sh's PATH link (plan-10224 S3): ~/.local/bin/astryx is written only where nothing else owns it.
+"""Oracle for `astryx` on PATH (plan-10224 S3): ~/.local/bin/astryx is this checkout's CLI, written only where nothing
+else owns it, and `astryx <verb>` through it reaches the Python CLI (src/astryx/cli.py), never init.sh.
 
-`ln -sf "$PWD/init.sh" ~/.local/bin/astryx` ran on every setup and replaced the pip console script (the Python CLI)
-with init.sh. The block between `# >>> path link` / `# <<< path link` is extracted and run with HOME pointed at a
-temp dir, against each state the name can be in. Hermetic: no database, no network, never the real ~/.local/bin.
+`ln -sf "$PWD/init.sh" ~/.local/bin/astryx` ran on every setup and replaced the pip console script with init.sh. The
+blocks `# >>> path link` and `# >>> cli entry` (venv/bin/astryx, the launcher) are extracted and run with HOME pointed
+at a temp dir, against each state the name can be in. Hermetic: no database, no network, never the real ~/.local/bin.
 """
 import os
 import re
@@ -26,8 +27,10 @@ def arm(name, ok, detail=""):
 def main():
     src = INIT.read_text()
     m = re.search(r"^# >>> path link.*?^# <<< path link$", src, re.S | re.M)
-    arm("init.sh carries the path-link block between its markers", bool(m))
-    if not m:
+    e = re.search(r"^# >>> cli entry.*?^# <<< cli entry$", src, re.S | re.M)
+    arm("init.sh carries the path-link and cli-entry blocks between their markers", bool(m and e))
+    arm("setup reconciles the cli node (venv/bin/astryx) right after the deps", '"deps|interior" "cli|interior"' in src)
+    if not (m and e):
         print("\nFAIL: init path link")
         return 1
     arm("setup calls _link_path, and no line outside the block links ~/.local/bin/astryx",
@@ -41,18 +44,23 @@ def main():
         binp = home / ".local" / "bin"
         link = binp / "astryx"
 
-        def run():
-            env = {"HOME": str(home), "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
-            # own-env: runs init.sh's _link_path alone (readlink/ln, no python, no orgs.py)
-            return subprocess.run(["bash", "-c", "say() { echo \"$*\"; }\n" + m.group(0) + "\n_link_path\n"],
-                                  cwd=repo, env=env, capture_output=True, text=True, timeout=30)
+        def run(path=None):
+            env = {"HOME": str(home), "PATH": path or f"{binp}:/usr/bin:/bin"}
+            # own-env: init.sh's cli-entry (_CLI_MARK) and path-link blocks alone (readlink/ln/grep, no python)
+            return subprocess.run(["bash", "-c", "say() { echo \"$*\"; }\n" + e.group(0) + "\n" + m.group(0)
+                                   + "\n_link_path\n"], cwd=repo, env=env, capture_output=True, text=True, timeout=30)
 
         home.mkdir()
-        run()
-        arm("no ~/.local/bin: nothing is created", not binp.exists())
-        binp.mkdir(parents=True)
-        run()
-        arm("absent: linked to this repo's init.sh", link.is_symlink() and os.readlink(link) == str(repo / "init.sh"),
+        r = run(path="/usr/bin:/bin")
+        want = str(repo / "venv" / "bin" / "astryx")
+        arm("no ~/.local/bin (a fresh box): it is made and linked", link.is_symlink() and os.readlink(link) == want,
+            r.stdout + r.stderr)
+        arm("~/.local/bin not on PATH: one line says how to add it", "isn't on your PATH" in r.stdout
+            and 'export PATH="$HOME/.local/bin:$PATH"' in r.stdout, r.stdout)
+        link.unlink()
+        r = run()
+        arm("on PATH: no PATH line", "PATH" not in r.stdout, r.stdout)
+        arm("absent: linked to this checkout's CLI (venv/bin/astryx)", link.is_symlink() and os.readlink(link) == want,
             os.readlink(link) if link.is_symlink() else "no link")
         st = os.lstat(link).st_mtime_ns
         run()
@@ -60,8 +68,25 @@ def main():
         link.unlink()
         os.symlink("/old/clone/init.sh", link)
         run()
-        arm("a link to ANOTHER init.sh is re-pointed here", os.readlink(link) == str(repo / "init.sh"),
+        arm("a link to an init.sh (the link before the CLI was `astryx`) is re-pointed here", os.readlink(link) == want,
             os.readlink(link))
+        old = t / "old" / "venv" / "bin"
+        old.mkdir(parents=True)
+        (old / "astryx").write_text(subprocess.run(["bash", "-c", e.group(0) + "\n_cli_entry\n"], cwd=t / "old",
+                                                   capture_output=True, text=True).stdout)
+        link.unlink()
+        os.symlink(str(old / "astryx"), link)
+        run()
+        arm("a stale launcher of ANOTHER checkout (its marker line) is re-pointed here", os.readlink(link) == want,
+            os.readlink(link))
+        proj = t / "otherproject" / "venv" / "bin"
+        proj.mkdir(parents=True)
+        (proj / "astryx").write_text("#!/opt/py\nfrom astryx.cli import main\nmain()\n")   # a foreign pip install
+        link.unlink()
+        os.symlink(str(proj / "astryx"), link)
+        run()
+        arm("a FOREIGN */venv/bin/astryx (pip install in another project's venv) is never replaced",
+            os.readlink(link) == str(proj / "astryx"), os.readlink(link))
         link.unlink()
         script = "#!/usr/bin/python3\nfrom astryx.cli import main\nmain()\n"
         link.write_text(script)
@@ -71,8 +96,29 @@ def main():
         link.unlink()
         os.symlink("/opt/pipx/venvs/astryx/bin/astryx", link)
         run()
-        arm("a link to something that isn't init.sh (pipx) is never replaced",
+        arm("a link to something this script didn't write (pipx) is never replaced",
             os.readlink(link) == "/opt/pipx/venvs/astryx/bin/astryx", os.readlink(link))
+
+        # the launcher: `astryx <verb>` through the PATH link runs the CLI (the root shim astryx.py), with the args
+        (repo / "venv" / "bin").mkdir(parents=True)
+        py = repo / "venv" / "bin" / "python"
+        py.write_text('#!/bin/sh\necho "PY $*"\n')
+        py.chmod(0o755)
+
+        def entry(fn):
+            return subprocess.run(["bash", "-c", e.group(0) + f"\n{fn}\n"], cwd=repo, capture_output=True, text=True,
+                                  timeout=30)
+        arm("cli node RED before the launcher exists", entry("_chk_cli").returncode != 0)
+        entry("_act_cli")
+        arm("cli node GREEN after its act (idempotent: a re-run acts on nothing)", entry("_chk_cli").returncode == 0)
+        link.unlink()
+        os.symlink(want, link)
+        r = subprocess.run([str(link), "status", "--home", "a b"], cwd=t, capture_output=True, text=True, timeout=30)
+        arm("`astryx status` through the PATH link reaches the CLI (astryx.py), args intact, never init.sh",
+            r.stdout.strip() == f"PY {repo / 'astryx.py'} status --home a b" and "init.sh" not in r.stdout,
+            r.stdout + r.stderr)
+        (repo / "venv" / "bin" / "astryx").write_text("#!/bin/sh\nexec ./init.sh \"$@\"\n")
+        arm("a launcher that drifted (an old checkout's) reads RED, so setup rewrites it", entry("_chk_cli").returncode != 0)
     print(f"\n{'FAIL' if fails else 'ALL PASS'}: init path link ({len(fails)} failing)")
     return 1 if fails else 0
 
