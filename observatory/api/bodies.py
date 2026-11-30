@@ -7,8 +7,10 @@
     PUT  /api/agents/{name}/body        {mode: resident | standalone, keep, harness, model, credential}
 
 Every act runs scripts/arun_move.py, the one tool that changes a body (the CLI and this screen are the same path).
-The LIVE view: one task holds arun's GET /agui with the bridge's client token and hands each AG-UI event to the owner's
-event streams as {"type": "agui", ...}; nothing is buffered or written (the record is steps and messages, as always).
+The LIVE view: one task watches every arun agent's turns through MCP (resources/subscribe, with the bridge's client
+token), reads each turn the hub says changed, and hands the owner's event streams only the draft a screen draws:
+{"type": "live", agent, thread, live, text, tool}. Tool results never leave this process; nothing is written (the
+record is steps and messages, as always).
 
 OWNER-ONLY: every path checks the owner predicate main binds here; the live events are visible to the owner alone
 (main's /api/events visible()).
@@ -155,28 +157,49 @@ async def set_body(name: str, body: Body, request: Request):
     return await _move("body", name, json.dumps(body.model_dump(exclude_none=True)), timeout=400)
 
 
+def _draft(d: dict, step: dict) -> None:
+    """One step of the record into the draft: the words being written, or the reply going into `send`; the tool in hand."""
+    u = step.get("update") or {}
+    if step["kind"] == "response":
+        d["text"], d["tool"] = step["content"], None
+    elif step["kind"] == "tool":
+        d["tool"] = None if u.get("status") in ("completed", "failed") else step["content"]
+        body = (u.get("rawInput") or {}).get("body")
+        if step["content"].endswith("send") and isinstance(body, str):
+            d["text"] = body
+
+
 async def live_task():
-    """arun's live view -> the owner's event streams. Reconnects forever; a gap is said as a CUSTOM `lagged` event, so
-    a screen drops its drafts and waits for the record."""
-    url = _hub_url().removesuffix("/mcp") + "/agui"
+    """arun turns as they are written -> the owner's event streams. Reconnects forever; a gap is said as {"clear": true},
+    so a screen drops its drafts and waits for the record."""
+    drafts: dict[str, dict] = {}
     while True:
-        token = _env("ARUN_CLIENT_TOKEN")
-        if not token:
+        h = hub()
+        if h is None:
             await asyncio.sleep(60)
             continue
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=60)) as c:
-                async with c.stream("GET", url, headers={"Authorization": f"Bearer {token}"}) as r:
-                    async for line in r.aiter_lines():
-                        if line.startswith("data: "):
-                            try:
-                                ev = json.loads(line[6:])
-                            except ValueError:
-                                continue
-                            _fanout({"type": "agui", "event": ev})
+            async for uri in h.updates(lambda: [f"rt://agent/{n}/turns" for n in arun.agents()]):
+                if not uri.startswith("rt://turn/"):  # a re-ring of a subscription: its newest turn
+                    page = await h.resource(f"{uri}?limit=1")
+                    if not isinstance(page, dict) or not page.get("turns"):
+                        continue
+                    uri = f"rt://turn/{page['turns'][0]['id']}"
+                d = drafts.setdefault(uri, {"seq": 0, "text": "", "tool": None})
+                t = await h.resource(f"{uri}?after={d['seq']}")
+                if not isinstance(t, dict):
+                    continue
+                for step in t.get("steps") or []:
+                    d["seq"] = step["seq"]
+                    _draft(d, step)
+                if not t.get("live"):
+                    drafts.pop(uri, None)
+                _fanout({"type": "live", "agent": t.get("agent"), "thread": t.get("thread") or "", "live": bool(t.get("live")),
+                         "text": d["text"], "tool": d["tool"]})
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001: arun down or restarting; the screen falls back to the record
             pass
-        _fanout({"type": "agui", "event": {"type": "CUSTOM", "name": "lagged"}})
+        drafts.clear()
+        _fanout({"type": "live", "clear": True})
         await asyncio.sleep(3)

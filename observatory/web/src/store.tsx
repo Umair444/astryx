@@ -253,7 +253,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setFlash({ key: m.id, from: m.from, to: m.to, from_org: m.from_org, to_org: m.to_org, thread: m.thread, body: m.body })
         return
       }
-      if (e.type === 'agui') { feedDraft(e.event); return }   // an arun turn as it is written (chat/thread/stream.ts)
+      if (e.type === 'live') { feedDraft(e); return }   // an arun turn as it is written (chat/thread/stream.ts)
       if (e.type === 'message_retracted') {     // a cancelled send (channel/server.mjs retractSend): never shown
         const id = e.id
         setMessages((cur) => (cur.some((m) => m.id === id) ? cur.filter((m) => m.id !== id) : cur))

@@ -217,6 +217,40 @@ class Hub:
             raise HubError(f"{name}: {text}")
         return res.get("structuredContent") or (json.loads(text) if text.startswith("{") else {})
 
+    async def updates(self, uris, every: float = 30):
+        """Watch through MCP (arun 1.6): a session, its GET stream, resources/subscribe on each of `uris()` (re-read
+        every `every` s, so a new agent is watched too). Yields each URI the hub says changed, for as long as the
+        stream holds; the caller reads it. Notifications carry no content: the record is the truth."""
+        import asyncio
+        import httpx
+        r = await self.http.post(self.url, json={"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}})
+        sid = r.headers.get("mcp-session-id")
+        if not sid:
+            raise HubError("initialize: no Mcp-Session-Id (arun before 1.6 cannot be watched)")
+        h = {"Authorization": f"Bearer {self.token}", "Mcp-Session-Id": sid}
+
+        async def subscribe():
+            while True:
+                for u in uris():
+                    self.n += 1
+                    await self.http.post(self.url, headers=h, json={"jsonrpc": "2.0", "id": self.n, "method": "resources/subscribe",
+                                                                    "params": {"uri": u}})
+                await asyncio.sleep(every)
+
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=60)) as c, c.stream("GET", self.url, headers=h) as s:
+            if s.status_code != 200:
+                raise HubError(f"watch: http {s.status_code}")
+            task = asyncio.create_task(subscribe())
+            try:
+                async for line in s.aiter_lines():
+                    if line.startswith("data: "):
+                        try:
+                            yield json.loads(line[6:])["params"]["uri"]
+                        except (ValueError, KeyError, TypeError):
+                            continue
+            finally:
+                task.cancel()
+
     async def resource(self, uri: str) -> dict | list | None:
         """resources/read -> the resource's JSON (None when the hub has no such resource)."""
         self.n += 1

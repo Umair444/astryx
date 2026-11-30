@@ -3860,8 +3860,8 @@ async def events(request: Request):
     async def visible(data: dict) -> bool:
         if owner:
             return True
-        if data.get("type") == "agui":
-            return False          # a turn as it is written (tool results included) is the owner's view alone
+        if data.get("type") == "live":
+            return False          # a turn as it is written (any thread's words, before they are sent) is the owner's view alone
         if inside:
             return insider_sees_event(data, see, mine)
         if data.get("type") == "resync":

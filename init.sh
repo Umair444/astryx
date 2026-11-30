@@ -825,7 +825,7 @@ _chk_login() { [ -n "$(printf 'reply with exactly: ok' | env -u ASTRYX_AGENT tim
 # pass. spawn.sh is idempotent (has-session guard), so re-actuation is safe.
 # ── arun, the agents runtime (infra/arun/README.md): installed pinned, its OWN database on this server (never the
 # org's: rt has no RLS and NOTIFY is database-wide, review pass 19 T5), astryx's two client tokens, the harnesses
-ARUN_VERSION=v1.5.1
+ARUN_VERSION=v1.6.0
 ARUN_BIN=${ARUN_BIN:-$HOME/.cargo/bin/arun}
 _arun_dsn() { venv/bin/python -c 'import sys; from urllib.parse import urlsplit, urlunsplit; u = urlsplit(sys.argv[1]); print(urlunsplit(u._replace(path="/arun")))' "$(dsn)"; }
 _chk_arun() { [ -x "$ARUN_BIN" ] && "$ARUN_BIN" 2>&1 | head -1 | grep -q arun; }

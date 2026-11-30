@@ -13,6 +13,9 @@ the arms test the bridge's plumbing, which is everything astryx owns.
   T  a standalone's put carries its keep and sets back what a resident set
   G  a row handed back twice goes out under a new key each time (its generation survives delivery)
   K  one vault both ways: a vault key becomes arun credentials; deleted from the vault, they are retired in arun
+  W  the live view is MCP (arun 1.6): the observatory subscribes to an agent's turns and reads the record; the owner's
+     draft carries the words, the reply going into `send` and the tool in hand, never a tool's result, and goes at
+     the turn's end
 
 Needs: ARUN_BIN (default ~/agents-runtime/target/release/arun) and ARUN_TEST_DSN (an arun database). Exit 0 pass ·
 1 fail · 77 skipped.
@@ -193,6 +196,43 @@ async def arms(fx_url, tenant):
         task.cancel()
         n = await B.pool.fetchval("SELECT count(*) FROM messages WHERE rt_id=$1", rid)
         check("D redelivery inserts nothing (exactly once on the wire)", n == 1, n)
+        # W
+        sys.path.insert(0, str(REPO / "observatory" / "api"))
+        import bodies
+        seen, agents0 = [], arun.agents
+        bodies._fanout, bodies._hub = seen.append, arun.Hub(B.hub.url, B.hub.token)
+        arun.agents = lambda *_a: {"probe-ax": {}}
+        watch = asyncio.create_task(bodies.live_task())
+
+        async def heard(pred, poke=lambda: None, within=10):
+            end = time.time() + within
+            while time.time() < end:
+                if any(pred(e) for e in seen):
+                    return True
+                poke()   # every write rings: poking until heard also covers the moment before the subscription lands
+                await asyncio.sleep(0.3)
+            return False
+        turn = rt.execute("INSERT INTO rt.turn (tenant, agent, harness, model, from_msg_id, to_msg_id, lease_until) "
+                          "VALUES (%s,'probe-ax','h','m',%s,%s, now() + interval '60 s') RETURNING id", (tenant, rid, rid)).fetchone()[0]
+        step = "INSERT INTO rt.step (turn_id, seq, kind, content, update) VALUES (%s,%s,%s,%s,%s) " \
+               "ON CONFLICT (turn_id, seq) DO UPDATE SET content = excluded.content, update = excluded.update"
+        w1 = await heard(lambda e: e.get("text") == "Wri" and e.get("live") and e.get("thread") == "t-ax",
+                         lambda: rt.execute(step, (turn, 1, "response", "Wri", None)))
+        check("W the words being written reach the owner's draft, with their thread", w1, seen[-3:])
+        call = {"rawInput": {"to": "seed", "body": "Hello there"}, "status": "pending"}
+        w2 = await heard(lambda e: e.get("text") == "Hello there" and e.get("tool") == "astryx: send",
+                         lambda: rt.execute(step, (turn, 2, "tool", "astryx: send", json.dumps(call))))
+        check("W the reply going into send is the draft, the tool in hand named", w2, seen[-3:])
+        done = {**call, "status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": "RESULT-7f3"}}]}
+        w3 = await heard(lambda e: e.get("tool") is None and e.get("text") == "Hello there",
+                         lambda: rt.execute(step, (turn, 2, "tool", "astryx: send", json.dumps(done))))
+        check("W a finished tool leaves the draft, and its result never leaves the observatory",
+              w3 and "RESULT-7f3" not in json.dumps(seen), seen[-3:])
+        w4 = await heard(lambda e: e.get("live") is False,
+                         lambda: rt.execute("UPDATE rt.turn SET ended_at = now(), stop_reason = 'end_turn' WHERE id = %s AND ended_at IS NULL", (turn,)))
+        check("W the turn's end drops the draft", w4, seen[-3:])
+        watch.cancel()
+        arun.agents = agents0
         # E
         os.killpg(proc.pid, 15); proc.wait()
         mid2 = await B.pool.fetchval("INSERT INTO messages (from_agent, to_agent, body) VALUES ('seed','probe-ax','while down') RETURNING id")
@@ -207,7 +247,8 @@ async def arms(fx_url, tenant):
         os.unlink(f.name)
     finally:
         os.killpg(proc.pid, 15)
-        for t in ("message", "agent", "client_name", "client"):
+        rt.execute("DELETE FROM rt.step WHERE turn_id IN (SELECT id FROM rt.turn WHERE tenant=%s)", (tenant,))
+        for t in ("turn", "message", "agent", "client_name", "client"):
             rt.execute(f"DELETE FROM rt.{t} WHERE tenant=%s", (tenant,))
         rt.close()
 
