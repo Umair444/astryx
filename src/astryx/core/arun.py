@@ -162,7 +162,8 @@ async def sync_keys(hub: "Hub", estate: Path, env: dict) -> list[str]:
 
 async def _gone(hub: "Hub", estate: Path) -> list[str] | None:
     """Our credentials whose vault key is GONE, or whose format its provider no longer speaks. Never one merely skipped
-    this time (a secret missing from the env this process read, a provider the catalog lacks). None when the vault file
+    this time (a secret missing from the env this process read). A provider the catalog dropped drops its keys, as a tmux
+    agent's fall back to the login. None when the vault file
     or the hub's credentials can't be read: a bad read retires nothing, and is not a finished sync (pass 23, pass 26)."""
     from astryx.core import catalog, vault
     try:
