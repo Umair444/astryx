@@ -447,9 +447,11 @@ async def lifespan(app: FastAPI):
     pool = await asyncpg.create_pool(DSN, min_size=1, max_size=4)
     task = asyncio.create_task(listen_task())
     room_task = asyncio.create_task(_room.speaker_task())
+    live_task = asyncio.create_task(_bodies.live_task())
     yield
     task.cancel()
     room_task.cancel()
+    live_task.cancel()
     await pool.close()
 
 
@@ -523,6 +525,11 @@ def _fanout(data: dict) -> None:
 
 _room.bind(lambda: pool, _fanout)
 app.include_router(_room.router)
+
+# BODIES: each agent's body (tmux or arun, resident or standalone), the owner's stop/start/body, arun's live view
+from observatory.api import bodies as _bodies  # noqa: E402
+_bodies.bind(owner_call, _env, lambda: tmux_alive(), _fanout)
+app.include_router(_bodies.router)
 
 
 # A DEV observatory pointed at a live org's data (a worktree's dev server) must never act on the org: with
@@ -763,7 +770,11 @@ async def agents(request: Request):
                (array_agg(left(content, 120) ORDER BY id DESC))[1] AS last_content
         FROM steps GROUP BY agent ORDER BY max(ts) DESC
     """)
-    alive = tmux_alive()
+    from astryx.core import charter
+    # a body is tmux's or arun's (observatory/api/bodies.py): live is what the agent can answer with right now
+    body = await _bodies.snapshot(charter.roster())
+    alive = {a for a, b in body.items() if b["live"]}
+    owner = owner_call(request)
     meta = agent_meta()
     nogroup = {"group_path": [], "rank": None, "model_pin": None}
     # actual model per agent from its latest turn; charter Model: pin as fallback
@@ -773,13 +784,13 @@ async def agents(request: Request):
         "SELECT agent, mode() WITHIN GROUP (ORDER BY model) AS model FROM turns "
         "WHERE model IS NOT NULL AND ended_at > now() - interval '2 days' GROUP BY agent")}
 
-    from astryx.core import charter
 
     def enrich(a: str) -> dict:
         m = meta.get(a, nogroup)
         return {"group_path": m["group_path"], "rank": m["rank"],
                 "model": actual.get(a) or m.get("model_pin") or "opus",
-                "type": charter.agent_type(a) or "resident"}
+                "type": charter.agent_type(a) or "resident",
+                **({"body": body.get(a)} if owner else {})}   # what it runs on is the owner's to see and change
     # THE TREE IS THE REGISTRY: an agent is a charter (src/astryx/core/charter.py), not a name that once
     # wrote a step. Without this, a body spawned in error (seed's onboard.md, 10-09) lived on in the
     # roster and on the Floor through its old step rows.
@@ -3849,6 +3860,8 @@ async def events(request: Request):
     async def visible(data: dict) -> bool:
         if owner:
             return True
+        if data.get("type") == "agui":
+            return False          # a turn as it is written (tool results included) is the owner's view alone
         if inside:
             return insider_sees_event(data, see, mine)
         if data.get("type") == "resync":

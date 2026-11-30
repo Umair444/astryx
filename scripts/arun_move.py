@@ -7,6 +7,10 @@ direction runs in the order that never leaves two ears or none (review pass 17, 
     scripts/arun_move.py move <agent>     tmux -> arun
     scripts/arun_move.py back <agent>     arun -> tmux
     scripts/arun_move.py restart <agent>  a fresh body on arun, the same session (a deaf ear: the DEAF alarm's fix)
+    scripts/arun_move.py stop <agent>     the owner's stop: the body goes down and stays down, its mail waits
+    scripts/arun_move.py start <agent>    the owner's start: the body comes back where it lives (tmux or arun)
+    scripts/arun_move.py body <agent> '<json>'   resident | standalone on arun: {"mode": "standalone", "keep": "900",
+                                          "harness": "...", "model": "...", "credential": "..."} or {"mode": "resident"}
 
 move:  preconditions (a resident charter, permissions bypass, arun up as this user, the ears' token) -> the runtime.json
        entry -> kill the tmux body -> wait until NO ear of it is alive -> spawn.sh renders its home for arun -> put it
@@ -262,6 +266,8 @@ def back(name: str):
 def restart(name: str):
     if not runtime().get(name, {}).get("resident"):
         die(f"{name} is not a resident on arun")
+    if arun.stopped(name, runtime()) or (asyncio.run(agent_row(name)) or {}).get("stopped_at"):
+        die(f"{name} is stopped by the owner: a restart never starts it (scripts/arun_move.py start {name})")
     asyncio.run(hub().tool("agent", {"name": name, "stop": True}))
     if not wait(lambda: not ears(name) and not (asyncio.run(agent_row(name)) or {}).get("warm"), 60, "its body to go"):
         die(f"{name}: an ear is still alive ({ears(name)}); it stays stopped")
@@ -270,6 +276,114 @@ def restart(name: str):
     if not wait(lambda: any(ear_mode(p) == "arun" for p in ears(name)), 120, "the new ear"):
         die(f"{name}: no ear came back; scripts/arun_move.py back {name}")
     print(f"RESTARTED: {name} (ear {ears(name)})")
+
+
+# the console the owner is typing into while seed is a tmux body: stopping it from a screen ends that conversation
+def _console(name: str) -> bool:
+    return name == "seed" and tmux_alive(name)
+
+
+def stop(name: str, force: bool = False):
+    if charter.resolve(name) is None:
+        die(f"{name}: no charter")
+    if _console(name) and not force:
+        die("seed's tmux body is the owner's console: stop it there (or pass --force)")
+    rt = runtime()
+    rt[name] = {**rt.get(name, {}), "stopped": True}
+    write_runtime(rt)                                # from here no spawn.sh caller brings a tmux body back
+    if rt[name].get("runtime") == "arun":
+        print(f"  arun: {asyncio.run(hub().tool('agent', {'name': name, 'stop': True}))}")
+    elif tmux_alive(name):
+        subprocess.run(["tmux", "kill-session", "-t", f"=ax-{name}"], check=False)
+    if not wait(lambda: not tmux_alive(name) and not ears(name), 60, "its body to go"):
+        die(f"{name}: an ear is still alive ({ears(name)}); it is marked stopped, look before retrying")
+    print(f"STOPPED: {name}")
+
+
+def start(name: str):
+    rt = runtime()
+    e = {k: v for k, v in rt.get(name, {}).items() if k != "stopped"}
+    if e:
+        rt[name] = e
+    else:
+        rt.pop(name, None)
+    write_runtime(rt)
+    if e.get("runtime") == "arun":
+        print(f"  arun: {asyncio.run(hub().tool('agent', {'name': name, 'stop': False}))}")
+        if e.get("resident") and not wait(lambda: any(ear_mode(p) == "arun" for p in ears(name)), 120, "its ear"):
+            die(f"{name}: no ear came back; scripts/arun_move.py restart {name}")
+    else:
+        out = subprocess.run([str(REPO / "scripts" / "spawn.sh"), "--force", name], capture_output=True, text=True)
+        print("  " + (out.stdout.strip().splitlines() or ["(spawn said nothing)"])[-1])
+        if out.returncode != 0:
+            die(f"spawn.sh: {out.stderr.strip()[-300:]}")
+    print(f"STARTED: {name}")
+
+
+KEEP_OK = ("turn", "default")
+
+
+def body(name: str, spec: str):
+    """Change what an agent's body is on arun: a RESIDENT (its home, forever) or a STANDALONE (its charter as the prompt,
+    the harness/model/credential named, kept warm `keep` after a turn). A tmux resident moves to arun first (move)."""
+    try:
+        want = json.loads(spec)
+    except ValueError:
+        die("the body is a JSON object")
+    mode = want.get("mode")
+    if not (runtime().get(name) or {}).get("runtime") == "arun":
+        move(name)                                   # a tmux resident comes to arun first, by the one ordered path
+        if mode == "resident":
+            return
+    e = runtime()[name]
+    preflight()
+    if mode == "resident":
+        if e.get("resident"):
+            print(f"{name} is already a resident")
+            return
+        rt = runtime()
+        rt[name] = {"runtime": "arun", "resident": True, **({"stopped": True} if e.get("stopped") else {})}
+        write_runtime(rt)
+        out = subprocess.run([str(REPO / "scripts" / "spawn.sh"), name], capture_output=True, text=True)   # renders its home, marks its ear
+        if out.returncode != 0:
+            die(f"spawn.sh: {out.stderr.strip()[-300:]}")
+        print(f"  put: {asyncio.run(hub().tool('agent', arun.body_args(name, charter.resolve(name), rt[name])))}")
+        restart_bridge()                             # its rows are its ear's now, no longer the bridge's
+        if not e.get("stopped") and not wait(lambda: any(ear_mode(p) == "arun" for p in ears(name)), 120, "its ear"):
+            die(f"{name}: no ear came up; scripts/arun_move.py restart {name}")
+        print(f"BODY: {name} is a resident on arun")
+        return
+    if mode != "standalone":
+        die('mode is "resident" or "standalone"')
+    keep = str(want.get("keep") or "default")
+    if keep not in KEEP_OK and not (keep.isdigit() and 0 < int(keep) <= 7 * 86400):
+        die("keep is turn, default, or seconds (at most a week); forever is a resident")
+    new = {"runtime": "arun", "keep": keep, **{k: want[k] for k in ("harness", "model", "credential") if want.get(k)},
+           **({"stopped": True} if e.get("stopped") else {})}
+    if not new.get("harness") or not new.get("model"):
+        prev = asyncio.run(agent_row(name)) or {}
+        new.setdefault("harness", e.get("harness") or ("" if e.get("resident") else prev.get("harness")))
+        new.setdefault("model", e.get("model") or prev.get("model"))
+    if not new.get("harness") or new["harness"] == arun.RESIDENT_HARNESS:
+        die("a standalone needs its harness (a resident's claude-resident is a home's body): name one from rt://harnesses")
+    was_resident = e.get("resident")
+    if was_resident:
+        # its ear goes first, so no row is delivered by two (the bridge takes them over after its restart)
+        asyncio.run(hub().tool("agent", {"name": name, "stop": True}))
+        if not wait(lambda: not ears(name), 60, "its ear to go"):
+            die(f"{name}: its ear is still alive ({ears(name)}); it stays stopped as a resident, look before retrying")
+        returned = asyncio.run(unconsumed_rows(name))
+        print(f"  wakes arun had not consumed, back to pending for the bridge: {returned or 'none'}")
+    rt = runtime()
+    rt[name] = new
+    write_runtime(rt)
+    args = arun.body_args(name, charter.resolve(name), new)
+    if was_resident and not new.get("stopped"):
+        args["stop"] = False
+    print(f"  put: {asyncio.run(hub().tool('agent', args))}")
+    if was_resident:
+        restart_bridge()
+    print(f"BODY: {name} is standalone on arun (keep {keep})")
 
 
 def status(name: str):
@@ -290,8 +404,12 @@ if __name__ == "__main__":
     cmd, arg = (sys.argv[1:] + ["", ""])[:2]
     if cmd == "census":
         census()
-    elif cmd in ("move", "back", "status", "restart") and arun.NAME.match(arg or ""):
-        {"move": move, "back": back, "status": status, "restart": restart}[cmd](arg)
+    elif cmd == "body" and arun.NAME.match(arg or "") and len(sys.argv) == 4:
+        body(arg, sys.argv[3])
+    elif cmd == "stop" and arun.NAME.match(arg or ""):
+        stop(arg, force="--force" in sys.argv[3:])
+    elif cmd in ("move", "back", "status", "restart", "start") and arun.NAME.match(arg or ""):
+        {"move": move, "back": back, "status": status, "restart": restart, "start": start}[cmd](arg)
     else:
         print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
         sys.exit(2)

@@ -79,6 +79,9 @@ def expected() -> list[str]:
             continue
         if any(line.strip().lower() == "body: none" for line in head.splitlines()):
             continue
+        from astryx.core import arun
+        if arun.stopped(name):                             # the owner's stop holds: no body is expected
+            continue
         out.append(name)
     return out
 

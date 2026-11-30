@@ -32,6 +32,10 @@ if [ "${1:-}" = "--which-cli" ]; then
   resolve_cli && { echo "$CLI"; exit 0; }
   echo "$CLI_REFUSED" >&2; exit 1
 fi
+# `spawn.sh --force <agent>`: the owner's explicit start of a body the owner stopped (scripts/arun_move.py start); every
+# other caller (agent_heal, refresh, spawn-all, deploy, ...) leaves a stopped body down (review pass 19, T2)
+FORCE=""
+if [ "${1:-}" = "--force" ]; then FORCE=1; shift; fi
 # ROOT is the CODE; ORGH is the ORG (its HOME: .env, local.md, agents/, homes/, tier/), plan-11324 S3a #58435 item 5.
 # One org (no host registry, src/astryx/orgs.py): ORGH is ROOT and every line below is what it was. Several orgs: the
 # HOME comes from the ONE resolver (astryx.paths: ASTRYX_HOME naming a REGISTERED home, or its marker; never the
@@ -85,6 +89,10 @@ fi
 # took the first match on a dup stem while this refused).
 CHARTER=$(ASTRYX_HOME="$ORGH" "$ROOT/venv/bin/python" "$ROOT/src/astryx/core/charter.py" "$AGENT") || exit 1
 grep -q '^## Tombstone' "$CHARTER" && { echo "'$AGENT' is tombstoned — the name rests"; exit 1; }
+if [ -z "$RENDER" ] && [ -z "$FORCE" ] && ASTRYX_HOME="$ORGH" "$PY" "$ROOT/src/astryx/core/arun.py" stopped "$AGENT"; then
+  echo "'$AGENT' is stopped by the owner (runtime.json) — it stays down until started (scripts/arun_move.py start $AGENT)"
+  exit 0
+fi
 # AGENT TYPE (charter `Type:` line, resolved through the ONE resolver so shell and python
 # never disagree; default resident). A STATIONED agent has no body: it is a stateless
 # `claude -p` API invoked per request via src/astryx/core/station.py — spawn.sh has nothing to

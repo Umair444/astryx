@@ -12,6 +12,10 @@ starts no tmux for such an agent; bridges/arun.py syncs its charter and carries 
     python src/astryx/core/arun.py on <agent>        exit 0 when the agent runs on arun, 1 otherwise
     python src/astryx/core/arun.py resident <agent>  exit 0 when it is a RESIDENT on arun ("resident": true)
     python src/astryx/core/arun.py ear <.mcp.json>   mark a home's astryx server as an arun ear (spawn.sh)
+    python src/astryx/core/arun.py stopped <agent>   exit 0 when the owner holds its body down (spawn.sh refuses it)
+
+An entry may also carry "stopped": true (the owner's stop, honoured by spawn.sh for a tmux body and by the bridge for
+an arun one) and, for a standalone, "keep": "turn" | "<seconds>" | "default". scripts/arun_move.py edits entries.
 """
 
 import json
@@ -48,6 +52,40 @@ def resident_args(name: str, charter_path: Path, entry: dict) -> dict:
             # which may carry tier content the door released to it alone (review pass 18, S3)
             "retain": "none",
             "workspace": str(paths.estate(__file__) / "homes" / name)}
+
+
+# a standalone's keep when its entry names none: arun's default window (ARUN_KEEP_IDLE_S)
+STANDALONE_KEEP = "default"
+
+
+def standalone_args(name: str, charter_path: Path, entry: dict) -> dict:
+    """The hub `agent` arguments for a STANDALONE agent: its whole charter is its prompt, the body its entry names, kept
+    warm for the entry's `keep` ('turn' | '<seconds>' | 'default'). Every field a resident sets is set back to the
+    standalone's own, so a resident turned standalone carries nothing of its home along."""
+    args = {"name": name, "charter": charter_path.read_text(), "keep": str(entry.get("keep") or STANDALONE_KEEP),
+            "pool": entry.get("pool") or "shared", "workspace": "", "retain": "all"}
+    args.update({k: entry[k] for k in ("harness", "model", "credential") if entry.get(k)})
+    return args
+
+
+def body_args(name: str, charter_path: Path, entry: dict) -> dict:
+    """What the hub is told about one entry. A stopped entry is put stopped; an entry that is not stopped never
+    un-stops the runtime's row (a stop from either side holds until an explicit start: review pass 19, T7)."""
+    args = resident_args(name, charter_path, entry) if entry.get("resident") is True else standalone_args(name, charter_path, entry)
+    if entry.get("stopped"):
+        args["stop"] = True
+    return args
+
+
+def stopped(name: str, runtime: dict | None = None) -> bool:
+    """Is this agent's body held down by the owner? An entry may say so for a tmux body too (it then has no runtime)."""
+    if runtime is None:
+        try:
+            runtime = json.loads((paths.estate(__file__) / "runtime.json").read_text())
+        except (OSError, ValueError):
+            runtime = {}
+    e = (runtime or {}).get(name)
+    return isinstance(e, dict) and e.get("stopped") is True
 
 
 def agents(runtime: dict | None = None) -> dict[str, dict]:
@@ -89,7 +127,7 @@ class Hub:
             raise HubError(f"{name}: {text}")
         return res.get("structuredContent") or (json.loads(text) if text.startswith("{") else {})
 
-    async def resource(self, uri: str) -> dict | None:
+    async def resource(self, uri: str) -> dict | list | None:
         """resources/read -> the resource's JSON (None when the hub has no such resource)."""
         self.n += 1
         r = await self.http.post(self.url, headers={"Authorization": f"Bearer {self.token}"},
@@ -98,7 +136,7 @@ class Hub:
         if "error" in v or "result" not in v:
             return None
         text = (v["result"].get("contents") or [{}])[0].get("text", "")
-        return json.loads(text) if text.startswith("{") else None
+        return json.loads(text) if text[:1] in ("{", "[") else None
 
 
 def mark_ear(mcp_json: Path) -> None:
@@ -117,6 +155,8 @@ if __name__ == "__main__":
         sys.exit(0 if sys.argv[2] in agents() else 1)
     if len(sys.argv) == 3 and sys.argv[1] == "resident":
         sys.exit(0 if agents().get(sys.argv[2], {}).get("resident") is True else 1)
+    if len(sys.argv) == 3 and sys.argv[1] == "stopped":
+        sys.exit(0 if stopped(sys.argv[2]) else 1)
     if len(sys.argv) == 3 and sys.argv[1] == "ear":
         mark_ear(Path(sys.argv[2]))
         sys.exit(0)

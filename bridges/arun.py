@@ -57,11 +57,7 @@ async def sync_agents():
         if path is None:
             log.warning("arun: %s has no charter in agents/: not put", name)
             continue
-        if name in RESIDENTS:
-            args = arun.resident_args(name, path, e)
-        else:
-            args = {"name": name, "charter": path.read_text()}
-            args.update({k: e[k] for k in ("harness", "model", "credential", "pool") if e.get(k)})
+        args = arun.body_args(name, path, e)
         try:                                       # one bad entry (no model, a harness the runtime lacks) never blocks the rest
             await hub.tool("agent", args)
         except Exception as ex:
@@ -151,12 +147,15 @@ async def deaf_watch():
                 "SELECT to_agent, count(*) n, min(ts) oldest FROM messages WHERE status='pending' AND to_org='local' "
                 "AND to_agent = ANY($1::text[]) AND ts < now() - make_interval(mins => $2) GROUP BY to_agent ORDER BY to_agent",
                 sorted(RESIDENTS), DEAF_MIN)
+            # an agent the owner stopped keeps its mail waiting by design: never deaf, never restarted (pass 19, T1)
+            down = {n for n in RESIDENTS if arun.stopped(n) or ((await hub.resource(f"rt://agent/{n}")) or {}).get("stopped_at")}
+            rows = [r for r in rows if r["to_agent"] not in down]
             deaf = tuple(r["to_agent"] for r in rows)
             # a resident whose latest arun turn is HELD for a cause that does not clear by itself (a failed sign-in,
             # billing): its mail waits inside arun while the astryx rows read delivered, so the pending check above never
             # sees it (abstractor, after 1.4.1). Rate limits and overload clear on their own and are left out.
             held = []
-            for name in sorted(RESIDENTS):
+            for name in sorted(RESIDENTS - down):
                 page = await hub.resource(f"rt://agent/{name}/turns?limit=1") or {}
                 t = (page.get("turns") or [None])[0]
                 if t and t.get("stop_reason") == "held" and any(k in (t.get("error") or "") for k in ("authentication_failed", "billing_error", "oauth_org_not_allowed")):
