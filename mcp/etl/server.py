@@ -27,6 +27,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.append(str(REPO / "src"))
 import box  # noqa: E402
+from astryx import config, paths  # noqa: E402  the ONE .env reader (plan-10224 ENVREAD)
 
 mcp = FastMCP("etl")
 SEATS = {"etl-architect", "etl-reviewer", "etl-ops"}
@@ -35,14 +36,8 @@ UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 def _env() -> dict:
     """The org's .env (only the ETL_* and SMS_JUPYTER lines), read once; the process env wins."""
-    out = {}
-    try:
-        for line in (REPO / ".env").read_text().splitlines():
-            k, _, v = line.partition("=")
-            if k.startswith("ETL_") or k == "SMS_JUPYTER":
-                out[k] = v.strip()
-    except OSError:
-        pass
+    out = {k: v.strip() for k, v in config.read_env(paths.estate(__file__) / ".env").items()
+           if k.startswith("ETL_") or k == "SMS_JUPYTER"}
     out.update({k: v for k, v in os.environ.items() if k.startswith("ETL_")})
     for k, v in out.items():
         os.environ.setdefault(k, v)
