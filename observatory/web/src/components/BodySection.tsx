@@ -9,7 +9,7 @@ import { loadOptions, setBody, startAgent, stopAgent, useBody, type Options } fr
    (observatory/api/bodies.py), the same tool the terminal uses; what it said comes back as the line under the form. */
 
 const KEEPS: { label: string; value: string }[] = [
-  { label: 'After each turn', value: 'turn' }, { label: '5 min', value: '300' }, { label: '15 min', value: '900' },
+  { label: 'Runtime default', value: 'default' }, { label: 'After each turn', value: 'turn' }, { label: '5 min', value: '300' }, { label: '15 min', value: '900' },
   { label: '1 hour', value: '3600' }, { label: '1 day', value: '86400' },
 ]
 const keepLabel = (k?: string | null) =>

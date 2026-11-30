@@ -88,6 +88,60 @@ def stopped(name: str, runtime: dict | None = None) -> bool:
     return isinstance(e, dict) and e.get("stopped") is True
 
 
+# arun's two credential kinds are the catalog's two wire formats; a key that speaks both is two credentials
+KINDS = ("anthropic", "openai")
+
+
+def key_credentials(estate: Path, env: dict) -> list[dict]:
+    """The vault's API keys as arun credentials (the hub `credential` tool's arguments), so ONE vault serves every
+    body: an arun agent's `credential` names a vault key exactly as a tmux agent's does. Each format a key speaks is a
+    credential: the key's own name for its first (anthropic before openai), `<name>:openai` for the second. A login is
+    not a credential (a harness runs on its vendor's login with none). The secret is read from .env and only ever
+    handed to the hub, never returned to a screen or a log."""
+    from astryx.core import catalog, vault
+    cat, out = catalog.providers(), []
+    for name, e in vault.load(estate).items():
+        if e.get("kind") != "key":
+            continue
+        secret = env.get(vault.PREFIX + vault.slug(name), "")
+        p = cat[e["provider"]]
+        spoken = [e.get("format")] if p.get("custom") else list(p.get("speaks") or {})
+        kinds = [k for k in KINDS if k in spoken]
+        for i, k in enumerate(kinds):
+            url = catalog.endpoint(e["provider"], e, k).rstrip("/")
+            if not secret or not url:
+                continue
+            # arun's gateway appends /v1/<path> to a provider's ROOT: an OpenAI-format endpoint names its /v1 itself,
+            # and one under another path (z.ai's /api/paas/v4) is not one arun can reach
+            if k == "openai":
+                from urllib.parse import urlsplit
+                tail = urlsplit(url).path
+                if tail.endswith("/v1"):
+                    url = url.removesuffix("/v1")
+                elif tail not in ("", "/"):
+                    continue
+            # a key's daily cap is set on each of its credentials (arun caps per credential: a key spoken in two
+            # formats can spend up to twice it in a day; said here, and on the vault's cap note)
+            args = {"name": name if i == 0 else f"{name}:{k}", "kind": k, "secret": secret, "base_url": url}
+            if e.get("cap_tokens_day"):
+                args["daily_token_cap"] = int(e["cap_tokens_day"])
+            out.append(args)
+    return out
+
+
+async def sync_keys(hub: "Hub", estate: Path, env: dict) -> list[str]:
+    """Put every vault key to arun (a repeat replaces the secret: a rotation reaches arun the next time this runs).
+    Returns the credential names; a key the hub refuses is skipped, never fatal."""
+    names = []
+    for args in key_credentials(estate, env):
+        try:
+            await hub.tool("credential", args)
+            names.append(args["name"])
+        except HubError:
+            pass
+    return names
+
+
 def agents(runtime: dict | None = None) -> dict[str, dict]:
     """{name: entry} of every agent whose own runtime.json entry puts it on arun."""
     if runtime is None:

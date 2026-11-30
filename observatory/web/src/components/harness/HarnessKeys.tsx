@@ -3,6 +3,8 @@ import { ApiError, apiSend, displayName } from '../../api'
 import AgentFace from '../AgentFace'
 import { Panel, SectionHead, Skeleton } from '../../ui/kit'
 import AddKey from './AddKey'
+import BodySection from '../BodySection'
+import { useBody } from '../../bodies'
 import ConnectionPicker from './ConnectionPicker'
 import type { Connection, Key, State } from './model'
 import { EVERYONE, harnessOf, keyOf, orgWord, useHarness } from './model'
@@ -137,6 +139,10 @@ function ConnRow({ s, agent, c, stale, open, onToggle, onSaved }: {
   s: State; agent: string; c: Connection; stale?: boolean; open: boolean; onToggle: () => void; onSaved: (next: State, applies: string) => void
 }) {
   const k = keyOf(s, c)
+  // an agent whose body is on arun runs on what its Body says (harness, key, model): its row shows that, and opens the
+  // same Body editor its profile has, never a second one
+  const b = useBody(agent)
+  const onArun = agent !== EVERYONE && b?.where === 'arun'
   const [restart, setRestart] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle')
   async function respawn() {
     setRestart('busy')
@@ -152,6 +158,14 @@ function ConnRow({ s, agent, c, stale, open, onToggle, onSaved }: {
           : <AgentFace name={agent} size={26} />}
         <span className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-x-3 gap-y-0.5">
           <span className="text-[13px] text-ink sm:w-36 shrink-0 truncate">{agent === EVERYONE ? 'Everyone else' : displayName(agent)}</span>
+          {onArun ? (
+          <span className="flex items-center gap-1.5 min-w-0 text-[12.5px] text-ink-dim">
+            <span className="whitespace-nowrap">{b!.harness}</span><span className="text-ink-mute">·</span>
+            <span className="truncate">{b!.credential || 'its harness’s own login'}</span>
+            {b!.model && <><span className="text-ink-mute">·</span><span className="font-mono text-[12px] shrink-0">{b!.model}</span></>}
+            <span className="shrink-0 text-[11px] text-ink-mute rounded-full border border-line px-1.5" title="Its body runs on arun, the agents runtime">{b!.mode} on arun</span>
+          </span>
+          ) : (
           <span className="flex items-center gap-1.5 min-w-0 text-[12.5px] text-ink-dim">
             <span className="whitespace-nowrap">{harnessOf(s, c).name}</span><span className="text-ink-mute">·</span>
             <Mark p={k ? s.providers[k.provider] : s.providers.claude} size={16} />
@@ -159,14 +173,16 @@ function ConnRow({ s, agent, c, stale, open, onToggle, onSaved }: {
             {agent !== EVERYONE && !k && <span className="shrink-0 text-[11px] text-ink-mute rounded-full border border-line px-1.5" title="Its own: it stays on the org's login when everyone else moves">pinned</span>}
             {c.model && <><span className="text-ink-mute">·</span><span className="font-mono text-[12px] shrink-0">{c.model}</span></>}
           </span>
+          )}
         </span>
         {agent === EVERYONE && <span className="hidden sm:inline shrink-0 text-[12px] text-ink-mute">{followers(s)}</span>}
         <span className="shrink-0 text-[12px] text-ink-mute">{open ? 'Close' : 'Change'}</span>
       </button>
       {open && (
+        onArun ? <div className="mt-1 mb-3 sm:ml-[38px]"><BodySection name={agent} /></div> : (
         <div className="mt-1 mb-3 sm:ml-[38px] rounded-2xl border border-line p-4">
           <ConnectionPicker s={s} agent={agent} onSaved={onSaved} onCancel={onToggle} />
-        </div>
+        </div>)
       )}
       {!open && stale && restart !== 'done' && (
         <div className="ml-[38px] -mt-0.5 mb-1 text-[11.5px] text-ink-mute">

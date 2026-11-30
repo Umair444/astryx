@@ -33,8 +33,9 @@ function subscribe(f: () => void) {
 }
 export const useBody = (name: string): Body | undefined => useSyncExternalStore(subscribe, () => map[name])
 
-/* seed is never stopped from a face: while it is a tmux body it is the owner's own console (review pass 19, T6) */
-export const stoppable = (name: string, b: Body | undefined) => !!b && !b.stopped && name !== 'seed'
+/* the exit is for a RUNNING body (a sleeping one is stopped from its Body section); seed is never stopped from a face:
+   while it is a tmux body it is the owner's own console (review pass 19, T6) */
+export const stoppable = (name: string, b: Body | undefined) => !!b?.live && !b.stopped && name !== 'seed'
 
 async function act<T>(method: string, path: string, body?: unknown): Promise<T> {
   try { return await apiSend<T>(method, path, body) } catch (e) {

@@ -117,6 +117,10 @@ async def options(request: Request):
     h = hub()
     if h is None:
         return {"harnesses": [], "credentials": []}
+    # the vault's keys reach arun first (one vault for every body: Agents → Harness and keys adds them)
+    from astryx import config, paths
+    estate = paths.estate(__file__)
+    await arun.sync_keys(h, estate, config.read_env(estate / ".env"))
     hs, cs = await asyncio.gather(h.resource("rt://harnesses"), h.resource("rt://credentials"), return_exceptions=True)
     return {"harnesses": [x for x in (hs if isinstance(hs, list) else []) if x["name"] != arun.RESIDENT_HARNESS],
             "credentials": cs if isinstance(cs, list) else []}
