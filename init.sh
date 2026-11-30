@@ -746,7 +746,8 @@ _link_path() { local bin="$HOME/.local/bin" want="$PWD/venv/bin/astryx" cur t
     cur=$(readlink "$bin/astryx")
     case "$cur" in /*) t=$cur ;; *) t="$bin/$cur" ;; esac
     if [ "$cur" != "$want" ]; then
-      case "$cur" in */init.sh|init.sh) ;; *) grep -qxF "$_CLI_MARK" "$t" 2>/dev/null || return 0 ;; esac
+      # ours (an init.sh, or a launcher carrying the marker) or dead (its target is gone: nobody's live command)
+      case "$cur" in */init.sh|init.sh) ;; *) [ ! -e "$t" ] || grep -qxF "$_CLI_MARK" "$t" 2>/dev/null || return 0 ;; esac
       rm -f "$bin/astryx"
     fi
   elif [ -e "$bin/astryx" ]; then

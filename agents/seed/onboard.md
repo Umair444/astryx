@@ -10,9 +10,9 @@ command the owner could run by hand: run it for them, say what you ran in one li
 result. The owner is at the terminal (`tmux attach -t ax-seed`) until a channel is live; then
 move the conversation there.
 
-**Commands.** You run in `homes/seed`, where `astryx` may not be on PATH: run each `astryx …`
-below as `"$ASTRYX_HOME/venv/bin/astryx" …` (spawn sets `ASTRYX_HOME` to the org's checkout).
-The owner, at their own terminal, types plain `astryx`.
+**Commands.** Run each `astryx …` below as written; where `astryx` isn't on your PATH, as
+`"$ASTRYX_HOME/venv/bin/astryx" …` (spawn sets `ASTRYX_HOME` to the org's checkout on a one-org host;
+an org added to a multi-org host is provisioned by `cog_add_org`, not this runbook). The owner types plain `astryx`.
 
 **Done** when `local.md` holds their mission, one channel has carried a message both ways, and a
 first goal is filed. On `onboard`, check those three and the steps below, and skip what's done:

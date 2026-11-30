@@ -94,10 +94,19 @@ def main():
         arm("a regular file (the pip console script) is never replaced",
             not link.is_symlink() and link.read_text() == script and "linked" not in r.stdout, r.stdout)
         link.unlink()
-        os.symlink("/opt/pipx/venvs/astryx/bin/astryx", link)
+        pipx = Path(link.parent.parent / "pipx" / "venvs" / "astryx" / "bin" / "astryx")   # a live pipx console script
+        pipx.parent.mkdir(parents=True, exist_ok=True)
+        pipx.write_text(script)
+        os.symlink(pipx, link)
         run()
         arm("a link to something this script didn't write (pipx) is never replaced",
-            os.readlink(link) == "/opt/pipx/venvs/astryx/bin/astryx", os.readlink(link))
+            os.readlink(link) == str(pipx), os.readlink(link))
+        link.unlink()
+        os.symlink(link.parent.parent / "gone" / "venv" / "bin" / "astryx", link)   # a deleted checkout's launcher
+        run()
+        arm("a dead link (its target is gone: nobody's live command) is re-pointed to this checkout",
+            os.readlink(link).endswith("/venv/bin/astryx") and Path(os.readlink(link)).parent.parent.parent != link.parent.parent / "gone",
+            os.readlink(link))
 
         # the launcher: `astryx <verb>` through the PATH link runs the CLI (the root shim astryx.py), with the args
         (repo / "venv" / "bin").mkdir(parents=True)
