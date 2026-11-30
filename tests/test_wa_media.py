@@ -128,6 +128,13 @@ class World:
         return self
 
 
+def copied(p, src):
+    """p is src's bytes, copied into the org's media store (media/whatsapp/<yyyy>/<mm>/<dd>/), never wacli's own file."""
+    media = sys.modules["bridges.common"].MEDIA_DIR
+    return (p is not None and p != src and p.is_file() and p.read_bytes() == src.read_bytes()
+            and p.parent.parent.parent.parent == media / "whatsapp")
+
+
 def attached(body):
     """The path a body's file line names, or None."""
     for line in body.splitlines():
@@ -137,6 +144,7 @@ def attached(body):
 
 
 async def main(tmp):
+    sys.modules["bridges.common"].MEDIA_DIR = Path(tmp) / "media"   # media_path copies under it, never the live store
     # M1: the incident shape
     w = World(f"{tmp}/m1").install()
     pdf = w.put("ID-M1", "document", "resume.pdf", CAPTION)
@@ -146,7 +154,7 @@ async def main(tmp):
     check("M1 the incident: a captioned PDF the payload doesn't name → ONE row", len(w.rows) == 1, f"{w.rows}")
     check("M1 ...carrying the caption", body.startswith(CAPTION), body)
     check("M1 ...and a readable path to the PDF itself",
-          p == pdf and p.is_file() and p.read_bytes().startswith(b"%PDF"), body)
+          copied(p, pdf) and p.read_bytes().startswith(b"%PDF"), body)
 
     # M2: payload names the document
     w = World(f"{tmp}/m2").install()
@@ -154,7 +162,7 @@ async def main(tmp):
     await wa.hook(Req(event("ID-M2", CAPTION, media="document")))
     body = w.rows[0] if len(w.rows) == 1 else ""
     check("M2 a captioned PDF its payload names → caption + its path",
-          body.startswith(CAPTION) and attached(body) == pdf, f"{w.rows}")
+          body.startswith(CAPTION) and copied(attached(body), pdf), f"{w.rows}")
     check("M2 ...with no store read (the payload already said)", w.reads == 0, f"{w.reads} reads")
 
     # M3: uncaptioned video, its own name
@@ -162,14 +170,14 @@ async def main(tmp):
     vid = w.put("ID-M3", "video", "clip one.mp4")
     await wa.hook(Req(event("ID-M3", media="video")))
     check("M3 an uncaptioned video with its own filename → its path",
-          len(w.rows) == 1 and attached(w.rows[0]) == vid, f"{w.rows}")
+          len(w.rows) == 1 and copied(attached(w.rows[0]), vid), f"{w.rows}")
 
     # M4: control, the old message-* shape
     w = World(f"{tmp}/m4").install()
     img = w.put("ID-M4", "image", "message-ID-M4.jpg")
     await wa.hook(Req(event("ID-M4", media="image")))
     check("M4 control: a photo stored as message-* still arrives",
-          len(w.rows) == 1 and attached(w.rows[0]) == img, f"{w.rows}")
+          len(w.rows) == 1 and copied(attached(w.rows[0]), img), f"{w.rows}")
 
     # M5: the file never lands
     w = World(f"{tmp}/m5").install()
@@ -233,7 +241,9 @@ async def partials(tmp):
           "never landed" in str(got), str(got))
     (d / "message-IDP1.oga").write_bytes(b"OggS-synthetic")
     got = await wa.fetch_media(CHAT, "IDP1", "audio")
-    check("P1 ...and once the finished file is there, it is the one returned", Path(str(got)).name == "message-IDP1.oga", str(got))
+    check("P1 ...and once the finished file is there, it is the one returned, copied into media/whatsapp/<day>/",
+          Path(str(got)).name.endswith("-message-IDP1.oga") and "/media/whatsapp/" in str(got)
+          and Path(str(got)).read_bytes() == b"OggS-synthetic", str(got))
     # P2: the docker copy-out lists the partial first: the finished one is copied
     w = World(f"{tmp}/p2").install(docker="wacli-sync")
     sys.modules["bridges.common"].MEDIA_DIR = Path(f"{tmp}/p2/media")   # media_path writes under it

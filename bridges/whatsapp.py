@@ -34,6 +34,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -171,8 +172,13 @@ async def fetch_media(chat: str, msgid: str, media: str) -> Path | str:
                      and _under(p, base) and not _partial(p.name)]
         except PermissionError:
             files = []
-        if files:
-            return files[0]
+        if files:                          # copied into the org's media store: wacli's store keeps its own retention
+            dst = media_path("whatsapp", files[0].name)
+            try:
+                shutil.copyfile(files[0], dst)
+                return dst
+            except OSError:
+                return files[0]
         if WA_DOCKER:                      # store unreadable from host: copy out
             try:
                 proc = await asyncio.create_subprocess_exec(      # argv, never a shell (a1 #62931 R1)
