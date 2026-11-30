@@ -434,3 +434,21 @@ a.auth-chip { padding: 0 12px; }
 /* a surface whose controls size from their own utilities: Mantine's global `input, button { font: inherit }` (the chat
    loads it) is unlayered and beats every layered text-[…] size (the chat's own twin: gate.css .ws-gate) */
 .ax-controls :where(button, input, select, textarea) { font: revert-layer; }
+
+/* THE EXIT on a face (components/StopFace.tsx): a small × at the face's corner, shown on hover or focus, the owner's
+   alone; its one question opens beside the face, never a modal */
+.ax-stopface-x { position: absolute; top: -3px; right: -3px; width: 16px; height: 16px; display: grid; place-items: center;
+  border-radius: 9999px; color: var(--t-fg); background: var(--t-panel); box-shadow: 0 0 0 1px var(--t-line2), 0 1px 3px rgb(0 0 0 / .18);
+  opacity: 0; transform: scale(.8); transition: opacity .12s ease, transform .12s ease, color .12s ease; cursor: pointer; z-index: 2; }
+.ax-stopface-x svg { width: 8px; height: 8px; }
+.ax-stopface:hover > .ax-stopface-x, .ax-stopface-x:focus-visible { opacity: 1; transform: scale(1); }
+.ax-stopface-x:hover { color: var(--t-bad); }
+@media (hover: none) { .ax-stopface-x { display: none; } }
+.ax-stopask { position: fixed; z-index: 60; width: 280px; padding: 12px 12px 10px; border-radius: 14px; background: var(--t-panel);
+  box-shadow: 0 0 0 1px var(--t-line), 0 12px 32px rgb(0 0 0 / .22); animation: ax-stopask-in .14s ease-out; }
+@keyframes ax-stopask-in { from { opacity: 0; transform: translateY(-3px); } }
+.ax-ask-btn { height: 28px; padding: 0 11px; border-radius: 8px; font-size: 12.5px; color: var(--t-dim); border: 1px solid var(--t-line); background: transparent; }
+.ax-ask-btn:hover:not(:disabled) { color: var(--t-fg); }
+.ax-ask-btn.is-go { color: var(--t-bad); border-color: color-mix(in srgb, var(--t-bad) 45%, var(--t-line)); }
+.ax-ask-btn.is-go:hover:not(:disabled) { background: color-mix(in srgb, var(--t-bad) 10%, transparent); }
+.ax-ask-btn:disabled { opacity: .6; cursor: progress; }
