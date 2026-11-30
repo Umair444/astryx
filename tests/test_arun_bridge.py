@@ -12,6 +12,7 @@ the arms test the bridge's plumbing, which is everything astryx owns.
   S  the owner's stop: an entry's stop reaches the runtime, and an entry without one never un-stops it
   T  a standalone's put carries its keep and sets back what a resident set
   G  a row handed back twice goes out under a new key each time (its generation survives delivery)
+  K  one vault both ways: a vault key becomes arun credentials; deleted from the vault, they are retired in arun
 
 Needs: ARUN_BIN (default ~/agents-runtime/target/release/arun) and ARUN_TEST_DSN (an arun database). Exit 0 pass ·
 1 fail · 77 skipped.
@@ -117,6 +118,18 @@ async def arms(fx_url, tenant):
         check("T a standalone carries its keep and nothing of a resident (retain back to all, no workspace)", kr == ("300", None, None), kr)
         B.AGENTS = got
         B.state["synced"] = ["probe-ax"]
+        # K (review pass 23, X1): one vault both ways: a key is put, a key deleted from the vault is retired in arun
+        from astryx.core import vault
+        vdir = Path(tempfile.mkdtemp())
+        vault.save(vdir, {"router": {"provider": "openrouter"}})
+        venv_ = {"ASTRYX_CRED_ROUTER": "sk-or-test-not-real"}
+        put = await arun.sync_keys(B.hub, vdir, venv_)
+        have = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
+        vault.save(vdir, {})
+        await arun.sync_keys(B.hub, vdir, venv_)
+        left = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
+        check("K a vault key reaches arun in each format, and is retired there once the vault drops it",
+              put == ["router", "router:openai"] and {"router", "router:openai"} <= have and not ({"router", "router:openai"} & left), (put, have, left))
         # C
         mid = await B.pool.fetchval("INSERT INTO messages (from_agent, to_agent, thread, body) VALUES ('seed','probe-ax','t-ax','hello') RETURNING id")
         r = await B.pool.fetchrow("SELECT * FROM messages WHERE id=$1", mid)

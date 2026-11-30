@@ -101,7 +101,7 @@ def key_credentials(estate: Path, env: dict) -> list[dict]:
     from astryx.core import catalog, vault
     cat, out = catalog.providers(), []
     for name, e in vault.load(estate).items():
-        if e.get("kind") != "key":
+        if e.get("kind") != "key" or e.get("provider") not in cat:
             continue
         secret = env.get(vault.PREFIX + vault.slug(name), "")
         p = cat[e["provider"]]
@@ -130,15 +130,26 @@ def key_credentials(estate: Path, env: dict) -> list[dict]:
 
 
 async def sync_keys(hub: "Hub", estate: Path, env: dict) -> list[str]:
-    """Put every vault key to arun (a repeat replaces the secret: a rotation reaches arun the next time this runs).
-    Returns the credential names; a key the hub refuses is skipped, never fatal."""
+    """arun's credentials of this client = the vault's keys, both ways: every key is put (a repeat replaces the secret,
+    so a rotation reaches arun the next time this runs), and every credential of OURS the vault no longer yields is
+    retired (a key deleted from the vault, or a format it stopped speaking, never stays spendable: review pass 23, X1).
+    The vault is this client's only source of credentials; an operator's shared key is not ours and is left alone.
+    Returns the credential names put; a key the hub refuses is skipped, never fatal."""
+    want = key_credentials(estate, env)
     names = []
-    for args in key_credentials(estate, env):
+    for args in want:
         try:
             await hub.tool("credential", args)
             names.append(args["name"])
         except HubError:
             pass
+    held = await hub.resource("rt://credentials")
+    for c in held if isinstance(held, list) else []:
+        if c.get("mine") and c["name"] not in {a["name"] for a in want}:
+            try:
+                await hub.tool("credential", {"name": c["name"], "retire": True})
+            except HubError:
+                pass
     return names
 
 
