@@ -20,6 +20,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
+# hermetic: a host that runs several orgs (/etc/astryx/cog.json) must not reach these fakes (CLAUDE.md: a host change
+# reaches every process); every org here is a temp HOME, so no registry
+os.environ["ASTRYX_COG_REGISTRY"] = str(REPO / "tests" / ".no-cog-registry")   # absent: one org
 from astryx import cli  # noqa: E402
 
 fails = []
