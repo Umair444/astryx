@@ -92,12 +92,10 @@ class World:
             i = args.index("--id") + 1
             return json.dumps({"success": True, "data": {"Text": self.store.get(args[i], "")}})
 
-        async def wire_insert(pool, frm, org, to, thread, intent, body, meta=None, route=None, said=None):  # S1b-2b
-            self.rows.append((frm, to, thread, intent, body))
-
-        async def route_target(pool, thread, text, default):
-            return default, text
-        wa.wacli, wa.wire_insert, wa.route_target = wacli, wire_insert, route_target
+        async def wire_chat(pool, who, org, default, thread, text, meta, route=None, said=None):   # the hook's one writer
+            self.rows.append((who, default, thread, "chat", text))
+            return [default]
+        wa.wacli, wa.wire_chat = wacli, wire_chat
         # same three polls in the same order, scaled 1/100 so the oracle runs in well under a second
         wa.stored_text.__defaults__ = ((0.02, 0.05, 0.12),)
         return self

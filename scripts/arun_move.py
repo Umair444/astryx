@@ -163,7 +163,6 @@ def preflight():
 
 def restart_bridge():
     subprocess.run(["sudo", "systemctl", "restart", "astryx-arun"], check=True)
-    import urllib.request
     wait(lambda: _ok("http://127.0.0.1:8487/health"), 30, "the bridge")
 
 

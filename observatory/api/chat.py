@@ -7,7 +7,7 @@ default-deny gate answers 403 to anyone without the owner key before a handler r
 holds the census).
 
     GET  /api/chat/commands          the composer's / list: the org's skills (skills/*/SKILL.md front matter)
-    POST /api/chat/upload?name=      raw body -> media/chat/<random>-<name>   (C3)   returns {path, url, size, type}
+    POST /api/chat/upload?name=      raw body -> media/upload/<yyyy>/<mm>/<dd>/<random>.<ext>  (C3)  returns {path, name, size, type}
     GET  /api/chat/file?path=        a file under the media dir or an agent home, for the side panel (C4)
     GET  /api/chat/projects          {etag, projects}                          (C5)
     PUT  /api/chat/projects          If-Match: <etag>; the whole list (one writer: hostfile.atomic_write)
@@ -17,7 +17,7 @@ holds the census).
     POST /api/chat/dictate/session   an ephemeral TRANSCRIPTION-only realtime secret (C6), spent through voice_mint
     POST /api/chat/dictate/usage     connected seconds for that session
 
-R2 upload: a size cap, a type allowlist, the name reduced to [A-Za-z0-9._-], a random token from common.media_path (a
+R2 upload: a size cap, a type allowlist, the name reduced to [A-Za-z0-9._-], a random token from core/media.py (a
 guessable name lets anyone who can make the server read a path enumerate files: steward #37433), atomic write.
 R3 file: the path is resolve()d (symlinks followed) and must sit under one of ROOTS; anything else, a NUL byte, or a
 non-file is 404, never a hint of what exists. R6: the OpenAI key is read by voice_mint and never leaves it.
@@ -28,13 +28,13 @@ import json
 import os
 import re
 import time
-import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
+from astryx.core import media
 from astryx.hearing import voice_mint as V
 from astryx.security.serve import EXT, serve_untrusted, sniff
 from observatory.api.hostfile import Conflict, atomic_write, etag
@@ -147,7 +147,7 @@ async def commands():
 @router.post("/api/chat/upload")
 async def upload(request: Request, name: str = "file"):
     """D3: the bytes decide the type (sniffed, the same allowlist serve_untrusted uses); the server mints the stored
-    name (a uuid plus the sniffed extension, under media/upload/, a namespace no bridge writes); the client's
+    name (a random token plus the sniffed extension, under media/upload/<day>/, a namespace no bridge writes); the client's
     filename is display metadata only, returned as `name` and never part of a path."""
     data = await request.body()
     if not data:
@@ -166,7 +166,7 @@ async def upload(request: Request, name: str = "file"):
         ext = "." + m.group(1).lower() if m else ".bin"
         if ext in set(EXT.values()) | {".svg", ".html", ".htm", ".xhtml", ".xml", ".js", ".mjs"}:
             ext = ".bin"
-    dest = MEDIA / "upload" / f"{uuid.uuid4().hex}{ext}"
+    dest = media.place(MEDIA, "upload", ext)
     atomic_write(dest, data, mode=0o640)
     return {"path": str(dest), "name": safe_name(name), "size": len(data), "type": kind or "application/octet-stream"}
 

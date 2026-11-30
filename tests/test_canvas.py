@@ -165,7 +165,7 @@ def api(url):
         owner_t = t                                    # the owner's private, non-canvas thread (t is rebound below)
         owner_file = up["path"]
         from bridges.common import media_path as _mp
-        tg = _mp("tg", "photo.jpg"); tg.write_bytes(b"\xff\xd8owner-photo")
+        tg = _mp("telegram", "photo.jpg"); tg.write_bytes(b"\xff\xd8owner-photo")
         g = who("guest")
         gt = g.post(f"{A}/threads", json={"agent": "painter"}, headers=H).json()["thread"]
         gu = g.post(f"{A}/upload", content=b"guest notes\n", headers={**H, "x-filename": "mine.txt"}).json()
@@ -175,9 +175,9 @@ def api(url):
         arm("a member opens their own upload, but not the owner's upload or a Telegram photo, even by exact path",
             mine == 200 and theirs == 404 and other == 404, (mine, theirs, other, gu.get("path")))
         import re as _re
-        arm("upload names carry a random token, never a timestamp, in the uploader's own folder",
-            "/media/cv/cv-guest_7/" in gu["path"] and bool(_re.search(r"/cv-[0-9a-f]{24}-mine\.txt$", gu["path"]))
-            and bool(_re.search(r"/tg-[0-9a-f]{24}-photo\.jpg$", str(tg))), (gu["path"], str(tg)))
+        arm("upload names carry a random token, never a timestamp, in the uploader's own folder, by day",
+            bool(_re.search(r"/media/cv/cv-guest_7/\d{4}/\d{2}/\d{2}/[0-9a-f]{24}-mine\.txt$", gu["path"]))
+            and bool(_re.search(r"/media/telegram/\d{4}/\d{2}/\d{2}/[0-9a-f]{24}-photo\.jpg$", str(tg))), (gu["path"], str(tg)))
         # an AGENT replying in a member's thread writes text the member steered: the member still gets only media
         import tempfile as _tf2
         outside = Path(_tf2.mkdtemp()) / "agent-made.txt"; outside.write_text("made by an agent\n")

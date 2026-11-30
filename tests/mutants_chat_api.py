@@ -33,7 +33,7 @@ MUTANTS = {
     "U2 no size cap":
         ("if len(data) > MAX_UPLOAD:", "if False:"),
     "U3 (D3) the stored name is the client's, not server-minted":
-        ('dest = MEDIA / "upload" / f"{uuid.uuid4().hex}{ext}"', 'dest = MEDIA / "upload" / safe_name(name)'),
+        ('dest = media.place(MEDIA, "upload", ext)', 'dest = media.place(MEDIA, "upload", safe_name(name))'),
     "U4 the display name is not sanitized":
         ('stem = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(name or "file").name).strip(".-") or "file"', 'stem = name or "file"'),
     "P1 If-Match is optional":

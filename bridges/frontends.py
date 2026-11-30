@@ -53,7 +53,7 @@ import asyncpg
 import httpx
 from fastapi import FastAPI, Request, Response
 
-from .common import (HERE, Outcome, describe_media, env, listen, Book,
+from .common import (Outcome, describe_media, env, listen, Book,
                      media_path, split_files)
 
 DSN = env("ASTRYX_DSN")

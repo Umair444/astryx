@@ -36,7 +36,7 @@ import httpx
 from fastapi import FastAPI
 
 from .embed_root import Refused, owner_only, read_checked
-from .common import (HERE, Outcome, reacted_message, reaction_signal, route_target, wire_chat, describe_media, env, listen,
+from .common import (Outcome, reacted_message, reaction_signal, route_target, wire_chat, describe_media, env, listen,
                      Book, media_path,
                      record_poll, resolve_quoted_body, split_files, split_polls,
                      update_poll_votes, vote_body, wire_insert,
@@ -53,7 +53,6 @@ PROXY = env("TG_PROXY") or None
 API = f"{API_BASE}/bot{TOKEN}"
 FILE_API = f"{API_BASE}/file/bot{TOKEN}"
 from .common import signed  # noqa: E402  the sender label (one bot speaks for every agent), as WhatsApp's
-from .common import ESTATE  # noqa: E402  the org's estate (its HOME in a cog of several orgs), plan-11324 S3a
 from astryx.core import address  # noqa: E402  reaches_sql: a linked person answered on this channel's threads
 from .common import identity_of, link_reply, renew  # noqa: E402  the one minter of a sender's wire name (identity-channels P1)
 BOOK = Book("telegram")      # this bridge's routes, from the route table (common.Book)
@@ -210,7 +209,7 @@ async def fetch_file(file_id: str, name: str, kind: str = "") -> str:
         ext = Path(f.get("file_path", "")).suffix
         if ext and not name.endswith(ext):
             name = Path(name).stem + ext
-        dst = media_path("tg", name)
+        dst = media_path("telegram", name)
         r = await http.get(f"{FILE_API}/{f['file_path']}", timeout=300)
         dst.write_bytes(r.content)
         return await describe_media(dst, kind)
@@ -293,7 +292,7 @@ async def on_poll_answer(pa: dict):
                        "selected": picked,
                        "voted_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
     agg = {o: sum(1 for v in voters if o in (v.get("selected") or [])) for o in opts}
-    old = await update_poll_votes(pool, pid, agg, voters)
+    await update_poll_votes(pool, pid, agg, voters)
     chat = rec["chat"]                             # "tg:<chat_id>"
     route = routes().chat(chat.removeprefix("tg:"))
     name = user.get("first_name") or str(user.get("id"))

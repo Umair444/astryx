@@ -18,7 +18,6 @@ from __future__ import annotations
 import base64
 import json
 import re
-import time
 import urllib.error
 import urllib.request
 import sys
@@ -30,7 +29,8 @@ from mcp.server.fastmcp import FastMCP
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))   # astryx.paths: the org's estate (its HOME in a cog of several orgs), plan-11324 S3a
 from astryx import config, paths  # noqa: E402
-OUT = paths.estate(__file__) / "media" / "imagegen"
+from astryx.core import media  # noqa: E402
+MEDIA = paths.estate(__file__) / "media"
 API = "https://api.openai.com/v1/images/generations"
 DEFAULT_MODEL = "gpt-image-1"
 KNOWN_MODELS = ("gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-2",
@@ -70,12 +70,10 @@ def _generate_one(key: str, model: str, prompt: str, size: str, quality: str,
     except Exception as e:
         return {"model": model, "ok": False, "error": _scrub(f"{type(e).__name__}: {e}")}
 
-    OUT.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%dT%H%M%S")
     paths = []
     for i, item in enumerate(d.get("data", [])):
         if item.get("b64_json"):
-            p = OUT / f"{stamp}-{model}-{i}.png"
+            p = media.place(MEDIA, "imagegen", f"{model}-{i}.png")
             p.write_bytes(base64.b64decode(item["b64_json"]))
             paths.append(str(p))
         elif item.get("url"):

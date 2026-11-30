@@ -42,7 +42,7 @@ import asyncpg
 from fastapi import FastAPI, Request, Response
 
 from .embed_root import Refused, owner_only, read_checked
-from .common import (HERE, MEDIA_DIR, Outcome, route_target, wire_chat, describe_media,
+from .common import (Outcome, media_path, route_target, wire_chat, describe_media,
                      env, listen, Book,
                      reacted_message, reaction_signal,
                      record_poll, resolve_quoted_body, split_files, split_polls,
@@ -75,7 +75,6 @@ def tags_us(text: str, m: dict) -> bool:
     q = (jid_str(m.get("ReplyToSenderJID")) or "").split("@")[0].split(":")[0]
     return q in WA_SELF_IDS
 from .common import signed as _signed  # noqa: E402  the sender label, one rule for every shared-identity channel
-from .common import ESTATE  # noqa: E402  the org's estate (its HOME in a cog of several orgs), plan-11324 S3a
 from astryx.core import address, channels  # noqa: E402  reaches_sql: a linked person answered on this channel's threads
 from .common import identity_of, link_reply, renew  # noqa: E402  the one minter of a sender's wire name (identity-channels P1)
 BOOK = Book("whatsapp")      # this bridge's routes, from the route table (common.Book)
@@ -182,10 +181,7 @@ async def fetch_media(chat: str, msgid: str, media: str) -> Path | str:
                 out, _ = await asyncio.wait_for(proc.communicate(), timeout=10)
                 ctr_path = next((l.strip() for l in out.decode().splitlines() if not _partial(Path(l.strip()).name)), "")
                 if ctr_path:
-                    MEDIA_DIR.mkdir(exist_ok=True)
-                    dst = MEDIA_DIR / f"{msgid}-{Path(ctr_path).name}"   # two resume.pdf never collide
-                    if not _under(dst, MEDIA_DIR):
-                        return f"<{media} attached, refused: its stored name leaves the media dir>"
+                    dst = media_path("whatsapp", Path(ctr_path).name)   # a token: two resume.pdf never collide
                     with open(dst, "wb") as f:
                         proc = await asyncio.create_subprocess_exec(
                             "docker", "exec", WA_DOCKER, "cat", ctr_path, stdout=f)

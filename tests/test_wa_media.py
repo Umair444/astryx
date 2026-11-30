@@ -120,12 +120,10 @@ class World:
             i = args.index("--id") + 1
             return json.dumps({"success": True, "data": self.store.get(args[i], {"Text": ""})})
 
-        async def wire_insert(pool, frm, org, to, thread, intent, body, meta=None, route=None, said=None):
-            self.rows.append(body)
-
-        async def route_target(pool, thread, text, default):
-            return default, text
-        wa.wacli, wa.wire_insert, wa.route_target = wacli, wire_insert, route_target
+        async def wire_chat(pool, who, org, default, thread, text, meta, route=None, said=None):
+            self.rows.append(text)
+            return [default]
+        wa.wacli, wa.wire_chat = wacli, wire_chat
         wa.stored_text.__defaults__ = ((0.02, 0.05, 0.12),)
         return self
 
@@ -238,7 +236,7 @@ async def partials(tmp):
     check("P1 ...and once the finished file is there, it is the one returned", Path(str(got)).name == "message-IDP1.oga", str(got))
     # P2: the docker copy-out lists the partial first: the finished one is copied
     w = World(f"{tmp}/p2").install(docker="wacli-sync")
-    wa.MEDIA_DIR = Path(f"{tmp}/p2/media")
+    sys.modules["bridges.common"].MEDIA_DIR = Path(f"{tmp}/p2/media")   # media_path writes under it
     base = f"{wa.DATA_CTR}/store/media/{CHAT.replace('@', '_')}/IDP2/audio"
     cats = []
 

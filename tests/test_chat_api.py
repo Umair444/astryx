@@ -165,8 +165,10 @@ def main(tmp: Path, url: str):
     r = cl.post("/api/chat/upload?name=../../evil name!.png", content=PNG, headers=O)
     j = r.json() if r.status_code == 200 else {}
     p = Path(j.get("path", "/nonexistent"))
-    arm("D3 a good upload lands under media/upload/ with a server-minted uuid name and the sniffed extension",
-        r.status_code == 200 and p.parent == media / "upload" and re.fullmatch(r"[0-9a-f]{32}\.png", p.name) is not None
+    arm("D3 a good upload lands under media/upload/<yyyy>/<mm>/<dd>/ with a server-minted random name and the sniffed extension",
+        r.status_code == 200 and p.parent.parent.parent.parent == media / "upload"
+        and re.fullmatch(r"\d{4}/\d{2}/\d{2}", str(p.parent.relative_to(media / "upload"))) is not None
+        and re.fullmatch(r"[0-9a-f]{24}\.png", p.name) is not None
         and p.read_bytes() == PNG, (r.status_code, j))
     arm("D3 the client's name is display metadata only, sanitized", j.get("name") == "evil-name-.png" and "evil" not in p.name, j.get("name"))
     r2 = cl.post("/api/chat/upload?name=../../evil name!.png", content=PNG, headers=O)
@@ -354,7 +356,7 @@ def main(tmp: Path, url: str):
         qk.get("live") == {"fixture-agent": []} and qk.get("unlinked") == {"fixture-agent": 0}, qk)
     ek = cl.get("/api/chat/work", params={"thread": EMPTY_THREAD}, headers=O)
     arm("D4 a thread nobody wrote to answers empty, never an error",
-        ek.status_code == 200 and ek.json() == {"turns": [], "live": {}, "unlinked": {}}, (ek.status_code, ek.text[:200]))
+        ek.status_code == 200 and ek.json() == {"turns": [], "live": {}, "unlinked": {}, "ended": {}}, (ek.status_code, ek.text[:200]))
 
     # ── R6 dictation ─────────────────────────────────────────────────────────────────────────────────────────
     # HERMETIC AGAINST THE ESTATE (land RED 10-23): voice_mint.env() reads os.environ, then the estate's .env, so on the
