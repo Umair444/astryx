@@ -90,8 +90,8 @@ fi
 CHARTER=$(ASTRYX_HOME="$ORGH" "$ROOT/venv/bin/python" "$ROOT/src/astryx/core/charter.py" "$AGENT") || exit 1
 grep -q '^## Tombstone' "$CHARTER" && { echo "'$AGENT' is tombstoned — the name rests"; exit 1; }
 if [ -z "$RENDER" ] && [ -z "$FORCE" ] && ASTRYX_HOME="$ORGH" "$PY" "$ROOT/src/astryx/core/arun.py" stopped "$AGENT"; then
-  echo "'$AGENT' is stopped by the owner (runtime.json) — it stays down until started (scripts/arun_move.py start $AGENT)"
-  exit 0
+  echo "'$AGENT' is stopped by the owner (runtime.json) — it stays down until started (scripts/arun_move.py start $AGENT)" >&2
+  exit 3                                     # nothing started: a caller that reports success must not read this as one
 fi
 # AGENT TYPE (charter `Type:` line, resolved through the ONE resolver so shell and python
 # never disagree; default resident). A STATIONED agent has no body: it is a stateless

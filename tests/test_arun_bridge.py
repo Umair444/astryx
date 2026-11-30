@@ -133,6 +133,16 @@ async def arms(fx_url, tenant):
         left = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
         check("K a vault key reaches arun in each format, and is retired there once the vault drops it",
               put == ["router", "router:openai"] and {"router", "router:openai"} <= have and not ({"router", "router:openai"} & left), (put, have, left))
+        # K2 (pass 26, R1): the running bridge's tick carries a vault change to arun, no restart
+        (vdir / ".env").write_text("ASTRYX_CRED_ROUTER=sk-or-test-not-real\n")
+        vault.save(vdir, {"router": {"provider": "openrouter"}})
+        await B.keys_tick(vdir)
+        on = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
+        vault.save(vdir, {})
+        await B.keys_tick(vdir)
+        off = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
+        check("K2 the bridge's tick puts a new vault key and retires a deleted one, without a restart",
+              "router" in on and "router" not in off, (on, off))
         # C
         mid = await B.pool.fetchval("INSERT INTO messages (from_agent, to_agent, thread, body) VALUES ('seed','probe-ax','t-ax','hello') RETURNING id")
         r = await B.pool.fetchrow("SELECT * FROM messages WHERE id=$1", mid)

@@ -343,7 +343,8 @@ EOF
   # the agents runtime itself (infra/arun): its own database, the org's homes as the only workspaces it may open
   # its DSN may carry a password: in a file only this user reads, never in the unit (systemctl show is world-readable)
   grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && [ -x "${ARUN_BIN:-$HOME/.cargo/bin/arun}" ] && _uw arun service \
-    && (umask 077; mkdir -p "$HOME/.arun" && printf 'ARUN_DSN=%s\n' "$(_arun_dsn)" > "$HOME/.arun/arun.env") && cat > "$_UF" <<EOF
+    && (umask 077; mkdir -p "$HOME/.arun" && printf 'ARUN_DSN=%s\n' "$(_arun_dsn)" > "$HOME/.arun/arun.env" \
+        && chmod 600 "$HOME/.arun/arun.env") && cat > "$_UF" <<EOF
 [Unit]
 Description=arun — the agents runtime (hub :8471, gateway :8480)
 After=network.target docker.service
@@ -830,7 +831,9 @@ _chk_login() { [ -n "$(printf 'reply with exactly: ok' | env -u ASTRYX_AGENT tim
 ARUN_VERSION=v1.6.1
 ARUN_BIN=${ARUN_BIN:-$HOME/.cargo/bin/arun}
 _arun_dsn() { venv/bin/python -c 'import sys; from urllib.parse import urlsplit, urlunsplit; u = urlsplit(sys.argv[1]); print(urlunsplit(u._replace(path="/arun")))' "$(dsn)"; }
-_chk_arun() { [ -x "$ARUN_BIN" ] && cargo install --list 2>/dev/null | grep -qF "arun ${ARUN_VERSION} "; }   # the pinned version, so a new pin reinstalls
+# the pinned version, so a new pin reinstalls: the binary's own word (arun --version, 1.7+), else cargo's record
+_chk_arun() { [ -x "$ARUN_BIN" ] && { "$ARUN_BIN" --version 2>/dev/null | grep -qF " ${ARUN_VERSION#v}" \
+  || cargo install --list 2>/dev/null | grep -qF "arun ${ARUN_VERSION} "; }; }
 _act_arun() {
   command -v cargo >/dev/null || { say "arun needs Rust: install it (https://rustup.rs), then run ./init.sh again"; return 1; }
   say "installing arun $ARUN_VERSION (the agents runtime)"
@@ -1243,6 +1246,9 @@ if [ "${1:-}" = "doctor" ]; then
   for c in node python3 tmux psql docker; do
     command -v "$c" >/dev/null && ok "$c" || bad "$c missing — $PKG $c"
   done
+  # arun (the agents runtime) is built from source at its pinned tag: Rust's cargo is a dependency like node
+  command -v cargo >/dev/null || [ -x "$ARUN_BIN" ] && ok "cargo (arun $ARUN_VERSION)" \
+    || bad "cargo missing (arun, the agents runtime, builds with it) — curl -sSf https://sh.rustup.rs | sh"
   command -v claude >/dev/null && ok "claude ($(claude --version 2>/dev/null | head -c 20))" \
     || bad "claude missing — https://claude.com/claude-code"
   # LOGIN (boundary node — 2×2 NOT-actuatable × NON-persistent): the terminal observable

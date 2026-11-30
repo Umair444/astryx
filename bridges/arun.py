@@ -25,6 +25,7 @@ Run: uvicorn bridges.arun:app --host 127.0.0.1 --port 8487   (repo root)
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 from contextlib import asynccontextmanager
@@ -34,7 +35,7 @@ from fastapi import FastAPI
 
 from .common import ESTATE, REPO, env, listen
 from astryx import config
-from astryx.core import arun, charter
+from astryx.core import arun, charter, vault
 
 DSN = env("ASTRYX_DSN")
 log = logging.getLogger("arun-bridge")
@@ -52,11 +53,27 @@ ear_hub: arun.Hub | None = None
 state = {"synced": [], "sent": 0, "received": 0, "error": None, "deaf": []}
 
 
-async def sync_agents():
-    # the vault's keys first (an agent's credential must exist before the agent names it): both ways, so a key deleted
-    # from the vault is retired here too. Runs at every bridge start, and arun_move.py restarts the bridge on each move.
+_keys_seen = None
+
+
+async def keys_tick(estate=ESTATE):
+    """The vault's keys into arun, both ways, whenever they changed since the last sync: at start, then every minute
+    (deaf_watch's tick), so a key put, rotated or deleted reaches arun with no restart (review pass 26, R1)."""
+    global _keys_seen
+    env_ = config.read_env(estate / ".env")
     try:
-        await arun.sync_keys(hub, ESTATE, config.read_env(ESTATE / ".env"))
+        held = vault.path(estate).read_bytes()
+    except OSError:
+        held = b""
+    mark = hashlib.sha256(held + json.dumps(sorted((k, v) for k, v in env_.items() if k.startswith(vault.PREFIX))).encode()).hexdigest()
+    if mark != _keys_seen:
+        await arun.sync_keys(hub, estate, env_)
+        _keys_seen = mark
+
+
+async def sync_agents():
+    try:                                           # an agent's credential must exist before the agent names it
+        await keys_tick()
     except Exception as ex:
         state["error"] = f"keys: {str(ex)[:300]}"
         log.warning("arun: %s", state["error"])
@@ -156,6 +173,10 @@ async def deaf_watch():
     said, at = (), 0.0
     while True:
         await asyncio.sleep(60)
+        try:
+            await keys_tick()
+        except Exception as ex:
+            log.warning("arun: keys: %s", str(ex)[:300])
         if not RESIDENTS:
             continue
         try:
