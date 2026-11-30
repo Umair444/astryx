@@ -125,6 +125,9 @@ async def arms(fx_url, tenant):
         venv_ = {"ASTRYX_CRED_ROUTER": "sk-or-test-not-real"}
         put = await arun.sync_keys(B.hub, vdir, venv_)
         have = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
+        await arun.sync_keys(B.hub, vdir, {})          # the secret unreadable this time: skipped, never retired
+        kept = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
+        check("K a key whose secret this process could not read is skipped, not retired", {"router", "router:openai"} <= kept, kept)
         vault.save(vdir, {})
         await arun.sync_keys(B.hub, vdir, venv_)
         left = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}

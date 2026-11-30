@@ -143,14 +143,39 @@ async def sync_keys(hub: "Hub", estate: Path, env: dict) -> list[str]:
             names.append(args["name"])
         except HubError:
             pass
-    held = await hub.resource("rt://credentials")
-    for c in held if isinstance(held, list) else []:
-        if c.get("mine") and c["name"] not in {a["name"] for a in want}:
-            try:
-                await hub.tool("credential", {"name": c["name"], "retire": True})
-            except HubError:
-                pass
+    for name in await _gone(hub, estate):
+        try:
+            await hub.tool("credential", {"name": name, "retire": True})
+        except HubError:
+            pass
     return names
+
+
+async def _gone(hub: "Hub", estate: Path) -> list[str]:
+    """Our credentials whose vault key is GONE, or whose format its provider no longer speaks. Never one merely skipped
+    this time (a secret missing from the env this process read, a provider the catalog lacks), and nothing at all when
+    the vault file can't be read: a bad read retires nothing (review pass 23, the hold on X1)."""
+    import json as _json
+    from astryx.core import catalog, vault
+    try:
+        _json.loads(vault.path(estate).read_text())
+    except (OSError, ValueError):
+        return []
+    entries, cat = vault.load(estate), catalog.providers()
+    held = await hub.resource("rt://credentials")
+    out = []
+    for c in held if isinstance(held, list) else []:
+        if not c.get("mine"):
+            continue
+        base, _, fmt = c["name"].rpartition(":") if c["name"].rsplit(":", 1)[-1] in KINDS else (c["name"], "", "")
+        e = entries.get(base)
+        if e is None:
+            out.append(c["name"])                 # the key left the vault
+            continue
+        p = cat.get(e.get("provider"))
+        if p is not None and fmt and fmt not in ([e.get("format")] if p.get("custom") else list(p.get("speaks") or {})):
+            out.append(c["name"])                 # the provider no longer speaks this format
+    return out
 
 
 def agents(runtime: dict | None = None) -> dict[str, dict]:
