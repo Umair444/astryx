@@ -164,6 +164,13 @@ async def arms(fx_url, tenant):
         after = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
         check("K3 a refused retire is retried on the next tick, the vault unchanged",
               "router" in held and "router" not in after, (held, after))
+        # K4 (pass 26): the vault FILE deleted after its keys reached arun is an empty vault: every one is retired
+        vault.save(vdir, {"router": {"provider": "openrouter"}})
+        await B.keys_tick(vdir)
+        vault.path(vdir).unlink()
+        await B.keys_tick(vdir)
+        gone = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
+        check("K4 a deleted vault file retires every key it held", not ({"router", "router:openai"} & gone), gone)
         # C
         mid = await B.pool.fetchval("INSERT INTO messages (from_agent, to_agent, thread, body) VALUES ('seed','probe-ax','t-ax','hello') RETURNING id")
         r = await B.pool.fetchrow("SELECT * FROM messages WHERE id=$1", mid)

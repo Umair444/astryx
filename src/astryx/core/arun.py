@@ -168,7 +168,7 @@ async def _gone(hub: "Hub", estate: Path) -> list[str] | None:
     try:
         json.loads(vault.path(estate).read_text())
     except FileNotFoundError:
-        return []                                 # no vault: nothing of ours to judge (and no key was ever put from one)
+        pass                                      # no vault is an empty one: every key of ours has left it
     except (OSError, ValueError):
         return None
     entries, cat = vault.load(estate), catalog.providers()
