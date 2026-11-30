@@ -220,7 +220,9 @@ class Hub:
     async def updates(self, uris, every: float = 30):
         """Watch through MCP (arun 1.6): a session, its GET stream, resources/subscribe on each of `uris()` (re-read
         every `every` s, so a new agent is watched too). Yields each URI the hub says changed, for as long as the
-        stream holds; the caller reads it. Notifications carry no content: the record is the truth."""
+        stream holds; the caller reads it. Notifications carry no content: the record is the truth. A URI newly
+        subscribed is yielded once itself, so a turn already running is read now, not at its next step; a subscription
+        the hub refuses for the session (not an unknown agent) ends the watch, so the caller reconnects."""
         import asyncio
         import httpx
         r = await self.http.post(self.url, json={"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}})
@@ -229,27 +231,54 @@ class Hub:
             raise HubError("initialize: no Mcp-Session-Id (arun before 1.6 cannot be watched)")
         h = {"Authorization": f"Bearer {self.token}", "Mcp-Session-Id": sid}
 
+        fresh: asyncio.Queue = asyncio.Queue()
+
         async def subscribe():
+            held: set[str] = set()
             while True:
                 for u in uris():
                     self.n += 1
-                    await self.http.post(self.url, headers=h, json={"jsonrpc": "2.0", "id": self.n, "method": "resources/subscribe",
-                                                                    "params": {"uri": u}})
+                    r = await self.http.post(self.url, headers=h, json={"jsonrpc": "2.0", "id": self.n, "method": "resources/subscribe",
+                                                                        "params": {"uri": u}})
+                    err = (r.json() if r.status_code == 200 else {"error": {"code": r.status_code}}).get("error")
+                    if err and err.get("code") != -32002:   # not found = an agent not on arun (yet): asked again next round
+                        await fresh.put(HubError(f"subscribe {u}: {err.get('message') or err.get('code')}"))
+                        return
+                    if not err and u not in held:
+                        held.add(u)
+                        await fresh.put(u)
                 await asyncio.sleep(every)
 
         async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=60)) as c, c.stream("GET", self.url, headers=h) as s:
             if s.status_code != 200:
                 raise HubError(f"watch: http {s.status_code}")
             task = asyncio.create_task(subscribe())
+            lines = s.aiter_lines()
+            nxt = asyncio.ensure_future(anext(lines))
             try:
-                async for line in s.aiter_lines():
-                    if line.startswith("data: "):
-                        try:
-                            yield json.loads(line[6:])["params"]["uri"]
-                        except (ValueError, KeyError, TypeError):
-                            continue
+                while True:
+                    got = asyncio.ensure_future(fresh.get())
+                    done, _ = await asyncio.wait({nxt, got}, return_when=asyncio.FIRST_COMPLETED)
+                    if got in done:
+                        u = got.result()
+                        if isinstance(u, Exception):
+                            raise u
+                        yield u
+                    else:
+                        got.cancel()
+                    if nxt in done:
+                        line = nxt.result()   # StopAsyncIteration when the stream ends: the watch is over
+                        nxt = asyncio.ensure_future(anext(lines))
+                        if line.startswith("data: "):
+                            try:
+                                yield json.loads(line[6:])["params"]["uri"]
+                            except (ValueError, KeyError, TypeError):
+                                continue
+            except StopAsyncIteration:
+                return
             finally:
                 task.cancel()
+                nxt.cancel()
 
     async def resource(self, uri: str) -> dict | list | None:
         """resources/read -> the resource's JSON (None when the hub has no such resource)."""

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -157,6 +158,9 @@ async def set_body(name: str, body: Body, request: Request):
     return await _move("body", name, json.dumps(body.model_dump(exclude_none=True)), timeout=400)
 
 
+SEND = re.compile(r"^(mcp__)?(astryx|wire)(: |__|_)send$")   # the wire's own send, by any harness's naming (pass 24, 5)
+
+
 def _draft(d: dict, step: dict) -> None:
     """One step of the record into the draft: the words being written, or the reply going into `send`; the tool in hand."""
     u = step.get("update") or {}
@@ -165,7 +169,7 @@ def _draft(d: dict, step: dict) -> None:
     elif step["kind"] == "tool":
         d["tool"] = None if u.get("status") in ("completed", "failed") else step["content"]
         body = (u.get("rawInput") or {}).get("body")
-        if step["content"].endswith("send") and isinstance(body, str):
+        if SEND.match(step["content"]) and isinstance(body, str):
             d["text"] = body
 
 

@@ -202,6 +202,11 @@ async def arms(fx_url, tenant):
         seen, agents0 = [], arun.agents
         bodies._fanout, bodies._hub = seen.append, arun.Hub(B.hub.url, B.hub.token)
         arun.agents = lambda *_a: {"probe-ax": {}}
+        turn = rt.execute("INSERT INTO rt.turn (tenant, agent, harness, model, from_msg_id, to_msg_id, lease_until) "
+                          "VALUES (%s,'probe-ax','h','m',%s,%s, now() + interval '60 s') RETURNING id", (tenant, rid, rid)).fetchone()[0]
+        step = "INSERT INTO rt.step (turn_id, seq, kind, content, update) VALUES (%s,%s,%s,%s,%s) " \
+               "ON CONFLICT (turn_id, seq) DO UPDATE SET content = excluded.content, update = excluded.update"
+        rt.execute(step, (turn, 1, "response", "Wri", None))   # a turn already running when the watch begins
         watch = asyncio.create_task(bodies.live_task())
 
         async def heard(pred, poke=lambda: None, within=10):
@@ -212,20 +217,19 @@ async def arms(fx_url, tenant):
                 poke()   # every write rings: poking until heard also covers the moment before the subscription lands
                 await asyncio.sleep(0.3)
             return False
-        turn = rt.execute("INSERT INTO rt.turn (tenant, agent, harness, model, from_msg_id, to_msg_id, lease_until) "
-                          "VALUES (%s,'probe-ax','h','m',%s,%s, now() + interval '60 s') RETURNING id", (tenant, rid, rid)).fetchone()[0]
-        step = "INSERT INTO rt.step (turn_id, seq, kind, content, update) VALUES (%s,%s,%s,%s,%s) " \
-               "ON CONFLICT (turn_id, seq) DO UPDATE SET content = excluded.content, update = excluded.update"
-        w1 = await heard(lambda e: e.get("text") == "Wri" and e.get("live") and e.get("thread") == "t-ax",
-                         lambda: rt.execute(step, (turn, 1, "response", "Wri", None)))
-        check("W the words being written reach the owner's draft, with their thread", w1, seen[-3:])
+        w1 = await heard(lambda e: e.get("text") == "Wri" and e.get("live") and e.get("thread") == "t-ax")   # no poke: read at subscribe
+        check("W a turn already running is read when the watch begins: its words, with their thread", w1, seen[-3:])
+        other = {"rawInput": {"body": "not a reply"}, "status": "pending"}
+        w0 = await heard(lambda e: e.get("tool") == "mail: resend",
+                         lambda: rt.execute(step, (turn, 2, "tool", "mail: resend", json.dumps(other))))
+        check("W another tool's `body` is not the draft (only the wire's own send is)", w0 and all(e.get("text") != "not a reply" for e in seen), seen[-3:])
         call = {"rawInput": {"to": "seed", "body": "Hello there"}, "status": "pending"}
         w2 = await heard(lambda e: e.get("text") == "Hello there" and e.get("tool") == "astryx: send",
-                         lambda: rt.execute(step, (turn, 2, "tool", "astryx: send", json.dumps(call))))
+                         lambda: rt.execute(step, (turn, 3, "tool", "astryx: send", json.dumps(call))))
         check("W the reply going into send is the draft, the tool in hand named", w2, seen[-3:])
         done = {**call, "status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": "RESULT-7f3"}}]}
         w3 = await heard(lambda e: e.get("tool") is None and e.get("text") == "Hello there",
-                         lambda: rt.execute(step, (turn, 2, "tool", "astryx: send", json.dumps(done))))
+                         lambda: rt.execute(step, (turn, 3, "tool", "astryx: send", json.dumps(done))))
         check("W a finished tool leaves the draft, and its result never leaves the observatory",
               w3 and "RESULT-7f3" not in json.dumps(seen), seen[-3:])
         w4 = await heard(lambda e: e.get("live") is False,
