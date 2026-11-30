@@ -8,7 +8,7 @@ description: Show the health of the ASTRYX org this plugin points at, residents,
 Run these, then summarise in a few lines: what's healthy, what's red, and the fix for each red.
 
 ```bash
-"${user_config.astryx_home}/venv/bin/python" -m astryx --home "${user_config.astryx_home}" status
+"${user_config.astryx_home}/venv/bin/astryx" --home "${user_config.astryx_home}" status
 python3 "${CLAUDE_PLUGIN_ROOT}/hooks/astryx_hook.py" status --data "${CLAUDE_PLUGIN_DATA}"
 curl -s --max-time 3 localhost:8090/api/overview | head -c 2000
 tmux ls 2>/dev/null | grep '^ax-' || echo "no resident sessions"

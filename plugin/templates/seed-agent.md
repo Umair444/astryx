@@ -10,7 +10,7 @@ that are the org's belong to it: reach it with the astryx `send` tool (to = `see
 
 The org's checkout is `${user_config.astryx_home}`: its law is `local.md` there, its roster is
 the `agents/` tree. Run the org's CLI as
-`"${user_config.astryx_home}/venv/bin/python" -m astryx --home "${user_config.astryx_home}" <verb>`.
+`"${user_config.astryx_home}/venv/bin/astryx" --home "${user_config.astryx_home}" <verb>`.
 Where the charter below says "read `onboard.md` (beside this charter)", it is appended at the end
 of this file.
 

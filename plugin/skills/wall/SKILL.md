@@ -9,7 +9,7 @@ The wall is a live, scrolling view, so it belongs in the user's own terminal, no
 that would block. Give them this to run in a second terminal (Ctrl-C to stop):
 
 ```bash
-"${user_config.astryx_home}/venv/bin/python" -m astryx --home "${user_config.astryx_home}" wall
+"${user_config.astryx_home}/venv/bin/astryx" --home "${user_config.astryx_home}" wall
 ```
 
 For a snapshot you can read yourself instead, use the wire tools: `query_steps` for one agent's

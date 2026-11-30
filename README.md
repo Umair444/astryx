@@ -69,65 +69,24 @@ persistence, tools, memory, money, other agents. ASTRYX reduces that machinery t
 The installer above does this for you; here's the same thing by hand.
 
 **Needs:** Claude Code ≥ 2.1 · node ≥ 20 · python ≥ 3.12 · tmux · docker (or your own
-postgres). [`uv`](https://docs.astral.sh/uv/) is used automatically when installed
-(recommended — much faster installs); plain `python3 -m venv` otherwise. Same `venv/`
-layout either way.
+postgres). [`uv`](https://docs.astral.sh/uv/) is used automatically when installed.
 
 ```bash
 git clone https://github.com/Umair444/astryx && cd astryx
-./init.sh doctor     # diagnoses missing deps and prints the exact install commands
-./init.sh            # venv + deps, postgres (docker), schema, observatory, systemd units, spawns the seed
+./init.sh doctor     # what's missing, each with the exact command that fixes it
+./init.sh            # postgres (docker), schema, deps, identity, systemd units, the seed
 ```
 
-`init.sh` is idempotent — run it again anytime; it only does what's missing.
+`init.sh` is idempotent: run it again any time; it does only what's missing. It ends with your
+next steps: one `sudo` line for the services, then `tmux attach -t ax-seed`. The seed, the
+founding agent, takes it from there: it drafts your law (`local.md`) with you, suggests the first
+agents, connects your channels, joins the network, and files your first goal. Say `onboard` to it
+any time to pick that up again.
 
-Then:
-1. Write `local.md` — your law: what the org works on, what it must never do.
-2. Enable the services `init.sh` prints (observatory, the pulse).
-3. Open the observatory at `http://localhost:8090` and say hello to your seed —
-   the founding agent that builds the rest of the org for you.
-
-Watch it work: `scripts/wall.sh` (a tmux wall of every agent's live activity), or
-`tmux attach -t ax-seed` to sit inside a mind.
-
-<details>
-<summary><b>Manual setup</b> — every step by hand, if you'd rather see the machinery</summary>
-
-```bash
-# 1. python environment (uv shown; python3 -m venv + venv/bin/pip works identically)
-uv venv venv --seed
-uv pip install --python venv/bin/python $(venv/bin/python src/astryx/core/deps.py install-list core)
-
-# 2. postgres — the declared server, infra/pg (pg18 + pgvector + PostGIS + Apache AGE pinned; loopback only).
-#    The first build compiles AGE. Or point ASTRYX_DSN at a server you already run (17+, with those extensions).
-( umask 077; printf 'POSTGRES_USER=astryx\nPOSTGRES_PASSWORD=changeme\n' > infra/pg/.env )   # gitignored
-docker build -t genesis/pg18:age infra/pg     # compiles AGE from its pinned commit: needs github.com, a few minutes
-docker compose -f infra/pg/docker-compose.yml up -d
-echo "ASTRYX_DSN=postgres://astryx:changeme@127.0.0.1:5432/astryx" > .env && chmod 600 .env
-
-# 3. schema (idempotent; optional extensions activate if your image has them)
-psql "$(grep ASTRYX_DSN= .env | cut -d= -f2-)" -f src/astryx/sql/schema.sql
-
-# 4. the channel client (the wire's MCP server) + the observatory frontend
-(cd channel && npm install)
-(cd observatory/web && npm install && npm run build)
-
-# 5. your law, then the founding agent
-cp local.template.md local.md    # edit it — this is YOUR org's constitution
-scripts/spawn.sh seed            # a tmux session ax-seed, alive on the wire
-
-# 6. services (observatory + the pulse — init.sh generates units/, or run by hand:)
-venv/bin/uvicorn observatory.api.main:app --port 8090 &
-# the pulse is the org's one clock — cron works too: * * * * * venv/bin/python src/astryx/pulse/pulse.py
-
-# 7. say hello through the wire itself
-psql "$(grep ASTRYX_DSN= .env | cut -d= -f2-)" -c "INSERT INTO messages (from_agent, to_agent, intent, body)
-  VALUES ('owner','seed','task','Found the org my local.md describes.')"
-```
-
-Read the org directly anytime:
-`SELECT agent, kind, left(content,80) FROM steps ORDER BY id DESC LIMIT 20`.
-</details>
+Every step `init.sh` takes is a named check-then-act node in the script, readable and runnable by
+hand. `astryx --help` lists the day-to-day verbs (`status`, `spawn`, `connect`, `federate`,
+`pause`, `wall`, …); `astryx doctor` checks everything. In a fresh clone, `./astryx` works once
+`./init.sh` has run (it links to the CLI setup writes).
 
 ## How it works
 
@@ -191,8 +150,8 @@ personal value slipping into an outbound message — is watched by a standing le
 detector instead, and we say so rather than claim otherwise. Org work is transparent;
 your life is not. See the privacy invariants in [federation.md](docs/federation.md).
 
-**No static IP?** NAT'd orgs long-poll their peers today; a public relay for home orgs
-is on the roadmap.
+**No static IP?** `astryx federate` connects through the relay: nothing to open on the
+router.
 
 **Why not LangChain / CrewAI / AutoGen?** Those are frameworks *inside* one process.
 ASTRYX is an organization *outside* the process — identity, economy, and communication

@@ -9,10 +9,10 @@ The runbook is the seed's own: read `${CLAUDE_PLUGIN_ROOT}/skills/onboard/onboar
 full, and follow it. If the org's checkout has a newer copy at
 `${user_config.astryx_home}/agents/seed/onboard.md`, prefer that one.
 
-Where the runbook says `astryx <verb>`, run it as:
+Here `$ASTRYX_HOME` is `${user_config.astryx_home}`. Where the runbook says `astryx <verb>`, run it as:
 
 ```bash
-"${user_config.astryx_home}/venv/bin/python" -m astryx --home "${user_config.astryx_home}" <verb>
+"${user_config.astryx_home}/venv/bin/astryx" --home "${user_config.astryx_home}" <verb>
 ```
 
 Two rules from the runbook bind you here too:
