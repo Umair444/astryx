@@ -139,36 +139,44 @@ async def sync_keys(hub: "Hub", estate: Path, env: dict) -> list[str]:
     so a rotation reaches arun the next time this runs), and every credential of OURS the vault no longer yields is
     retired (a key deleted from the vault, or a format it stopped speaking, never stays spendable: review pass 23, X1).
     The vault is this client's only source of credentials; an operator's shared key is not ours and is left alone.
-    Returns the credential names put; a key the hub refuses is skipped, never fatal."""
-    want = key_credentials(estate, env)
-    names = []
-    for args in want:
+    Returns the credential names put. A key the hub refuses never stops the rest, but anything left undone (a refused
+    put or retire, credentials or vault unreadable) raises HubError at the end, so a caller never records this pass as
+    synced and tries again (review pass 26, R1)."""
+    names, undone = [], []
+    for args in key_credentials(estate, env):
         try:
             await hub.tool("credential", args)
             names.append(args["name"])
         except HubError:
-            pass
-    for name in await _gone(hub, estate):
+            undone.append(args["name"])
+    gone = await _gone(hub, estate)
+    for name in gone or []:
         try:
             await hub.tool("credential", {"name": name, "retire": True})
         except HubError:
-            pass
+            undone.append(name)
+    if undone or gone is None:
+        raise HubError(f"keys not fully synced: {len(undone)} refused" + (", credentials unreadable" if gone is None else ""))
     return names
 
 
-async def _gone(hub: "Hub", estate: Path) -> list[str]:
+async def _gone(hub: "Hub", estate: Path) -> list[str] | None:
     """Our credentials whose vault key is GONE, or whose format its provider no longer speaks. Never one merely skipped
-    this time (a secret missing from the env this process read, a provider the catalog lacks), and nothing at all when
-    the vault file can't be read: a bad read retires nothing (review pass 23, the hold on X1)."""
+    this time (a secret missing from the env this process read, a provider the catalog lacks). None when the vault file
+    or the hub's credentials can't be read: a bad read retires nothing, and is not a finished sync (pass 23, pass 26)."""
     from astryx.core import catalog, vault
     try:
         json.loads(vault.path(estate).read_text())
+    except FileNotFoundError:
+        return []                                 # no vault: nothing of ours to judge (and no key was ever put from one)
     except (OSError, ValueError):
-        return []
+        return None
     entries, cat = vault.load(estate), catalog.providers()
     held = await hub.resource("rt://credentials")
+    if not isinstance(held, list):
+        return None
     out = []
-    for c in held if isinstance(held, list) else []:
+    for c in held:
         if not c.get("mine"):
             continue
         base, _, fmt = c["name"].rpartition(":") if c["name"].rsplit(":", 1)[-1] in KINDS else (c["name"], "", "")

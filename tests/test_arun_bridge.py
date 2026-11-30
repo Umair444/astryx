@@ -143,6 +143,27 @@ async def arms(fx_url, tenant):
         off = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
         check("K2 the bridge's tick puts a new vault key and retires a deleted one, without a restart",
               "router" in on and "router" not in off, (on, off))
+        # K3 (pass 26, R1): a tick the hub half-refused is not recorded as synced; the next one, vault unchanged, finishes
+        vault.save(vdir, {"router": {"provider": "openrouter"}})
+        await B.keys_tick(vdir)
+        vault.save(vdir, {})
+        real = B.hub.tool
+
+        async def refuse_retire(name, args):
+            if args.get("retire"):
+                raise arun.HubError("credential: refused (test)")
+            return await real(name, args)
+        B.hub.tool = refuse_retire
+        try:
+            await B.keys_tick(vdir)
+        except arun.HubError:
+            pass
+        held = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
+        B.hub.tool = real
+        await B.keys_tick(vdir)
+        after = {c["name"] for c in (await B.hub.resource("rt://credentials") or []) if c.get("mine")}
+        check("K3 a refused retire is retried on the next tick, the vault unchanged",
+              "router" in held and "router" not in after, (held, after))
         # C
         mid = await B.pool.fetchval("INSERT INTO messages (from_agent, to_agent, thread, body) VALUES ('seed','probe-ax','t-ax','hello') RETURNING id")
         r = await B.pool.fetchrow("SELECT * FROM messages WHERE id=$1", mid)
