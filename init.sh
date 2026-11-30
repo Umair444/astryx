@@ -832,8 +832,8 @@ ARUN_VERSION=v1.6.1
 ARUN_BIN=${ARUN_BIN:-$HOME/.cargo/bin/arun}
 _arun_dsn() { venv/bin/python -c 'import sys; from urllib.parse import urlsplit, urlunsplit; u = urlsplit(sys.argv[1]); print(urlunsplit(u._replace(path="/arun")))' "$(dsn)"; }
 # the pinned version, so a new pin reinstalls: the binary's own word (arun --version, 1.7+), else cargo's record
-_chk_arun() { [ -x "$ARUN_BIN" ] && { "$ARUN_BIN" --version 2>/dev/null | grep -qF " ${ARUN_VERSION#v}" \
-  || cargo install --list 2>/dev/null | grep -qF "arun ${ARUN_VERSION} "; }; }
+_chk_arun() { [ -x "$ARUN_BIN" ] && { "$ARUN_BIN" --version 2>/dev/null | grep -F " ${ARUN_VERSION#v}" >/dev/null \
+  || cargo install --list 2>/dev/null | grep -F "arun ${ARUN_VERSION} " >/dev/null; }; }
 _act_arun() {
   command -v cargo >/dev/null || { say "arun needs Rust: install it (https://rustup.rs), then run ./init.sh again"; return 1; }
   say "installing arun $ARUN_VERSION (the agents runtime)"
@@ -841,7 +841,7 @@ _act_arun() {
 }
 _chk_arundb() { psql "$(_arun_dsn)" -XAtqc "SELECT 1 FROM rt.agent LIMIT 0" >/dev/null 2>&1; }
 _act_arundb() { say "arun: its own database (arun) on the org's server, and its schema"
-  psql_q -XAtqc "SELECT 1 FROM pg_database WHERE datname = 'arun'" | grep -q 1 || psql_q -XAtqc "CREATE DATABASE arun" >/dev/null
+  psql_q -XAtqc "SELECT 1 FROM pg_database WHERE datname = 'arun'" | grep 1 >/dev/null || psql_q -XAtqc "CREATE DATABASE arun" >/dev/null
   ARUN_DSN="$(_arun_dsn)" "$ARUN_BIN" migrate >/dev/null; }
 _chk_aruntok() { grep -q '^ARUN_CLIENT_TOKEN=.' .env 2>/dev/null && grep -q '^ARUN_EAR_TOKEN=.' .env 2>/dev/null; }
 _act_aruntok() { local t; say "arun: astryx's client tokens (the bridge's and the ears'), into .env"
