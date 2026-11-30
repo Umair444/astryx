@@ -13,6 +13,9 @@ the arms test the bridge's plumbing, which is everything astryx owns.
   T  a standalone's put carries its keep and sets back what a resident set
   G  a row handed back twice goes out under a new key each time (its generation survives delivery)
   K  one vault both ways: a vault key becomes arun credentials; deleted from the vault, they are retired in arun
+  M  conversations (arun 1.7): an entry's `threads` reaches the runtime; a step the hook writes inside a conversation
+     carries the runtime's thread (ARUN_THREAD), and the progress line and the steps privacy rule go by it, never by
+     the transcript's message ids
 
 Needs: ARUN_BIN (default ~/agents-runtime/target/release/arun) and ARUN_TEST_DSN (an arun database). Exit 0 pass ·
 1 fail · 77 skipped.
@@ -116,6 +119,37 @@ async def arms(fx_url, tenant):
         await B.sync_agents()
         kr = rt.execute("SELECT keep, retain, workspace FROM rt.agent WHERE tenant=%s AND name='probe-ax'", (tenant,)).fetchone()
         check("T a standalone carries its keep and nothing of a resident (retain back to all, no workspace)", kr == ("300", None, None), kr)
+        # M (arun 1.7): threads reach the runtime; the runtime's thread decides what a step is to a chat
+        B.AGENTS = {"probe-ax": {**got["probe-ax"], "threads": 3}}
+        await B.sync_agents()
+        th3 = rt.execute("SELECT threads FROM rt.agent WHERE tenant=%s AND name='probe-ax'", (tenant,)).fetchone()[0]
+        B.AGENTS = got
+        await B.sync_agents()
+        th1 = rt.execute("SELECT threads FROM rt.agent WHERE tenant=%s AND name='probe-ax'", (tenant,)).fetchone()[0]
+        check("M an entry's threads reach the runtime, and an entry without them is one conversation", (th3, th1) == (3, None), (th3, th1))
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("step_hook", REPO / "hooks" / "step.py")
+        hook = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hook)
+        wa = await B.pool.fetchval("INSERT INTO messages (from_agent, to_agent, thread, body) VALUES ('owner','probe-ax','wa:m1','long task') RETURNING id")
+        obs = await B.pool.fetchval("INSERT INTO messages (from_agent, to_agent, thread, body) VALUES ('owner','probe-ax','chat:m2','hello') RETURNING id")
+        os.environ["ARUN_THREAD"] = "wa:m1"
+        meta = hook.step_meta(None, [obs])          # a transcript that (wrongly) names another chat's message
+        os.environ.pop("ARUN_THREAD")
+        plain = hook.step_meta(None, [obs])
+        check("M the hook stamps the runtime's thread inside a conversation, and nothing outside one",
+              meta.obj.get("thread") == "wa:m1" and "thread" not in plain.obj, (meta.obj, plain.obj))
+        import bridges.common as C
+        r_wa, r_obs, r_plain = (await C._role(B.pool, meta.obj, "wa:m1"))[0], (await C._role(B.pool, meta.obj, "chat:m2"))[0], (await C._role(B.pool, plain.obj, "chat:m2"))[0]
+        check("M the progress line goes by the runtime's thread: it serves wa:m1 and never chat:m2 (ids would have said chat:m2)",
+              (r_wa, r_obs, r_plain) == ("serves", None, "serves"), (r_wa, r_obs, r_plain))
+        sys.path.insert(0, str(REPO / "observatory" / "api"))
+        import scope
+        sid = await B.pool.fetchval("INSERT INTO steps (agent, kind, content, meta) VALUES ('probe-ax','tool','private work',$1::jsonb) RETURNING id",
+                                    json.dumps({"thread": "chat:m3"}))
+        seen = lambda opened: B.pool.fetchval(f"SELECT count(*) FROM steps WHERE id = $1 AND {scope.steps_sql('$2')}", sid, opened)  # noqa: E731
+        closed, opened = await seen([]), await seen(["chat:m3"])
+        check("M a step on a person's chat (the runtime's thread) is shown only to a viewer that chat is open to", (closed, opened) == (0, 1), (closed, opened))
         B.AGENTS = got
         B.state["synced"] = ["probe-ax"]
         # K (review pass 23, X1): one vault both ways: a key is put, a key deleted from the vault is retired in arun

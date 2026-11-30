@@ -74,6 +74,8 @@ def body_args(name: str, charter_path: Path, entry: dict) -> dict:
     args = resident_args(name, charter_path, entry) if entry.get("resident") is True else standalone_args(name, charter_path, entry)
     if entry.get("stopped"):
         args["stop"] = True
+    # threads: how many of its chats it works on at once, each its own conversation (arun 1.7); 1 = one for all of them
+    args["threads"] = int(entry.get("threads") or 1)
     return args
 
 
