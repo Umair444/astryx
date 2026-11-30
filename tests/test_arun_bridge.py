@@ -9,6 +9,8 @@ the arms test the bridge's plumbing, which is everything astryx owns.
      cursor reset inserts nothing (exactly once on the astryx side)
   E  hub down: the row stays pending and the error is said; with the hub back, the sweep delivers it
   F  the long-poll: inbound returns on arrival, not at its 25 s deadline
+  S  the owner's stop: an entry's stop reaches the runtime, and an entry without one never un-stops it
+  T  a standalone's put carries its keep and sets back what a resident set
 
 Needs: ARUN_BIN (default ~/agents-runtime/target/release/arun) and ARUN_TEST_DSN (an arun database). Exit 0 pass ·
 1 fail · 77 skipped.
@@ -96,6 +98,24 @@ async def arms(fx_url, tenant):
         check("B a sync with every entry valid says no error", B.state["error"] is None and B.state["synced"] == ["probe-ax"], B.state)
         row = rt.execute("SELECT charter, harness FROM rt.agent WHERE tenant=%s AND name='probe-ax'", (tenant,)).fetchone()
         check("B agent sync: charter + harness on rt.agent", row == ("# probe-ax\nA test charter.\n", "opencode"), row)
+        # S (review pass 19, T7): an entry's stop reaches the runtime; an entry without one never un-stops it
+        B.AGENTS = {"probe-ax": {**got["probe-ax"], "stopped": True}}
+        B.state["synced"] = []
+        await B.sync_agents()
+        down = rt.execute("SELECT stopped_at IS NOT NULL FROM rt.agent WHERE tenant=%s AND name='probe-ax'", (tenant,)).fetchone()[0]
+        B.AGENTS = got
+        await B.sync_agents()
+        still = rt.execute("SELECT stopped_at IS NOT NULL FROM rt.agent WHERE tenant=%s AND name='probe-ax'", (tenant,)).fetchone()[0]
+        check("S a stopped entry is put stopped, and a later entry without the stop leaves it stopped", down and still, (down, still))
+        await B.hub.tool("agent", {"name": "probe-ax", "stop": False})
+        # T: a standalone's put sets back what a resident set (retain none) and carries its keep
+        await B.hub.tool("agent", {"name": "probe-ax", "retain": "none", "keep": "forever"})
+        B.AGENTS = {"probe-ax": {**got["probe-ax"], "keep": "300"}}
+        await B.sync_agents()
+        kr = rt.execute("SELECT keep, retain, workspace FROM rt.agent WHERE tenant=%s AND name='probe-ax'", (tenant,)).fetchone()
+        check("T a standalone carries its keep and nothing of a resident (retain back to all, no workspace)", kr == ("300", None, None), kr)
+        B.AGENTS = got
+        B.state["synced"] = ["probe-ax"]
         # C
         mid = await B.pool.fetchval("INSERT INTO messages (from_agent, to_agent, thread, body) VALUES ('seed','probe-ax','t-ax','hello') RETURNING id")
         r = await B.pool.fetchrow("SELECT * FROM messages WHERE id=$1", mid)

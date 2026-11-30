@@ -243,13 +243,30 @@ async def unconsumed_rows(name: str) -> list[int]:
         await db.close()
 
 
+def drain(name: str) -> list[int]:
+    """A STOPPED agent's work handed back to astryx unread, so the next deliverer (the tmux ear, the bridge, a new ear)
+    delivers it ONCE (review pass 20, V1/V2): its pending rt mail is withdrawn first, then every astryx row arun took
+    and no finished turn consumed goes back to pending under a new generation."""
+    t0 = time.monotonic()
+    while True:                                      # withdraw waits for its last turn to end (a stop fences it in <= 1 s)
+        try:
+            r = asyncio.run(hub().tool("agent", {"name": name, "withdraw": True}))
+            break
+        except arun.HubError as e:
+            if "STOPPED" not in str(e) or time.monotonic() - t0 > 60:
+                die(f"{name}: withdraw: {e}")
+            time.sleep(1)
+    print(f"  arun mail taken back unread: {r.get('withdrawn', 0)}")
+    return asyncio.run(unconsumed_rows(name))
+
+
 def back(name: str):
     if not runtime().get(name, {}).get("resident"):
         die(f"{name} is not a resident on arun")
     print(f"  stop: {asyncio.run(hub().tool('agent', {'name': name, 'stop': True}))}")
     if not wait(lambda: not ears(name), 60, "its arun ear to go"):
         die(f"{name}: its ear is still alive ({ears(name)}) after the stop; it stays stopped, look before retrying")
-    returned = asyncio.run(unconsumed_rows(name))
+    returned = drain(name)
     print(f"  wakes arun had not consumed, back to pending for the tmux ear: {returned or 'none'}")
     print(f"  retire: {asyncio.run(hub().tool('agent', {'name': name, 'retire': True}))}")
     rt = runtime()
@@ -341,14 +358,22 @@ def body(name: str, spec: str):
         if e.get("resident"):
             print(f"{name} is already a resident")
             return
+        # one deliverer at every moment (V2): the standalone stops and its work comes back unread, the bridge lets go of
+        # its rows (restarted with the resident entry), and only then does the home render and the ear start
+        asyncio.run(hub().tool("agent", {"name": name, "stop": True}))
+        returned = drain(name)
+        print(f"  mail the standalone had not consumed, back to pending for its ear: {returned or 'none'}")
         rt = runtime()
         rt[name] = {"runtime": "arun", "resident": True, **({"stopped": True} if e.get("stopped") else {})}
         write_runtime(rt)
+        restart_bridge()
         out = subprocess.run([str(REPO / "scripts" / "spawn.sh"), name], capture_output=True, text=True)   # renders its home, marks its ear
         if out.returncode != 0:
             die(f"spawn.sh: {out.stderr.strip()[-300:]}")
-        print(f"  put: {asyncio.run(hub().tool('agent', arun.body_args(name, charter.resolve(name), rt[name])))}")
-        restart_bridge()                             # its rows are its ear's now, no longer the bridge's
+        args = arun.body_args(name, charter.resolve(name), rt[name])
+        if not e.get("stopped"):
+            args["stop"] = False
+        print(f"  put: {asyncio.run(hub().tool('agent', args))}")
         if not e.get("stopped") and not wait(lambda: any(ear_mode(p) == "arun" for p in ears(name)), 120, "its ear"):
             die(f"{name}: no ear came up; scripts/arun_move.py restart {name}")
         print(f"BODY: {name} is a resident on arun")
@@ -372,7 +397,7 @@ def body(name: str, spec: str):
         asyncio.run(hub().tool("agent", {"name": name, "stop": True}))
         if not wait(lambda: not ears(name), 60, "its ear to go"):
             die(f"{name}: its ear is still alive ({ears(name)}); it stays stopped as a resident, look before retrying")
-        returned = asyncio.run(unconsumed_rows(name))
+        returned = drain(name)
         print(f"  wakes arun had not consumed, back to pending for the bridge: {returned or 'none'}")
     rt = runtime()
     rt[name] = new

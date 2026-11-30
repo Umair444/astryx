@@ -74,7 +74,13 @@ async def deliver(row):
         # the hub never lets a client speak as an agent (review R1): one arun agent's mail to another goes from the
         # client's own name, its true sender named in the body
         sender, body = "astryx", f"[from {row['from_agent']}] {body}"
-    args = {"from": sender, "to": row["to_agent"], "body": body, "key": f"ax-{row['id']}"}
+    # a row handed back unread (arun_move.py drain) carries a new generation: a fresh rt message under a fresh key, never
+    # the withdrawn one its old key names (review pass 20, V1)
+    try:
+        gen = int((json.loads(row["delivery"]) if isinstance(row["delivery"], str) else (row["delivery"] or {})).get("arun_gen") or 0)
+    except (ValueError, TypeError, AttributeError):
+        gen = 0
+    args = {"from": sender, "to": row["to_agent"], "body": body, "key": f"ax-{row['id']}" + (f"-g{gen}" if gen else "")}
     if row["thread"]:
         args["thread"] = row["thread"]
     try:
