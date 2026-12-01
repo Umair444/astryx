@@ -597,6 +597,7 @@ psql_q() { if command -v psql >/dev/null; then psql "$(dsn)" "$@"
 _missing_tools() { local t; for t in node python3 tmux claude; do command -v "$t" >/dev/null || printf ' %s' "$t"; done
   command -v docker >/dev/null || command -v psql >/dev/null || printf ' docker'; }
 _chk_tools() { [ -z "$(_missing_tools)" ]; }
+_runit_ok() { grep -qE '^User=.' "$1" && ! grep -qx 'User=root' "$1"; }   # the runtime's unit runs as an account, never root
 
 # >>> runtime
 # ── the runtime: astryx is a CLIENT of arun, the agents runtime, which installs first and owns what it installs
@@ -1216,8 +1217,10 @@ setup() {
   local inst rt="" ru="${ARUN_HOME:-$HOME/.arun}/arun.service"
   inst=$(_enable_list units $(ls units 2>/dev/null))
   # the bridge (astryx-arun) talks to the runtime's hub: the runtime's own unit (arun init wrote it) goes in the same line
+  # only a unit that names a non-root account (arun <=1.7.1 wrote none, and systemd then runs it as root)
   if [ -f units/astryx-arun.service ] && [ -f "$ru" ] && ! systemctl is-active --quiet arun 2>/dev/null; then
-    rt="sudo install -m 644 $ru /etc/systemd/system/arun.service && "; inst=" arun.service$inst"; fi
+    if _runit_ok "$ru"; then rt="sudo install -m 644 $ru /etc/systemd/system/arun.service && "; inst=" arun.service$inst"
+    else say "the runtime's unit ($ru) names no account (it would run as root): regenerate it with arun init (>=1.7.2)"; fi; fi
   echo; say "next:"
   say "  1. install the services (sudo, once; residents.service brings every agent back after a reboot):"
   say "       ${rt}sudo $PWD/scripts/deploy.sh units${inst:+ && sudo systemctl enable --now$inst}"

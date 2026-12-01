@@ -79,5 +79,16 @@ if sm and shutil.which("tmux") and venv.exists():
 else:
     print("  SKIP  R4 (no tmux or no venv here)")
 
+# R5 the runtime's unit rides the sudo line only when it names a non-root account (arun <=1.7.1 wrote no User=)
+um = re.search(r"^_runit_ok\(\) \{.*$", src, re.M)
+check("R5 _runit_ok is defined, and the sudo line is gated on it", um is not None and '_runit_ok "$ru"' in src)
+if um:
+    with tempfile.TemporaryDirectory() as td:
+        for body, want in (("[Service]\nUser=alice\n", 0), ("[Service]\nExecStart=/x\n", 1), ("[Service]\nUser=root\n", 1),
+                           ("[Service]\nUser=\n", 1)):
+            f = Path(td) / "u"; f.write_text(body)
+            r = subprocess.run(["bash", "-c", um.group(0) + f'\n_runit_ok "{f}"'], capture_output=True, timeout=30)
+            check(f"R5 {body.splitlines()[1]!r}: {'installs' if want == 0 else 'refused'}", (r.returncode == 0) == (want == 0))
+
 print(f"\n{'FAIL' if fails else 'PASS'}: reconcile waits on its boundary; units name an account ({len(fails)} failing)")
 sys.exit(1 if fails else 0)
