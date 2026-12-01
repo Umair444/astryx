@@ -160,7 +160,7 @@ need_simple() {   # git, tmux: present or offered
 
 # the runtime (arun) is built from source on first install, and Rust links with the system C toolchain
 check_cc() {
-  if command -v cc >/dev/null 2>&1 || [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/arun" ]; then ok "C compiler (or the runtime already built)"; return 0; fi
+  if command -v cc >/dev/null 2>&1 || command -v arun >/dev/null 2>&1; then ok "C compiler (or the runtime already built)"; return 0; fi
   warn "C compiler missing (the runtime builds from source)"
   if [ "$OS" = macos ]; then MISSING+=("cc: xcode-select --install"); return 0; fi
   pkg_install cc || true
