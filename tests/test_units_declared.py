@@ -12,6 +12,7 @@ The units() block is extracted from init.sh and run in bash (-euo pipefail) agai
            in an .example.md → no unit.
 """
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -48,7 +49,7 @@ def gen(files: dict, env_text: str = "OBS_KEY=x\n") -> dict:
         # units() reads the wired channels through the org's venv: the tree gets one that runs THIS checkout's code
         py = t / "venv" / "bin" / "python"
         py.parent.mkdir(parents=True)
-        py.write_text(f'#!/bin/sh\nPYTHONPATH={REPO / "src"} exec {sys.executable} "$@"\n')
+        py.write_text(f'#!/bin/sh\nPYTHONPATH={shlex.quote(str(REPO / "src"))} exec {shlex.quote(sys.executable)} "$@"\n')
         py.chmod(0o755)
         (t / "units.sh").write_text(block.group(0) + '\nUNITS_DIR=out units\necho "EXPECT=[${UNITS_EXPECT_DISABLED:-}]"\n')
         r = subprocess.run(["bash", "-euo", "pipefail", "units.sh"], cwd=t, capture_output=True, text=True,
