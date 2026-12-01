@@ -125,9 +125,11 @@ def steps_sql(o: str, s: str = "steps") -> str:
     arr = lambda k: f"COALESCE(CASE WHEN jsonb_typeof({s}.meta->'{k}') = 'array' THEN {s}.meta->'{k}' END, '[]'::jsonb)"  # noqa: E731
     msgs = (f"ARRAY(SELECT x::bigint FROM jsonb_array_elements_text({arr('turn_msgs')} || {arr('many')}) x "
             f"WHERE x ~ '^[0-9]{{1,18}}$')")
-    return (f"({o}::text[] IS NULL OR NOT EXISTS (SELECT 1 FROM messages m WHERE (m.id = ANY({msgs}) OR m.id = "
+    th = f"({s}.meta->>'thread')"   # the runtime named the step's conversation (an arun body: hooks/step.py step_meta)
+    return (f"({o}::text[] IS NULL OR (NOT EXISTS (SELECT 1 FROM messages m WHERE (m.id = ANY({msgs}) OR m.id = "
             f"(SELECT t.input_msg_id FROM turns t WHERE t.id = {s}.turn_id)) "
-            f"AND {personal_sql('m.thread')} AND NOT m.thread = ANY({o}::text[])))")
+            f"AND {personal_sql('m.thread')} AND NOT m.thread = ANY({o}::text[])) "
+            f"AND NOT ({th} IS NOT NULL AND {personal_sql(th)} AND NOT {th} = ANY({o}::text[]))))")
 
 
 async def steps_open(pool, request) -> list[str] | None:

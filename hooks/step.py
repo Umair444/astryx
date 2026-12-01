@@ -528,12 +528,17 @@ def scope(h, agent):
 
 def step_meta(base, msgs, sub=None, extra=None):
     """steps.meta: the ledger's (a Jsonb or None) plus the requests the step serves (turn_msgs), for a helper's step
-    who it is, and the scope's other chats (waiting / acked / many / since, scope_extra)."""
-    if not msgs and not sub and not extra:
+    who it is, and the scope's other chats (waiting / acked / many / since, scope_extra). A body on arun that runs its
+    threads apart is ONE conversation per session, and the runtime names it in the session's env (ARUN_THREAD, from
+    infra/arun/harnesses.json's session_meta): `thread` is then the runtime's record, never inferred from the transcript."""
+    thread = os.environ.get("ARUN_THREAD", "")
+    if not msgs and not sub and not extra and not thread:
         return base
     try:
         from psycopg.types.json import Jsonb
         d = dict(base.obj) if base is not None else {}
+        if thread:
+            d["thread"] = thread
         if msgs:
             d["turn_msgs"] = msgs
         if sub:

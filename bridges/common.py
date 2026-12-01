@@ -754,6 +754,8 @@ async def _role(pool, meta, thread: str) -> tuple[str | None, int, int]:
     'many' (the agent's work can't be told apart), 'acked' / 'waiting' (it waits behind another request), or None.
     Returns (role, the number of chats in `many`, since). One lookup: the threads of every id the step names."""
     m = _meta(meta)
+    if m.get("thread"):          # the runtime named the step's conversation (hooks/step.py step_meta): no inference
+        return ("serves" if m["thread"] == thread else None), 0, 0
     keys = ("turn_msgs", "many", "acked", "waiting")
     ids = {k: _ids(m, k) for k in keys}
     every = sorted({i for v in ids.values() for i in v})
