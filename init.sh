@@ -594,9 +594,9 @@ _pg_exposure() {
 psql_q() { if command -v psql >/dev/null; then psql "$(dsn)" "$@"
   else pg_exec psql -U "$(pg_dsn_user "$(dsn)")" -d "$(pg_dsn_db "$(dsn)")" "$@"; fi; }
 
-_chk_tools() { command -v node >/dev/null && command -v python3 >/dev/null \
-  && command -v tmux >/dev/null && command -v claude >/dev/null \
-  && { command -v docker >/dev/null || command -v psql >/dev/null; }; }
+_missing_tools() { local t; for t in node python3 tmux claude; do command -v "$t" >/dev/null || printf ' %s' "$t"; done
+  command -v docker >/dev/null || command -v psql >/dev/null || printf ' docker'; }
+_chk_tools() { [ -z "$(_missing_tools)" ]; }
 
 # >>> runtime
 # ── the runtime: astryx is a CLIENT of arun, the agents runtime, which installs first and owns what it installs
@@ -878,8 +878,14 @@ _act_aruntok() { local t hub; say "arun: astryx's client tokens (the bridge's an
 
 # seed: interior but NON-PERSISTENT (the body can crash) → re-checked & re-spawned every
 # pass. spawn.sh is idempotent (has-session guard), so re-actuation is safe.
-_chk_seed() { tmux has-session -t "=ax-seed" 2>/dev/null; }
-_act_seed() { say "spawning the seed"; scripts/spawn.sh seed >/dev/null; }
+# A session is not a body: a claude that exits (logged out, at first boot) leaves its shell in the pane, which read as
+# "the seed is up" and was never started again. The body is a claude process under the pane (launch_flags' reader).
+_seed_shell_only() { local p; p=$(tmux display -p -t "=ax-seed:" '#{pane_pid}' 2>/dev/null) || return 1
+  venv/bin/python -c 'import sys; from astryx.core.launch_flags import claude_argv; sys.exit(claude_argv(int(sys.argv[1])) is not None)' "$p"; }
+_chk_seed() { tmux has-session -t "=ax-seed" 2>/dev/null && ! _seed_shell_only; }
+_act_seed() {
+  if _seed_shell_only; then say "the seed's pane holds no claude (it exited); starting it again"; tmux kill-session -t "=ax-seed"; fi
+  say "spawning the seed"; scripts/spawn.sh seed >/dev/null; }
 
 # initial prompt DELIVERED ON THE WIRE (a messages row → the doorbell), never send-keys.
 _chk_prompt() { [ "$(psql_q -tAc "SELECT count(*) FROM messages WHERE to_agent='seed' AND from_agent='owner'" 2>/dev/null | tr -d '[:space:]')" != "0" ]; }
@@ -1176,7 +1182,7 @@ referral_optin() {
 
 setup() {
   # tools are the hard halt-boundary: nothing converges without them.
-  _chk_tools || die "missing a required tool — need Claude Code>=2.1, node>=20, python3, tmux, and docker OR psql"
+  _chk_tools || die "not on PATH:$(_missing_tools) (need Claude Code>=2.1, node>=20, python3, tmux, and docker OR psql). ./init.sh doctor names each one's install line; a tool just installed in ~/.local/bin needs a new shell"
   reconcile || true
   # terminal green-gate: the doctor is the single source of truth for "done".
   echo; say "— doctor (the terminal green-gate) —"; "$0" doctor || true

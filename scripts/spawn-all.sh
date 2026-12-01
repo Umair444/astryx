@@ -19,7 +19,8 @@ cd "$ROOT"
 # socket. Bounded so a genuinely-absent DB can't hang boot forever.
 DSN=$(venv/bin/python src/astryx/config.py dsn --file)   # the ONE resolver (plan-11324 S3a)
 for _ in $(seq 1 60); do
-  psql "$DSN" -qc 'SELECT 1' >/dev/null 2>&1 && break
+  # the venv's driver, never a host psql (optional: a host without one waited the full 120s on every boot)
+  venv/bin/python -c 'import sys, psycopg; psycopg.connect(sys.argv[1], connect_timeout=3).close()' "$DSN" >/dev/null 2>&1 && break
   sleep 2
 done
 

@@ -5,7 +5,12 @@
      and the pass still ends rc 0 (a boundary is the human's, not a stall)
   R2 the halt node green: the same node is acted
   R3 USER unset (docker exec, cron, some sudo): init.sh's preamble names the account (an empty User= wrote empty units)
+  R4 the seed node judges the body, not the session: a pane whose claude exited (its shell left) is red; a pane
+     running claude is green (a private tmux server; skipped without tmux or the venv)
 """
+import os
+import shutil
+import tempfile
 import re
 import subprocess
 import sys
@@ -52,6 +57,27 @@ r = subprocess.run(["env", "-u", "USER", "bash", "-c", pre.replace("set -euo pip
                    capture_output=True, text=True, timeout=30)
 check("R3 USER unset: the preamble names the account", re.search(r"^U=\S+$", r.stdout, re.M) is not None,
       r.stdout + r.stderr)
+
+sm = re.search(r"^_seed_shell_only\(\) \{.*?^_chk_seed\(\) \{[^\n]*\}$", src, re.S | re.M)
+check("R4 _seed_shell_only and _chk_seed are defined", sm is not None)
+venv = INIT.parent / "venv" / "bin" / "python"
+if sm and shutil.which("tmux") and venv.exists():
+    with tempfile.TemporaryDirectory() as td:
+        env = {**os.environ, "TMUX_TMPDIR": td}
+        env.pop("TMUX", None)
+
+        def seed(cmd):
+            subprocess.run(["tmux", "kill-server"], env=env, capture_output=True)
+            subprocess.run(["tmux", "new-session", "-d", "-s", "ax-seed", *cmd], env=env, check=True)
+            return subprocess.run(["bash", "-c", sm.group(0) + "\nsleep 1; _chk_seed"], cwd=INIT.parent, env=env,
+                                  capture_output=True, text=True, timeout=60)
+        r = seed([])
+        check("R4 a pane holding only its shell is red", r.returncode != 0, r.stderr[-200:])
+        r = seed(["bash -c 'exec -a claude sleep 30'"])
+        check("R4 a pane running claude is green", r.returncode == 0, r.stderr[-200:])
+        subprocess.run(["tmux", "kill-server"], env=env, capture_output=True)
+else:
+    print("  SKIP  R4 (no tmux or no venv here)")
 
 print(f"\n{'FAIL' if fails else 'PASS'}: reconcile waits on its boundary; units name an account ({len(fails)} failing)")
 sys.exit(1 if fails else 0)
