@@ -1207,11 +1207,14 @@ setup() {
   # NEXT STEPS: the ONE place a fresh owner reads what to do now (`astryx init` prints nothing after it; the seed's
   # onboard.md picks up from step 2). Unit NAMES derive from the generated units/ (never a hardcoded subset); install
   # by COPY to /etc (deploy.sh units), never a symlink into /home.
-  local inst
+  local inst rt="" ru="${ARUN_HOME:-$HOME/.arun}/arun.service"
   inst=$(_enable_list units $(ls units 2>/dev/null))
+  # the bridge (astryx-arun) talks to the runtime's hub: the runtime's own unit (arun init wrote it) goes in the same line
+  if [ -f units/astryx-arun.service ] && [ -f "$ru" ] && ! systemctl is-active --quiet arun 2>/dev/null; then
+    rt="sudo install -m 644 $ru /etc/systemd/system/arun.service && "; inst=" arun.service$inst"; fi
   echo; say "next:"
   say "  1. install the services (sudo, once; residents.service brings every agent back after a reboot):"
-  say "       sudo $PWD/scripts/deploy.sh units${inst:+ && sudo systemctl enable --now$inst}"
+  say "       ${rt}sudo $PWD/scripts/deploy.sh units${inst:+ && sudo systemctl enable --now$inst}"
   if [[ " ${RECONCILE_BOUNDARY:-} " == *" login "* ]]; then
     say "  2. log in to Claude Code (yours: a human logs in once): run  claude  , follow /login, then quit it (/exit);"
     say "     then ./init.sh again (in $PWD): it starts the seed, which onboards you"
