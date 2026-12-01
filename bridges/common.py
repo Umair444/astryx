@@ -32,9 +32,7 @@ modules from the repo root: `uvicorn bridges.<platform>:app`.
 
 import asyncio
 import json
-import os
 import re
-import secrets
 import sys
 import time
 from pathlib import Path
@@ -47,7 +45,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO / "src"))   # astryx.config/paths: the ONE resolver, this bridge's own tree (plan-11324 S3a)
 from astryx import config, paths  # noqa: E402
-from astryx.core import channels  # noqa: E402  the one channel table: a link reply names its channel's thread and title
+from astryx.core import channels, media  # noqa: E402  the one channel table: a link reply names its channel's thread and title
 from .routing import Routes, resolve  # noqa: E402,F401 — the one route resolver (plan-11860 E2)
 ESTATE = paths.estate(__file__)          # the org's estate: this checkout on one org, the HOME on several
 MEDIA_DIR = ESTATE / "media"
@@ -664,13 +662,9 @@ def vote_body(question: str, changes: list[str], aggregates: dict) -> str:
 
 
 # ----------------------------------------------------------------------- media
-def media_path(prefix: str, name: str, sub: str | None = None) -> Path:
-    """Where an inbound file lands. The name carries a RANDOM token, never a timestamp: a guessable
-    name lets anyone who can make the server read a path enumerate other people's files (steward
-    #37433). `sub` puts it in its uploader's own folder (canvas: media/cv/<wire handle>/)."""
-    d = MEDIA_DIR / sub if sub else MEDIA_DIR
-    d.mkdir(parents=True, exist_ok=True)
-    return d / f"{prefix}-{secrets.token_hex(12)}-{name}"
+def media_path(source: str, name: str) -> Path:
+    """Where an inbound file lands: media/<source>/<yyyy>/<mm>/<dd>/<token>-<name> (core/media.py, the one layout)."""
+    return media.place(MEDIA_DIR, source, name)
 
 
 async def describe_media(path: Path | str, kind: str = "") -> str:

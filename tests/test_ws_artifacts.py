@@ -234,8 +234,8 @@ def main():
     arm("unchanged since import -> the source path itself (no copy)", exp == {"id": img["id"], "name": "chart.png", "path": str(up.resolve())}, exp)
     ex1 = S.export(a1["id"], media)                       # head = v1's bytes (restored), its source holds 5% now
     snap = Path(ex1["path"])
-    arm("an owner-made head -> a snapshot under media/upload, the head's bytes",
-        snap.parent == media / "upload" and snap.read_bytes() == S.content(a1["id"])[0] and snap.suffix == ".md", ex1)
+    arm("an owner-made head -> a snapshot under media/upload/sha256/<2>/, the head's bytes",
+        snap.parent.parent == media / "upload" / "sha256" and snap.read_bytes() == S.content(a1["id"])[0] and snap.suffix == ".md", ex1)
     arm("the snapshot passes the file gate (an agent and the chip can read it)", C.readable(ex1["path"]) is not None)
     arm("the same head -> the same file, written once", S.export(a1["id"], media) == ex1)
     arm("an unknown id -> 404", code_of(S.export, "0" * 16, media) == 404)

@@ -42,7 +42,6 @@ import secrets
 import threading
 import time
 import wave
-from pathlib import Path
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 

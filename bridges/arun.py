@@ -25,6 +25,7 @@ Run: uvicorn bridges.arun:app --host 127.0.0.1 --port 8487   (repo root)
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 from contextlib import asynccontextmanager
@@ -32,8 +33,9 @@ from contextlib import asynccontextmanager
 import asyncpg
 from fastapi import FastAPI
 
-from .common import REPO, env, listen
-from astryx.core import arun, charter
+from .common import ESTATE, REPO, env, listen
+from astryx import config
+from astryx.core import arun, charter, vault
 
 DSN = env("ASTRYX_DSN")
 log = logging.getLogger("arun-bridge")
@@ -51,17 +53,36 @@ ear_hub: arun.Hub | None = None
 state = {"synced": [], "sent": 0, "received": 0, "error": None, "deaf": []}
 
 
+_keys_seen = None
+
+
+async def keys_tick(estate=ESTATE):
+    """The vault's keys into arun, both ways, whenever they changed since the last sync: at start, then every minute
+    (deaf_watch's tick), so a key put, rotated or deleted reaches arun with no restart (review pass 26, R1)."""
+    global _keys_seen
+    env_ = config.read_env(estate / ".env")
+    try:
+        held = vault.path(estate).read_bytes()
+    except OSError:
+        held = b""
+    mark = hashlib.sha256(held + json.dumps(sorted((k, v) for k, v in env_.items() if k.startswith(vault.PREFIX))).encode()).hexdigest()
+    if mark != _keys_seen:
+        await arun.sync_keys(hub, estate, env_)
+        _keys_seen = mark
+
+
 async def sync_agents():
+    try:                                           # an agent's credential must exist before the agent names it
+        await keys_tick()
+    except Exception as ex:
+        state["error"] = f"keys: {str(ex)[:300]}"
+        log.warning("arun: %s", state["error"])
     for name, e in sorted(AGENTS.items()):
         path = charter.resolve(name)
         if path is None:
             log.warning("arun: %s has no charter in agents/: not put", name)
             continue
-        if name in RESIDENTS:
-            args = arun.resident_args(name, path, e)
-        else:
-            args = {"name": name, "charter": path.read_text()}
-            args.update({k: e[k] for k in ("harness", "model", "credential", "pool") if e.get(k)})
+        args = arun.body_args(name, path, e)
         try:                                       # one bad entry (no model, a harness the runtime lacks) never blocks the rest
             await hub.tool("agent", args)
         except Exception as ex:
@@ -78,7 +99,13 @@ async def deliver(row):
         # the hub never lets a client speak as an agent (review R1): one arun agent's mail to another goes from the
         # client's own name, its true sender named in the body
         sender, body = "astryx", f"[from {row['from_agent']}] {body}"
-    args = {"from": sender, "to": row["to_agent"], "body": body, "key": f"ax-{row['id']}"}
+    # a row handed back unread (arun_move.py drain) carries a new generation: a fresh rt message under a fresh key, never
+    # the withdrawn one its old key names (review pass 20, V1)
+    try:
+        gen = int((json.loads(row["delivery"]) if isinstance(row["delivery"], str) else (row["delivery"] or {})).get("arun_gen") or 0)
+    except (ValueError, TypeError, AttributeError):
+        gen = 0
+    args = {"from": sender, "to": row["to_agent"], "body": body, "key": f"ax-{row['id']}" + (f"-g{gen}" if gen else "")}
     if row["thread"]:
         args["thread"] = row["thread"]
     try:
@@ -87,8 +114,10 @@ async def deliver(row):
         state["error"] = str(ex)[:300]
         log.warning("arun: send of %s failed: %s", row["id"], ex)
         return
-    await pool.execute("UPDATE messages SET status='delivered', delivered_at=now(), rt_id=$2, delivery=$3 "
-                       "WHERE id=$1 AND status='pending'", row["id"], r.get("id"),
+    # merged, never replaced: the row's generation (arun_gen) must survive its delivery, or a second hand-back would
+    # name a key already withdrawn and the row would be lost in silence (review pass 22, W1)
+    await pool.execute("UPDATE messages SET status='delivered', delivered_at=now(), rt_id=$2, "
+                       "delivery = coalesce(delivery, '{}'::jsonb) || $3::jsonb WHERE id=$1 AND status='pending'", row["id"], r.get("id"),
                        json.dumps({"ok": True, "via": "arun", "rt_id": r.get("id")}))
     state["sent"] += 1
 
@@ -144,6 +173,10 @@ async def deaf_watch():
     said, at = (), 0.0
     while True:
         await asyncio.sleep(60)
+        try:
+            await keys_tick()
+        except Exception as ex:
+            log.warning("arun: keys: %s", str(ex)[:300])
         if not RESIDENTS:
             continue
         try:
@@ -151,12 +184,15 @@ async def deaf_watch():
                 "SELECT to_agent, count(*) n, min(ts) oldest FROM messages WHERE status='pending' AND to_org='local' "
                 "AND to_agent = ANY($1::text[]) AND ts < now() - make_interval(mins => $2) GROUP BY to_agent ORDER BY to_agent",
                 sorted(RESIDENTS), DEAF_MIN)
+            # an agent the owner stopped keeps its mail waiting by design: never deaf, never restarted (pass 19, T1)
+            down = {n for n in RESIDENTS if arun.down(n, await hub.resource(f"rt://agent/{n}"))}
+            rows = [r for r in rows if r["to_agent"] not in down]
             deaf = tuple(r["to_agent"] for r in rows)
             # a resident whose latest arun turn is HELD for a cause that does not clear by itself (a failed sign-in,
             # billing): its mail waits inside arun while the astryx rows read delivered, so the pending check above never
             # sees it (abstractor, after 1.4.1). Rate limits and overload clear on their own and are left out.
             held = []
-            for name in sorted(RESIDENTS):
+            for name in sorted(RESIDENTS - down):
                 page = await hub.resource(f"rt://agent/{name}/turns?limit=1") or {}
                 t = (page.get("turns") or [None])[0]
                 if t and t.get("stop_reason") == "held" and any(k in (t.get("error") or "") for k in ("authentication_failed", "billing_error", "oauth_org_not_allowed")):

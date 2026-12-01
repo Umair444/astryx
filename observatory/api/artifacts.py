@@ -68,6 +68,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 
+from astryx.core import media as _media   # parse_media below is this module's own
 from astryx.security.serve import CSP, SVG_CSP, SVG_TYPE, is_svg, sniff
 from observatory.api import chat as _chat
 from observatory.api import workspace as _ws     # human_sql: the one "a human wrote this" (no import cycle: workspace imports us lazily)
@@ -390,7 +391,7 @@ class Store:
     def export(self, aid: str, media: Path) -> dict:
         """A readable path holding the head's bytes, for a [[file:]] embed an AGENT will read (a project's pinned
         files ride a project chat's first message). The source it was imported from, while that still holds exactly
-        these bytes; else a snapshot under <media>/upload/ named by the bytes' hash (the same head -> the same file,
+        these bytes; else a snapshot under <media>/upload/sha256/ named by the bytes' hash (the same head -> the same file,
         written once), with the artifact's own extension. Nothing outside the store and the media dir is touched."""
         e = self.entry(aid)
         data, name, _ = self.content(aid)
@@ -405,7 +406,7 @@ class Store:
                 continue
         ext = PurePosixPath(e["name"]).suffix.lower()
         ext = ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ".bin"
-        dest = Path(media) / "upload" / f"{sha[:32]}{ext}"
+        dest = _media.by_hash(Path(media), "upload", sha, ext)
         with self.lock:
             if not dest.is_file():
                 atomic_write(dest, data, mode=0o640)

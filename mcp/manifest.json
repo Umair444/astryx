@@ -3,6 +3,7 @@
     {
       "server": "astryx",
       "who": "every",
+      "error": "[Errno 2] No such file or directory: 'node'",
       "tools": [
         {
           "name": "send",
@@ -111,6 +112,18 @@
           "description": "Do one thing on a phone. device (required except for phones). x,y = look() coordinates."
         }
       ]
+    },
+    {
+      "server": "chat-sql",
+      "who": "grant",
+      "error": "unhandled errors in a TaskGroup (1 sub-exception)",
+      "tools": []
+    },
+    {
+      "server": "ocr",
+      "who": "grant",
+      "error": "unhandled errors in a TaskGroup (1 sub-exception)",
+      "tools": []
     },
     {
       "server": "compose",
@@ -245,6 +258,7 @@
     {
       "server": "browser",
       "who": "grant",
+      "error": "[Errno 2] No such file or directory: 'npx'",
       "tools": [
         {
           "name": "browser_close",
@@ -362,11 +376,11 @@
         },
         {
           "name": "etl_failures",
-          "description": "Everything that failed in the last `hours`, in one call: Prefect flow runs FAILED or CRASHED (with the last"
+          "description": "What failed in the last `hours`, one row per job: Prefect deployments (FAILED/CRASHED runs) and run.bat"
         },
         {
           "name": "etl_jobs",
-          "description": "The Task Scheduler jobs under the ETL folder (ETL_TASK_FOLDER), one row each: state (Enabled/Disabled), status,"
+          "description": "The Task Scheduler jobs under the ETL folder (ETL_TASK_FOLDER) whose name, command or start-in dir contains"
         },
         {
           "name": "etl_box",
@@ -390,7 +404,7 @@
         },
         {
           "name": "etl_flow_run",
-          "description": "Start a Prefect deployment now ('flow/deployment', as etl_deployments names it). etl seats only."
+          "description": "Start a Prefect deployment now ('flow/deployment', as etl_deployments names it), optionally with flow"
         },
         {
           "name": "etl_flow_cancel",
@@ -398,7 +412,7 @@
         },
         {
           "name": "etl_box_pull",
-          "description": "Deploy merged code: `git pull --ff-only` in the box's ETL repo (ETL_ROOT). Returns the head before and after."
+          "description": "Deploy merged code: bring the box's ETL repo (ETL_ROOT) to GitHub's main, fast-forward only. The box has no"
         }
       ]
     }

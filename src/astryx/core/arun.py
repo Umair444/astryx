@@ -12,6 +12,10 @@ starts no tmux for such an agent; bridges/arun.py syncs its charter and carries 
     python src/astryx/core/arun.py on <agent>        exit 0 when the agent runs on arun, 1 otherwise
     python src/astryx/core/arun.py resident <agent>  exit 0 when it is a RESIDENT on arun ("resident": true)
     python src/astryx/core/arun.py ear <.mcp.json>   mark a home's astryx server as an arun ear (spawn.sh)
+    python src/astryx/core/arun.py stopped <agent>   exit 0 when the owner holds its body down (spawn.sh refuses it)
+
+An entry may also carry "stopped": true (the owner's stop, honoured by spawn.sh for a tmux body and by the bridge for
+an arun one) and, for a standalone, "keep": "turn" | "<seconds>" | "default". scripts/arun_move.py edits entries.
 """
 
 import json
@@ -48,6 +52,143 @@ def resident_args(name: str, charter_path: Path, entry: dict) -> dict:
             # which may carry tier content the door released to it alone (review pass 18, S3)
             "retain": "none",
             "workspace": str(paths.estate(__file__) / "homes" / name)}
+
+
+# a standalone's keep when its entry names none: arun's default window (ARUN_KEEP_IDLE_S)
+STANDALONE_KEEP = "default"
+
+
+def standalone_args(name: str, charter_path: Path, entry: dict) -> dict:
+    """The hub `agent` arguments for a STANDALONE agent: its whole charter is its prompt, the body its entry names, kept
+    warm for the entry's `keep` ('turn' | '<seconds>' | 'default'). Every field a resident sets is set back to the
+    standalone's own, so a resident turned standalone carries nothing of its home along."""
+    args = {"name": name, "charter": charter_path.read_text(), "keep": str(entry.get("keep") or STANDALONE_KEEP),
+            "pool": entry.get("pool") or "shared", "workspace": "", "retain": "all"}
+    args.update({k: entry[k] for k in ("harness", "model", "credential") if entry.get(k)})
+    return args
+
+
+def body_args(name: str, charter_path: Path, entry: dict) -> dict:
+    """What the hub is told about one entry. A stopped entry is put stopped; an entry that is not stopped never
+    un-stops the runtime's row (a stop from either side holds until an explicit start: review pass 19, T7)."""
+    args = resident_args(name, charter_path, entry) if entry.get("resident") is True else standalone_args(name, charter_path, entry)
+    if entry.get("stopped"):
+        args["stop"] = True
+    return args
+
+
+def stopped(name: str, runtime: dict | None = None) -> bool:
+    """Is this agent's body held down by the owner? An entry may say so for a tmux body too (it then has no runtime)."""
+    if runtime is None:
+        try:
+            runtime = json.loads((paths.estate(__file__) / "runtime.json").read_text())
+        except (OSError, ValueError):
+            runtime = {}
+    e = (runtime or {}).get(name)
+    return isinstance(e, dict) and e.get("stopped") is True
+
+
+def down(name: str, row: dict | None, runtime: dict | None = None) -> bool:
+    """Held down: by the owner's runtime.json flag, or by the runtime's own stop (`row` is rt://agent/<name>)."""
+    return stopped(name, runtime) or bool((row or {}).get("stopped_at"))
+
+
+# arun's two credential kinds are the catalog's two wire formats; a key that speaks both is two credentials
+KINDS = ("anthropic", "openai")
+
+
+def key_credentials(estate: Path, env: dict) -> list[dict]:
+    """The vault's API keys as arun credentials (the hub `credential` tool's arguments), so ONE vault serves every
+    body: an arun agent's `credential` names a vault key exactly as a tmux agent's does. Each format a key speaks is a
+    credential: the key's own name for its first (anthropic before openai), `<name>:openai` for the second. A login is
+    not a credential (a harness runs on its vendor's login with none). The secret is read from .env and only ever
+    handed to the hub, never returned to a screen or a log."""
+    from astryx.core import catalog, vault
+    cat, out = catalog.providers(), []
+    for name, e in vault.load(estate).items():
+        if e.get("kind") != "key" or e.get("provider") not in cat:
+            continue
+        secret = env.get(vault.PREFIX + vault.slug(name), "")
+        p = cat[e["provider"]]
+        spoken = catalog.spoken(p, e)
+        kinds = [k for k in KINDS if k in spoken]
+        for i, k in enumerate(kinds):
+            url = catalog.endpoint(e["provider"], e, k).rstrip("/")
+            if not secret or not url:
+                continue
+            # arun's gateway appends /v1/<path> to a provider's ROOT: an OpenAI-format endpoint names its /v1 itself,
+            # and one under another path (z.ai's /api/paas/v4) is not one arun can reach
+            if k == "openai":
+                from urllib.parse import urlsplit
+                tail = urlsplit(url).path
+                if tail.endswith("/v1"):
+                    url = url.removesuffix("/v1")
+                elif tail not in ("", "/"):
+                    continue
+            # a key's daily cap is set on each of its credentials (arun caps per credential: a key spoken in two
+            # formats can spend up to twice it in a day; said here, and on the vault's cap note)
+            args = {"name": name if i == 0 else f"{name}:{k}", "kind": k, "secret": secret, "base_url": url}
+            if e.get("cap_tokens_day"):
+                args["daily_token_cap"] = int(e["cap_tokens_day"])
+            out.append(args)
+    return out
+
+
+async def sync_keys(hub: "Hub", estate: Path, env: dict) -> list[str]:
+    """arun's credentials of this client = the vault's keys, both ways: every key is put (a repeat replaces the secret,
+    so a rotation reaches arun the next time this runs), and every credential of OURS the vault no longer yields is
+    retired (a key deleted from the vault, or a format it stopped speaking, never stays spendable: review pass 23, X1).
+    The vault is this client's only source of credentials; an operator's shared key is not ours and is left alone.
+    Returns the credential names put. A key the hub refuses never stops the rest, but anything left undone (a refused
+    put or retire, credentials or vault unreadable) raises HubError at the end, so a caller never records this pass as
+    synced and tries again (review pass 26, R1)."""
+    names, undone = [], []
+    for args in key_credentials(estate, env):
+        try:
+            await hub.tool("credential", args)
+            names.append(args["name"])
+        except HubError:
+            undone.append(args["name"])
+    gone = await _gone(hub, estate)
+    for name in gone or []:
+        try:
+            await hub.tool("credential", {"name": name, "retire": True})
+        except HubError:
+            undone.append(name)
+    if undone or gone is None:
+        raise HubError(f"keys not fully synced: {len(undone)} refused" + (", credentials unreadable" if gone is None else ""))
+    return names
+
+
+async def _gone(hub: "Hub", estate: Path) -> list[str] | None:
+    """Our credentials whose vault key is GONE, or whose format its provider no longer speaks. Never one merely skipped
+    this time (a secret missing from the env this process read). A provider the catalog dropped drops its keys, as a tmux
+    agent's fall back to the login. None when the vault file
+    or the hub's credentials can't be read: a bad read retires nothing, and is not a finished sync (pass 23, pass 26)."""
+    from astryx.core import catalog, vault
+    try:
+        json.loads(vault.path(estate).read_text())
+    except FileNotFoundError:
+        pass                                      # no vault is an empty one: every key of ours has left it
+    except (OSError, ValueError):
+        return None
+    entries, cat = vault.load(estate), catalog.providers()
+    held = await hub.resource("rt://credentials")
+    if not isinstance(held, list):
+        return None
+    out = []
+    for c in held:
+        if not c.get("mine"):
+            continue
+        base, _, fmt = c["name"].rpartition(":") if c["name"].rsplit(":", 1)[-1] in KINDS else (c["name"], "", "")
+        e = entries.get(base)
+        if e is None:
+            out.append(c["name"])                 # the key left the vault
+            continue
+        p = cat.get(e.get("provider"))
+        if p is not None and fmt and fmt not in catalog.spoken(p, e):
+            out.append(c["name"])                 # the provider no longer speaks this format
+    return out
 
 
 def agents(runtime: dict | None = None) -> dict[str, dict]:
@@ -89,7 +230,7 @@ class Hub:
             raise HubError(f"{name}: {text}")
         return res.get("structuredContent") or (json.loads(text) if text.startswith("{") else {})
 
-    async def resource(self, uri: str) -> dict | None:
+    async def resource(self, uri: str) -> dict | list | None:
         """resources/read -> the resource's JSON (None when the hub has no such resource)."""
         self.n += 1
         r = await self.http.post(self.url, headers={"Authorization": f"Bearer {self.token}"},
@@ -98,7 +239,7 @@ class Hub:
         if "error" in v or "result" not in v:
             return None
         text = (v["result"].get("contents") or [{}])[0].get("text", "")
-        return json.loads(text) if text.startswith("{") else None
+        return json.loads(text) if text[:1] in ("{", "[") else None
 
 
 def mark_ear(mcp_json: Path) -> None:
@@ -117,6 +258,8 @@ if __name__ == "__main__":
         sys.exit(0 if sys.argv[2] in agents() else 1)
     if len(sys.argv) == 3 and sys.argv[1] == "resident":
         sys.exit(0 if agents().get(sys.argv[2], {}).get("resident") is True else 1)
+    if len(sys.argv) == 3 and sys.argv[1] == "stopped":
+        sys.exit(0 if stopped(sys.argv[2]) else 1)
     if len(sys.argv) == 3 and sys.argv[1] == "ear":
         mark_ear(Path(sys.argv[2]))
         sys.exit(0)

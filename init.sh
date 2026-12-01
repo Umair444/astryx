@@ -340,6 +340,31 @@ Environment=ASTRYX_HOME=$ORGH
 WantedBy=multi-user.target
 EOF
 
+  # the agents runtime itself (infra/arun): its own database, the org's homes as the only workspaces it may open
+  # its DSN may carry a password: in a file only this user reads, never in the unit (systemctl show is world-readable)
+  grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && [ -x "${ARUN_BIN:-$HOME/.cargo/bin/arun}" ] && _uw arun service \
+    && (umask 077; mkdir -p "$HOME/.arun" && printf 'ARUN_DSN=%s\n' "$(_arun_dsn)" > "$HOME/.arun/arun.env" \
+        && chmod 600 "$HOME/.arun/arun.env") && cat > "$_UF" <<EOF
+[Unit]
+Description=arun — the agents runtime (hub :8471, gateway :8480)
+After=network.target docker.service
+[Service]
+WorkingDirectory=$HOME/.arun
+ExecStart=${ARUN_BIN:-$HOME/.cargo/bin/arun} run
+EnvironmentFile=$HOME/.arun/arun.env
+Environment=ARUN_HOME=$HOME/.arun
+Environment=ARUN_HARNESSES=$HOME/.arun/harnesses.json
+Environment=ARUN_HUB=127.0.0.1:8471
+Environment=ARUN_GATEWAY=127.0.0.1:8480
+Environment=ARUN_WORKSPACE_ROOTS=$ORGH/homes
+KillMode=control-group
+Restart=always
+RestartSec=5
+User=$USER
+[Install]
+WantedBy=multi-user.target
+EOF
+
   # the agents runtime (bridges/arun.py): written once the org holds a client token for an arun hub
   grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && _uw astryx-arun service && cat > "$_UF" <<EOF
 [Unit]
@@ -801,6 +826,41 @@ _chk_login() { [ -n "$(printf 'reply with exactly: ok' | env -u ASTRYX_AGENT tim
 
 # seed: interior but NON-PERSISTENT (the body can crash) → re-checked & re-spawned every
 # pass. spawn.sh is idempotent (has-session guard), so re-actuation is safe.
+# ── arun, the agents runtime (infra/arun/README.md): installed pinned, its OWN database on this server (never the
+# org's: rt has no RLS and NOTIFY is database-wide, review pass 19 T5), astryx's two client tokens, the harnesses
+ARUN_VERSION=v1.6.1
+ARUN_BIN=${ARUN_BIN:-$HOME/.cargo/bin/arun}
+_arun_dsn() { venv/bin/python -c 'import sys; from urllib.parse import urlsplit, urlunsplit; u = urlsplit(sys.argv[1]); print(urlunsplit(u._replace(path="/arun")))' "$(dsn)"; }
+# the pinned version, so a new pin reinstalls: the binary's own word (arun --version, 1.7+), else cargo's record
+_chk_arun() { [ -x "$ARUN_BIN" ] && { "$ARUN_BIN" --version 2>/dev/null | grep -F " ${ARUN_VERSION#v}" >/dev/null \
+  || cargo install --list 2>/dev/null | grep -F "arun ${ARUN_VERSION} " >/dev/null; }; }
+_act_arun() {
+  command -v cargo >/dev/null || { say "arun needs Rust: install it (https://rustup.rs), then run ./init.sh again"; return 1; }
+  say "installing arun $ARUN_VERSION (the agents runtime)"
+  cargo install --quiet --locked --git https://github.com/Umair444/agents-runtime --tag "$ARUN_VERSION" arun
+}
+_chk_arundb() { psql "$(_arun_dsn)" -XAtqc "SELECT 1 FROM rt.agent LIMIT 0" >/dev/null 2>&1; }
+_act_arundb() { say "arun: its own database (arun) on the org's server, and its schema"
+  psql_q -XAtqc "SELECT 1 FROM pg_database WHERE datname = 'arun'" | grep 1 >/dev/null || psql_q -XAtqc "CREATE DATABASE arun" >/dev/null
+  ARUN_DSN="$(_arun_dsn)" "$ARUN_BIN" migrate >/dev/null; }
+_chk_aruntok() { grep -q '^ARUN_CLIENT_TOKEN=.' .env 2>/dev/null && grep -q '^ARUN_EAR_TOKEN=.' .env 2>/dev/null; }
+_act_aruntok() { local t; say "arun: astryx's client tokens (the bridge's and the ears'), into .env"
+  grep -q '^ARUN_CLIENT_TOKEN=.' .env || { t=$(ARUN_DSN="$(_arun_dsn)" "$ARUN_BIN" client astryx astryx) && [ -n "$t" ] && echo "ARUN_CLIENT_TOKEN=$t" | env_add; }
+  grep -q '^ARUN_EAR_TOKEN=.' .env || { t=$(ARUN_DSN="$(_arun_dsn)" "$ARUN_BIN" client astryx astryx-ear) && [ -n "$t" ] && echo "ARUN_EAR_TOKEN=$t" | env_add; }; }
+_chk_arunbody() { [ -x infra/arun/node_modules/.bin/claude-agent-acp ] && [ -f "$HOME/.arun/harnesses.json" ]; }
+_act_arunbody() { say "arun: Claude Code over ACP (infra/arun), and ~/.arun/harnesses.json from its template"
+  (cd infra/arun && npm ci --no-fund --no-audit >/dev/null) || return 1   # the committed lock: no dependency floats
+  mkdir -p "$HOME/.arun"
+  venv/bin/python - "$PWD/infra/arun" "$HOME" "$PATH" "$HOME/.arun/harnesses.json" <<'PYARUN'
+import json, sys
+src, home, path, out = sys.argv[1:]
+q = lambda v: json.dumps(v)[1:-1]          # each value lands inside a JSON string: a quote or backslash stays one
+t = open(f"{src}/harnesses.json").read().replace("{acp}", q(f"{src}/node_modules/.bin/claude-agent-acp")).replace("{user_home}", q(home)).replace("{path}", q(path))
+json.loads(t)
+open(out, "w").write(t)
+PYARUN
+}
+
 _chk_seed() { tmux has-session -t "=ax-seed" 2>/dev/null; }
 _act_seed() { say "spawning the seed"; scripts/spawn.sh seed >/dev/null; }
 
@@ -995,6 +1055,7 @@ _act_latefail() {
 RECONCILE_NODES=(
   "pg|interior" "pgready|wait" "schema|interior" "harden|interior" "hardencut|halt" "venv|interior" "deps|interior"
   "peoplegate|interior" "derivedgraphs|interior" "geoschema|interior" "model|interior" "chan|interior" "obs|interior" "obskey|interior" "ident|interior"
+  "arun|interior" "arundb|interior" "aruntok|interior" "arunbody|interior"
   "units|interior" "law|interior" "prehook|interior" "ccompact|interior" "prreview|interior" "androidlic|halt"
   "android|interior" "phonesweep|interior" "winidle|interior" "agentheal|interior" "orgbackup|interior" "influence|interior" "usageidle|interior" "connsweep|interior" "latefail|interior" "upstreamprs|interior" "login|halt"
   "seed|interior" "prompt|interior")
@@ -1185,6 +1246,9 @@ if [ "${1:-}" = "doctor" ]; then
   for c in node python3 tmux psql docker; do
     command -v "$c" >/dev/null && ok "$c" || bad "$c missing — $PKG $c"
   done
+  # arun (the agents runtime) is built from source at its pinned tag: Rust's cargo is a dependency like node
+  command -v cargo >/dev/null || [ -x "$ARUN_BIN" ] && ok "cargo (arun $ARUN_VERSION)" \
+    || bad "cargo missing (arun, the agents runtime, builds with it) — curl -sSf https://sh.rustup.rs | sh"
   command -v claude >/dev/null && ok "claude ($(claude --version 2>/dev/null | head -c 20))" \
     || bad "claude missing — https://claude.com/claude-code"
   # LOGIN (boundary node — 2×2 NOT-actuatable × NON-persistent): the terminal observable

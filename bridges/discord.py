@@ -37,7 +37,7 @@ import httpx
 from fastapi import FastAPI
 
 from .embed_root import Refused, owner_only, read_checked
-from .common import (HERE, Outcome, agent_exists, reacted_message, reaction_signal, route_target, wire_chat, describe_media, env, listen,
+from .common import (Outcome, agent_exists, reacted_message, reaction_signal, route_target, wire_chat, describe_media, env, listen,
                      Book, media_path,
                      record_poll, resolve_quoted_body, split_files, split_polls,
                      update_poll_votes, vote_body, vote_changes, wire_insert,
@@ -47,7 +47,6 @@ DSN = env("ASTRYX_DSN")
 TOKEN = env("DISCORD_BOT_TOKEN")
 from .progress import Progress  # noqa: E402
 from .common import signed  # noqa: E402  the sender label when the BOT speaks (a webhook names the agent itself)
-from .common import ESTATE  # noqa: E402  the org's estate (its HOME in a cog of several orgs), plan-11324 S3a
 from astryx.core import address  # noqa: E402  reaches_sql: a linked person answered on this channel's threads
 from .common import identity_of  # noqa: E402  the one minter of a sender's wire name (identity-channels P1)
 BOOK = Book("discord")      # this bridge's routes, from the route table (common.Book)
@@ -280,7 +279,7 @@ async def on_message(msg: discord.Message):
         return
     text = (msg.content or "").strip()
     for a in msg.attachments:
-        dst = media_path("dc", a.filename)
+        dst = media_path("discord", a.filename)
         try:
             await a.save(str(dst))
             kind = "audio" if (a.content_type or "").startswith("audio") else ""

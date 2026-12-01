@@ -30,7 +30,6 @@ import hashlib
 import json
 import re
 import secrets
-import shutil
 import subprocess
 import tempfile
 import time
@@ -39,7 +38,7 @@ from pathlib import Path
 
 import asyncpg
 import psycopg
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -51,6 +50,7 @@ from observatory.api import members  # noqa: E402   THIS org's membership: the O
 from astryx.security.serve import serve_untrusted  # noqa: E402   the ONE server of untrusted bytes (plan-11884 G3)
 from astryx.core import canvas as cv
 from astryx.core import presence as pres
+from astryx.core import media  # noqa: E402   the media store's layout (display: a stored name as read)
 from astryx.core import address  # elsewhere_sql: a cv- name on another channel's thread is that bridge's (identity P1)
 from .canvas_shell import render
 from .common import (ESTATE, MEDIA_DIR, REPO, agent_exists, describe_media, env, media_path, route_target, team_of, team_stamp,
@@ -707,7 +707,7 @@ async def _message_file(v, msg: int, n: int) -> Path | None:
 
 def _title_of(text: str) -> str:
     """A chat's title from its first message: files read as their names, never as raw tokens/paths."""
-    t = _ANY_FILE.sub(lambda m: " 📎 " + re.sub(r"^(cv|tg|dc)-(\d+|[0-9a-f]{24})-", "", Path((m[1] or m[2]).strip()).name) + " ", text)
+    t = _ANY_FILE.sub(lambda m: " 📎 " + media.display(Path((m[1] or m[2]).strip()).name) + " ", text)
     return re.sub(r"\s+", " ", t).strip()[:60]
 
 
@@ -767,9 +767,9 @@ async def upload(request: Request):
     data = await request.body()
     if not data or len(data) > 50_000_000:
         return deny(400, "empty or over 50MB")
-    name = re.sub(r"[^A-Za-z0-9._-]", "_", request.headers.get("x-filename", "file.bin"))[-80:]
+    name = request.headers.get("x-filename", "file.bin")      # media.place makes it a safe stored name
     kind = request.headers.get("x-kind", "")
-    p = media_path("cv", name, sub=_upload_sub(v.wire))
+    p = media_path(_upload_sub(v.wire), name)
     p.write_bytes(data)
     return {"line": await describe_media(p, kind), "path": str(p)}
 
@@ -785,13 +785,10 @@ async def transcribe_voice(request: Request):
         return deny(400, "empty or too long")
     ext = {"audio/webm": ".webm", "audio/ogg": ".ogg", "audio/mp4": ".m4a", "audio/wav": ".wav"}.get(
         (request.headers.get("content-type") or "").split(";")[0], ".webm")
-    p = media_path("cv", f"voice{ext}")
-    p.write_bytes(data)
-    text = await transcribe(p)
-    try:
-        p.unlink()                                 # the transcript is the message; the audio isn't kept
-    except OSError:
-        pass
+    with tempfile.NamedTemporaryFile(suffix=ext) as f:   # the transcript is the message; the audio isn't kept
+        f.write(data)
+        f.flush()
+        text = await transcribe(Path(f.name))
     return {"text": (text or "").strip()}
 
 

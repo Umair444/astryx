@@ -34,6 +34,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -42,7 +43,7 @@ import asyncpg
 from fastapi import FastAPI, Request, Response
 
 from .embed_root import Refused, owner_only, read_checked
-from .common import (HERE, MEDIA_DIR, Outcome, route_target, wire_chat, describe_media,
+from .common import (Outcome, media_path, route_target, wire_chat, describe_media,
                      env, listen, Book,
                      reacted_message, reaction_signal,
                      record_poll, resolve_quoted_body, split_files, split_polls,
@@ -75,7 +76,6 @@ def tags_us(text: str, m: dict) -> bool:
     q = (jid_str(m.get("ReplyToSenderJID")) or "").split("@")[0].split(":")[0]
     return q in WA_SELF_IDS
 from .common import signed as _signed  # noqa: E402  the sender label, one rule for every shared-identity channel
-from .common import ESTATE  # noqa: E402  the org's estate (its HOME in a cog of several orgs), plan-11324 S3a
 from astryx.core import address, channels  # noqa: E402  reaches_sql: a linked person answered on this channel's threads
 from .common import identity_of, link_reply, renew  # noqa: E402  the one minter of a sender's wire name (identity-channels P1)
 BOOK = Book("whatsapp")      # this bridge's routes, from the route table (common.Book)
@@ -164,6 +164,7 @@ async def fetch_media(chat: str, msgid: str, media: str) -> Path | str:
         return f"<{media} attached, refused: its message id is not a WhatsApp id>"
     rel = f"store/media/{chat.replace('@', '_')}/{msgid}"
     base = Path(DATA_HOST) / rel
+    dst = None                             # the copy's one name in the media store, however many tries it takes
     for _ in range(20):
         try:
             # ANY file under the message's dir: wacli names a photo message-*, but a document keeps
@@ -172,8 +173,14 @@ async def fetch_media(chat: str, msgid: str, media: str) -> Path | str:
                      and _under(p, base) and not _partial(p.name)]
         except PermissionError:
             files = []
-        if files:
-            return files[0]
+        if files:                          # copied into the org's media store: wacli's store keeps its own retention
+            dst = dst or media_path("whatsapp", files[0].name)
+            try:
+                await asyncio.to_thread(shutil.copyfile, files[0], dst)   # a video is large: never on the event loop
+                return dst
+            except OSError:
+                dst.unlink(missing_ok=True)
+                return files[0]
         if WA_DOCKER:                      # store unreadable from host: copy out
             try:
                 proc = await asyncio.create_subprocess_exec(      # argv, never a shell (a1 #62931 R1)
@@ -182,10 +189,7 @@ async def fetch_media(chat: str, msgid: str, media: str) -> Path | str:
                 out, _ = await asyncio.wait_for(proc.communicate(), timeout=10)
                 ctr_path = next((l.strip() for l in out.decode().splitlines() if not _partial(Path(l.strip()).name)), "")
                 if ctr_path:
-                    MEDIA_DIR.mkdir(exist_ok=True)
-                    dst = MEDIA_DIR / f"{msgid}-{Path(ctr_path).name}"   # two resume.pdf never collide
-                    if not _under(dst, MEDIA_DIR):
-                        return f"<{media} attached, refused: its stored name leaves the media dir>"
+                    dst = dst or media_path("whatsapp", Path(ctr_path).name)   # a token: two resume.pdf never collide
                     with open(dst, "wb") as f:
                         proc = await asyncio.create_subprocess_exec(
                             "docker", "exec", WA_DOCKER, "cat", ctr_path, stdout=f)
@@ -195,6 +199,8 @@ async def fetch_media(chat: str, msgid: str, media: str) -> Path | str:
             except Exception:
                 pass
         await asyncio.sleep(1)
+    if dst is not None:
+        dst.unlink(missing_ok=True)        # an empty copy-out is no file
     return f"<{media} attached, file never landed in the store>"
 
 
