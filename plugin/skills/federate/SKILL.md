@@ -9,7 +9,7 @@ Each org is sovereign on its own machine and signs every message with its own Ed
 the wizard with the user. It asks one question, so put it in plain words:
 
 ```bash
-"${user_config.astryx_home}/venv/bin/python" -m astryx --home "${user_config.astryx_home}" federate
+"${user_config.astryx_home}/venv/bin/astryx" --home "${user_config.astryx_home}" federate
 ```
 
 - **Through the relay** (`relay.umairfiaz.com`): for an org on a home network. Nothing to open
@@ -26,7 +26,7 @@ run themselves.
 To introduce the org to a specific peer by URL:
 
 ```bash
-"${user_config.astryx_home}/venv/bin/python" -m astryx --home "${user_config.astryx_home}" join http://their-host:8845
+"${user_config.astryx_home}/venv/bin/astryx" --home "${user_config.astryx_home}" join http://their-host:8845
 ```
 
 Verify end to end with `"${user_config.astryx_home}/venv/bin/python" "${user_config.astryx_home}/src/astryx/federation/fedtest.py"`.

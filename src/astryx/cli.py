@@ -242,16 +242,11 @@ def cmd_init(ctx: Ctx, a) -> int:
     ui.step("ok", "bootstrap complete")
 
     ui.section("5  Handoff")
+    # init.sh's "next:" block above is the ONE list of what to do now (services, the seed, the observatory)
     if run([*orgs.tmux(), "has-session", "-t", "=ax-seed"], capture=True).returncode == 0:
-        ui.step("ok", "the seed is up; it will walk you through the rest")
+        ui.step("ok", "the seed is up: follow the next steps above (tmux attach -t ax-seed); it onboards you from there")
     else:
-        ui.step("skip", "the seed isn't up yet", fix="astryx spawn seed")
-    ui.blank()
-    ui.note("  Talk to it:")
-    ui.cmd("tmux attach -t ax-seed          # detach with Ctrl-b d")
-    ui.note(f"  or open the observatory: {OBS_URL}  (key: in {ctx.home / '.env'} as OBS_KEY)")
-    ui.note("  Check on things any time:")
-    ui.cmd("astryx status")
+        ui.step("skip", "the seed isn't up yet", fix="astryx doctor, then astryx init again (it resumes)")
     return 0
 
 
@@ -262,13 +257,12 @@ def cmd_doctor(ctx: Ctx, a) -> int:
         ctx.ui.blank()
         ctx.ui.note("  next: astryx init" if ok else "  fix the ✗ lines, then: astryx init")
         return 0 if ok else 1
-    bad = org_checks(ctx)
-    rc = init_sh(ctx, "doctor")
-    return rc or (1 if bad else 0)
+    return init_sh(ctx, "doctor")          # the ONE doctor; it runs org_checks below
 
 
 def org_checks(ctx: Ctx) -> int:
-    """The org's two shared tables, judged by their ONE authorities (plan-11860 E2/E5): every channel's routes (rows of
+    """init.sh doctor's org-table checks (it calls this; nothing else does).
+    The org's two shared tables, judged by their ONE authorities (plan-11860 E2/E5): every channel's routes (rows of
     the route table) by the validator every bridge resolves through, and the .env for a key held twice (read_env is first-wins, systemd's
     EnvironmentFile last-wins: a duplicate is a value two readers disagree on). Names and problems only, never a value.
     Returns how many failed."""
@@ -676,6 +670,10 @@ def main(argv=None) -> int:
         if e.fix:
             ui.warn(f"  fix: {e.fix}")
         return e.code
+    except paths.NoHome as e:          # a host of several orgs, and nothing names which: refuse calmly, like init.sh
+        ui.error(f"✗ {e}")
+        ui.warn("  fix: ASTRYX_HOME=<the org's home> astryx …   (or run it from inside that home)")
+        return 3
     except KeyboardInterrupt:
         ui.blank()
         ui.dim("interrupted; nothing more was done.")

@@ -7,12 +7,13 @@ README explains the idea; this explains the setup job.
 1. **Diagnose**: `./init.sh doctor` — checks deps, prints what's missing with install
    commands. Fix what you can; sudo steps go to the human (see rule).
 2. **Core**: `./init.sh` — idempotent. Stands up postgres (docker), schema, deps, builds the
-   observatory, writes `local.md` from the template, generates systemd units, spawns the seed.
-3. **Human writes `local.md`** — their law, not yours. Ask what the org should work on; put
-   their words in.
-4. **Services** (sudo): observatory, then the pulse (link the service BEFORE enabling the
-   timer), then whatsapp if wanted. `init.sh` prints the exact commands.
-5. **Verify** the checklist below before calling it done.
+   observatory, writes `local.md` from the template, generates systemd units, spawns the seed,
+   and ends with a `next:` block — the owner's next steps, in order.
+3. **Services** (sudo): the one line in that `next:` block (`deploy.sh units`, then enable).
+4. **Verify** the checklist below before calling it done.
+5. **Hand off to the seed** (`tmux attach -t ax-seed`). It onboards the owner: `local.md` (their
+   law, drafted with them, never by you), agents, channels, federation, first goals
+   (`agents/seed/onboard.md`). Don't run those steps yourself; that would ask the owner twice.
 
 ## The sudo rule
 Don't assume root. When a step needs sudo, PREPARE the exact command and give it to your

@@ -26,8 +26,9 @@ the observatory and the resident agents) is set up on the machine by `astryx ini
 
 ## Setup
 
-1. Set up the backend on a dedicated machine or VM: `git clone https://github.com/Umair444/astryx && cd astryx && ./init.sh`
-   (or `pipx install astryx && astryx init` once it is on PyPI).
+1. Set up the backend on a dedicated machine or VM:
+   `curl -fsSL https://raw.githubusercontent.com/Umair444/astryx/main/install.sh | bash`
+   (it clones to `~/astryx`; that directory is your `astryx_home`).
 2. Install the plugin: `/plugin marketplace add Umair444/astryx-plugin`, then `/plugin install astryx@astryx`.
    Set `astryx_home` to the directory from step 1.
 3. In the project you want on the wire, run `/astryx:join <a-new-name>`.

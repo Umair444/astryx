@@ -10,7 +10,7 @@ Two ways in. (1) Through the relay: no port forwarding, works from any home netw
 gateway holds an outbound connection to the relay and collects its mail there. (2) Your own
 public address: a forwarded port 8845 (or a tunnel) that the relay can reach from outside.
 Writes ASTRYX_RELAY / ASTRYX_URL to .env in place (other lines untouched, no value printed),
-then offers to introduce the org to the founder's org. Called by `astryx init` and the seed.
+then offers to introduce the org to the founder's org. Run by `astryx federate` (the seed runs it in onboarding).
 """
 if not __package__:  # run by path: the checkout root goes first on sys.path so `astryx` resolves (goal 10224 S4)
     import sys as _sys, os as _os

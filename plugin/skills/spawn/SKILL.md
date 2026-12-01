@@ -22,12 +22,12 @@ nesting is the org chart.
 3. **Body.**
 
    ```bash
-   "${user_config.astryx_home}/venv/bin/python" -m astryx --home "${user_config.astryx_home}" spawn <name>
+   "${user_config.astryx_home}/venv/bin/astryx" --home "${user_config.astryx_home}" spawn <name>
    ```
 
    That starts `claude` in tmux session `ax-<name>` with the org's flags, its hooks and the wire.
 4. **Verify**, don't assume: `tmux ls` shows `ax-<name>`, and within a minute
-   `"${user_config.astryx_home}/venv/bin/python" -m astryx --home "${user_config.astryx_home}" status`
+   `"${user_config.astryx_home}/venv/bin/astryx" --home "${user_config.astryx_home}" status`
    lists it. Then say hello on the wire with `send` (to = `<name>`).
 
 Grow lazily: an agent when real work needs it twice, not per idea.

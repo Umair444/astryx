@@ -76,7 +76,7 @@ mkdir -p "$T/ban" "$T/clip"; printf 'OBS_KEY=SENTINELKEY4242\n' > "$T/ban/.env"
 # the bytes into the temp dir instead, which also shows the copy branch ran; no real clipboard is ever reachable.
 for c in wl-copy xclip pbcopy; do printf '#!/usr/bin/env bash\ncat > "%s/%s"\nexit 0\n' "$T/clip" "$c" > "$T/clip/$c"; done
 chmod +x "$T/clip/wl-copy" "$T/clip/xclip" "$T/clip/pbcopy"
-blk=$(sed -n '/OBS_KEY is a CREDENTIAL/,/never paste it in chat/p' "$REPO/init.sh")
+blk=$(sed -n '/# >>> obs key/,/# <<< obs key/p' "$REPO/init.sh")
 bout=$(cd "$T/ban" && PATH="$T/clip:/usr/bin:/bin" bash -c 'say() { echo "$*"; }; f() { '"$blk"'
 }; f' 2>&1)
 arm "5b. the REAL banner block, run with a sentinel key: it says where the key lives and never prints it" \
@@ -85,8 +85,8 @@ arm "5b. …the key went to the (STUB) clipboard only, never a real one" \
   'grep -q SENTINELKEY4242 "$T/clip/wl-copy" 2>/dev/null && grep -q "copied to your clipboard" <<<"$bout"'
 
 # 5. the banner block: what init.sh PRINTS never carries the key (it goes to the clipboard and lives in .env)
-banner=$(sed -n '/OBS_KEY is a CREDENTIAL/,/never paste it in chat/p' "$REPO/init.sh")
+banner=$(sed -n '/# >>> obs key/,/# <<< obs key/p' "$REPO/init.sh")
 arm "5. init.sh's banner prints no key (no \$key in any say/echo; the URL carries none)" \
-  '[ -n "$banner" ] && ! grep -E "(say|echo).*\\\$key" <<<"$banner" && ! grep -q "key=\$key" <<<"$banner" && grep -q "url=\"http://localhost:8090/\"" <<<"$banner"'
+  '[ -n "$banner" ] && ! grep -E "(say|echo).*\\\$key" <<<"$banner" && ! grep -q "key=\$key" <<<"$banner" && grep -qF "localhost:8090/?key=<OBS_KEY>" <<<"$banner"'
 
 [ $fails = 0 ] && echo PASS || { echo "FAIL ($fails)"; exit 1; }

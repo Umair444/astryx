@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Oracle for init.sh's dispatcher link (seed #38930): the TRACKED `astryx` symlink stays the RELATIVE `init.sh`.
-`ln -sf "$PWD/init.sh" "$PWD/astryx"` rewrote it to an absolute host path on every run: the tree went dirty, and a host
+"""Oracle for init.sh's dispatcher link (seed #38930): the TRACKED `astryx` symlink stays the RELATIVE `venv/bin/astryx`
+(the CLI's launcher, >>> cli entry).
+An `ln -sf "$PWD/…" "$PWD/astryx"` rewrote it to an absolute host path on every run: the tree went dirty, and a host
 path sat one `git add -A` from a commit. The block between `# >>> dispatcher link` / `# <<< dispatcher link` is
 extracted and run in temp dirs. Hermetic: no database, no network.
 """
@@ -29,7 +30,7 @@ def main():
     if not m:
         return 1
     check("setup calls _link_dispatcher, and no line rewrites the repo link to an absolute $PWD path",
-          "\n  _link_dispatcher\n" in src and not re.search(r'ln -s\w* "\$PWD/init\.sh" "\$PWD/astryx"', src))
+          "\n  _link_dispatcher\n" in src and not re.search(r'ln -s\w* "\$PWD/[^"]*" "?\$PWD/astryx', src))
 
     def run(d):
         return subprocess.run(["bash", "-c", m.group(0) + "\n_link_dispatcher\n"], cwd=d, capture_output=True,
@@ -38,12 +39,17 @@ def main():
         d = Path(td)
         (d / "init.sh").write_text("#!/bin/sh\n")
         run(d)
-        check("absent: the link is created RELATIVE (astryx -> init.sh)", os.readlink(d / "astryx") == "init.sh",
+        check("absent: the link is created RELATIVE (astryx -> venv/bin/astryx)", os.readlink(d / "astryx") == "venv/bin/astryx",
               os.readlink(d / "astryx") if (d / "astryx").is_symlink() else "no link")
         (d / "astryx").unlink()
-        os.symlink(str(d / "init.sh"), d / "astryx")                      # the bug's state: an absolute host path
+        os.symlink(str(d / "venv/bin/astryx"), d / "astryx")              # the bug's state: an absolute host path
         run(d)
-        check("absolute: the link is REWRITTEN relative", os.readlink(d / "astryx") == "init.sh",
+        check("absolute: the link is REWRITTEN relative", os.readlink(d / "astryx") == "venv/bin/astryx",
+              os.readlink(d / "astryx"))
+        (d / "astryx").unlink()
+        os.symlink("init.sh", d / "astryx")                                # a checkout from before the CLI was `astryx`
+        run(d)
+        check("the old link to init.sh is re-pointed at the CLI", os.readlink(d / "astryx") == "venv/bin/astryx",
               os.readlink(d / "astryx"))
         st = os.lstat(d / "astryx").st_mtime_ns
         run(d)
@@ -59,7 +65,7 @@ def main():
     r = subprocess.run(["git", "ls-files", "-s", "astryx"], cwd=REPO, capture_output=True, text=True)
     blob = r.stdout.split()[1] if r.stdout else ""
     tgt = subprocess.run(["git", "cat-file", "-p", blob], cwd=REPO, capture_output=True, text=True).stdout if blob else ""
-    check("the TRACKED link's target is the relative init.sh", r.stdout.startswith("120000") and tgt == "init.sh",
+    check("the TRACKED link's target is the relative venv/bin/astryx", r.stdout.startswith("120000") and tgt == "venv/bin/astryx",
           f"{r.stdout.strip()} -> {tgt!r}")
     print(f"\n{'FAIL' if fails else 'PASS'}: init dispatcher link ({len(fails)} failing)")
     return 1 if fails else 0
