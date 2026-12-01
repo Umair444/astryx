@@ -1145,14 +1145,9 @@ setup() {
   _link_path
   # NEXT STEPS: the ONE place a fresh owner reads what to do now (`astryx init` prints nothing after it; the seed's
   # onboard.md picks up from step 2). Unit NAMES derive from the generated units/ (never a hardcoded subset); install
-  # by COPY to /etc (deploy.sh units), never a symlink into /home. OBS_KEY is a CREDENTIAL: copied to the clipboard,
-  # never printed (stdout reaches logs and agent contexts, seed #43278).
-  local inst key copied=""
+  # by COPY to /etc (deploy.sh units), never a symlink into /home.
+  local inst
   inst=$(_enable_list units $(ls units 2>/dev/null))
-  key=$(grep '^OBS_KEY=' .env 2>/dev/null | cut -d= -f2-)
-  if   command -v wl-copy >/dev/null 2>&1; then printf '%s' "$key" | wl-copy 2>/dev/null && copied=1
-  elif command -v xclip   >/dev/null 2>&1; then printf '%s' "$key" | xclip -selection clipboard 2>/dev/null && copied=1
-  elif command -v pbcopy  >/dev/null 2>&1; then printf '%s' "$key" | pbcopy 2>/dev/null && copied=1; fi
   echo; say "next:"
   say "  1. install the services (sudo, once; residents.service brings every agent back after a reboot):"
   say "       sudo ./scripts/deploy.sh units${inst:+ && sudo systemctl enable --now$inst}"
@@ -1162,7 +1157,15 @@ setup() {
   else
     say "  2. the seed isn't up yet: fix the ✗ lines above, then run ./init.sh again (it resumes where it stopped)"
   fi
+  # >>> obs key: OBS_KEY is a CREDENTIAL: copied to the clipboard, never printed (stdout reaches logs and agent
+  # contexts, seed #43278). tests/test_deploy_build.sh runs this block with a sentinel key.
+  local key copied=""
+  key=$(grep '^OBS_KEY=' .env 2>/dev/null | cut -d= -f2-)
+  if   command -v wl-copy >/dev/null 2>&1; then printf '%s' "$key" | wl-copy 2>/dev/null && copied=1
+  elif command -v xclip   >/dev/null 2>&1; then printf '%s' "$key" | xclip -selection clipboard 2>/dev/null && copied=1
+  elif command -v pbcopy  >/dev/null 2>&1; then printf '%s' "$key" | pbcopy 2>/dev/null && copied=1; fi
   say "  3. the observatory: http://localhost:8090/?key=<OBS_KEY>   (OBS_KEY in .env is a credential${copied:+; copied to your clipboard})"
+  # <<< obs key
   local ax=astryx; command -v astryx >/dev/null 2>&1 || ax=./astryx      # no ~/.local/bin on PATH: the repo's link
   say "  any time: $ax doctor (a fix for every ✗) · $ax status · $ax wall (watch the org think) · $ax --help"
 }
