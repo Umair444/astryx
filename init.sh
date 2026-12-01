@@ -599,7 +599,7 @@ _chk_tools() { command -v node >/dev/null && command -v python3 >/dev/null \
 # ── the runtime: astryx is a CLIENT of arun, the agents runtime, which installs first and owns what it installs
 # (Rust, Node, the Claude harness, the Postgres server and its design, its own database, arun.service). astryx pins the
 # version it speaks to, and asks the runtime for the rest (`arun database`, `arun client`), never doing its part.
-ARUN_VERSION=v1.7.1
+ARUN_VERSION=v1.7.2
 ARUN_REPO=${ARUN_REPO:-https://github.com/Umair444/agents-runtime}
 # _arun (the runtime's binary), arun_src / arun_cfg / arun_default (its settings): scripts/pgcontainer.sh, sourced above
 # green iff the pinned runtime is here and its own doctor is green
