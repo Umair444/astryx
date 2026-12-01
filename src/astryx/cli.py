@@ -246,7 +246,7 @@ def cmd_init(ctx: Ctx, a) -> int:
     if run([*orgs.tmux(), "has-session", "-t", "=ax-seed"], capture=True).returncode == 0:
         ui.step("ok", "the seed is up: follow the next steps above (tmux attach -t ax-seed); it onboards you from there")
     else:
-        ui.step("skip", "the seed isn't up yet", fix="astryx doctor, then astryx init again (it resumes)")
+        ui.step("skip", "the seed isn't up yet: the next steps above say what it waits on (most often your Claude login)")
     return 0
 
 

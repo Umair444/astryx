@@ -145,8 +145,9 @@ def main():
         check("doctor runs (no exit 3, no refusal)", rc != 3 and "refusing" not in err, f"rc {rc} {err[-300:]}")
         check("its units-drift: the primary's units, no drift", any("no drift" in ln for ln in dl), "\n".join(dl))
         bl = next((ln for ln in out.splitlines() if "NO database backup" in ln), "")
-        check("its backup remedy is the one-org line, byte for byte (run ./scripts/backup.sh; the timer)",
-              bl.endswith("(run ./scripts/backup.sh; enable astryx-backup.timer)") and "--reconcile" not in bl, bl)
+        check("its backup remedy is the one-org line, byte for byte (one now: ./scripts/backup.sh; the trigger)",
+              bl.endswith("(one now: ./scripts/backup.sh; then daily by the run_backup trigger, which the pulse runs "
+                          "once the services are installed)") and "--reconcile" not in bl, bl)
         named = [n for n in foreign if any(n in ln for ln in dl)]
         check("...and no other org's file, nor the cog's, is named an orphan (none would be 'deleted')", not named,
               str(named))

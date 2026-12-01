@@ -1588,10 +1588,10 @@ if [ "${1:-}" = "doctor" ]; then
     if [ -n "${DOCTOR_ORGH:-}" ]; then
       bad "NO database backup — org state is a single docker volume ($_fix installs its org_backup trigger; one now: ASTRYX_HOME=$ORGH scripts/backup.sh)"
     else
-      bad "NO database backup — org state is a single docker volume (run ./scripts/backup.sh; enable astryx-backup.timer)"
+      bad "NO database backup — org state is a single docker volume (one now: ./scripts/backup.sh; then daily by the run_backup trigger, which the pulse runs once the services are installed)"
     fi
   elif [ "$(( $(date +%s) - $(stat -c %Y "$newest_bk") ))" -gt 90000 ]; then
-    bad "database backup STALE (>25h): ${newest_bk##*/} — is astryx-backup.timer enabled & firing?"
+    bad "database backup STALE (>25h): ${newest_bk##*/} — is the pulse (astryx-pulse.timer) running, and its run_backup trigger firing?"
   else
     ok "database backup fresh (${newest_bk##*/}, <25h)"
   fi
