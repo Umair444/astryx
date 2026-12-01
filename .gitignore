@@ -69,6 +69,7 @@ store/
 # never silently un-ignore it. Meta-reference only (a career tier exists), never content.
 **/career/
 var/
+# a host from before the runtime (astryx once carried its own server recipe): that server's env and data stay ignored
 infra/pg/.env
 infra/pg/data/
 mcp/phone/upstream/node_modules/
@@ -83,4 +84,3 @@ logs/
 java/
 # the org's own tool servers' tools (mcp/scan.py: an org-local server never travels in the tracked manifest)
 mcp/manifest.local.json
-infra/arun/node_modules/

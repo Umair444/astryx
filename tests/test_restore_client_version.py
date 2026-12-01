@@ -46,7 +46,7 @@ def run(td: Path, client: int, server: int, mode: str = "host"):
     src = (f". {REPO / 'scripts' / 'pgcontainer.sh'}\nDSN='postgresql://super_fx:pw@db.invalid:5432/fxorg'\n"
            f"MODE={mode}\n{block()}\necho \"$RMODE\"\n")
     r = subprocess.run(["bash", "-c", src], capture_output=True, text=True, timeout=30, cwd=td,
-                       env={"PATH": f"{bin_}:/usr/bin:/bin", "ASTRYX_PG_CONTAINER": "fx-pg"})
+                       env={"PATH": f"{bin_}:/usr/bin:/bin", "PG_CONTAINER": "fx-pg"})
     return r.stdout.strip(), r.stderr[-200:]
 
 

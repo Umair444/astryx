@@ -1,8 +1,0 @@
-{
-  "name": "astryx-arun-harnesses",
-  "private": true,
-  "description": "The harnesses astryx gives arun: Claude Code over ACP (init.sh installs it; harnesses.json points at it)",
-  "dependencies": {
-    "@agentclientprotocol/claude-agent-acp": "0.113.0"
-  }
-}

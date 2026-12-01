@@ -4,9 +4,13 @@ If you are a RESIDENT (charter in context, you have a `send` tool), ignore this 
 README explains the idea; this explains the setup job.
 
 ## The job, in order
+0. **The runtime first**: astryx is a client of arun (the agents runtime). arun's own `install.sh` installs
+   Rust, Node, the Claude harness, the Postgres server and its service; `arun doctor` exit 0 = ready. `./init.sh`
+   installs the pinned version when it is missing. astryx never does the runtime's part.
 1. **Diagnose**: `./init.sh doctor` — checks deps, prints what's missing with install
    commands. Fix what you can; sudo steps go to the human (see rule).
-2. **Core**: `./init.sh` — idempotent. Stands up postgres (docker), schema, deps, builds the
+2. **Core**: `./init.sh` — idempotent. The runtime (pinned), the org's database on its server
+   (`arun database astryx`), schema, deps, builds the
    observatory, writes `local.md` from the template, generates systemd units, spawns the seed,
    and ends with a `next:` block — the owner's next steps, in order.
 3. **Services** (sudo): the one line in that `next:` block (`deploy.sh units`, then enable).
@@ -26,9 +30,11 @@ the router; grant sudo / API keys / app passwords (into `.env`, never the repo).
 
 ## The stack is opinionated — do not "improve" it
 Load-bearing; deviating creates the exact failures this repo exists to avoid:
-- **postgres in docker**: the declared server in `infra/pg` (container `genesis-pg`; pg18 + pgvector +
-  PostGIS + AGE pinned; loopback only; settings in the compose file), or a server the human points you
-  at. Never a system postgres. `src/astryx/pg/pg_design.py` checks the running one against `infra/pg`.
+- **postgres in docker: the runtime's server** (arun's `infra/pg` is THE recipe: pg18 + pgvector + PostGIS + AGE
+  pinned, loopback only; arun's install.sh runs it, `arun doctor` judges it). astryx gets a database on it
+  (`arun database astryx`), or a server the human points you at. Never a system postgres, never a recipe of astryx's
+  own. One container name: `scripts/pgcontainer.sh` (the runtime's `ARUN_PG_CONTAINER`; `PG_CONTAINER=` in `.env`
+  only where the runtime records none).
 - **wacli in docker, always** — native installs misbehave (store runtime issues in the
   field). Build the image from wacli main, run sync as a `--restart unless-stopped`
   container; auth first (`docker run -it ... wacli auth`, human scans QR). The bridge reaches

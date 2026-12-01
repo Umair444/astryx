@@ -12,7 +12,7 @@
 # Non-destructive, spends nothing, needs no owner decision. Weekly via astryx-restore-verify.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-. scripts/pgcontainer.sh                     # PG_CONTAINER: the one declared postgres (infra/pg)
+. scripts/pgcontainer.sh                     # PG_CONTAINER: the one postgres container (the runtime's)
 # plan-11324 S3a: the dumps and the stamp are the ORG's (its HOME's backups/), the DSN its own .env through the ONE
 # resolver. One org (no host registry): BK is backups/ in this checkout, exactly as before; several orgs: the HOME's.
 ROOT="$PWD"

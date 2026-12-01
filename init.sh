@@ -341,31 +341,6 @@ Environment=ASTRYX_HOME=$ORGH
 WantedBy=multi-user.target
 EOF
 
-  # the agents runtime itself (infra/arun): its own database, the org's homes as the only workspaces it may open
-  # its DSN may carry a password: in a file only this user reads, never in the unit (systemctl show is world-readable)
-  grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && [ -x "${ARUN_BIN:-$HOME/.cargo/bin/arun}" ] && _uw arun service \
-    && (umask 077; mkdir -p "$HOME/.arun" && printf 'ARUN_DSN=%s\n' "$(_arun_dsn)" > "$HOME/.arun/arun.env" \
-        && chmod 600 "$HOME/.arun/arun.env") && cat > "$_UF" <<EOF
-[Unit]
-Description=arun — the agents runtime (hub :8471, gateway :8480)
-After=network.target docker.service
-[Service]
-WorkingDirectory=$HOME/.arun
-ExecStart=${ARUN_BIN:-$HOME/.cargo/bin/arun} run
-EnvironmentFile=$HOME/.arun/arun.env
-Environment=ARUN_HOME=$HOME/.arun
-Environment=ARUN_HARNESSES=$HOME/.arun/harnesses.json
-Environment=ARUN_HUB=127.0.0.1:8471
-Environment=ARUN_GATEWAY=127.0.0.1:8480
-Environment=ARUN_WORKSPACE_ROOTS=$ORGH/homes
-KillMode=control-group
-Restart=always
-RestartSec=5
-User=$USER
-[Install]
-WantedBy=multi-user.target
-EOF
-
   # the agents runtime (bridges/arun.py): written once the org holds a client token for an arun hub
   grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && _uw astryx-arun service && cat > "$_UF" <<EOF
 [Unit]
@@ -584,7 +559,7 @@ PYEOF
 #   halt     — a PERMANENT boundary the org can't drive (missing tool, human login) →
 #              report, don't spin. Interior converges around it; the human resolves it.
 dsn() { grep '^ASTRYX_DSN=' .env 2>/dev/null | cut -d= -f2-; }
-. scripts/pgcontainer.sh                     # PG_CONTAINER: the one declared postgres (infra/pg/docker-compose.yml)
+. scripts/pgcontainer.sh                     # PG_CONTAINER: the one postgres container (the runtime's)
 . scripts/docker_host_ip.sh                   # _docker_host_ip: how containers reach this host (was a literal 172.17.0.1)
 # wsl2 | wsl1 | no: is this Linux running under Windows' WSL? (doctor, goal 10224 S3). WSL2 kernels say
 # "microsoft-standard-WSL2" (older ones "-microsoft-standard"); WSL1 says "Microsoft" with a capital M. WSL_DISTRO_NAME is
@@ -620,29 +595,51 @@ _chk_tools() { command -v node >/dev/null && command -v python3 >/dev/null \
   && command -v tmux >/dev/null && command -v claude >/dev/null \
   && { command -v docker >/dev/null || command -v psql >/dev/null; }; }
 
+# ── the runtime: astryx is a CLIENT of arun, the agents runtime, which installs first and owns what it installs
+# (Rust, Node, the Claude harness, the Postgres server and its design, its own database, arun.service). astryx pins the
+# version it speaks to, and asks the runtime for the rest (`arun database`, `arun client`), never doing its part.
+ARUN_VERSION=v1.7.0
+ARUN_REPO=${ARUN_REPO:-https://github.com/Umair444/agents-runtime}
+# the RUNTIME's binary: $ARUN_BIN, else arun on PATH, else where arun's install.sh puts it (it may not be on PATH yet)
+_arun() { local b=${ARUN_BIN:-}
+  [ -n "$b" ] || b=$(command -v arun 2>/dev/null) || b=${ARUN_INSTALL_ROOT:-${CARGO_HOME:-$HOME/.cargo}}/bin/arun
+  "$b" "$@"; }
+# green iff the pinned runtime is here and its own doctor is green
+_chk_runtime() { [ "$(_arun --version 2>/dev/null)" = "arun ${ARUN_VERSION#v}" ] && _arun doctor >/dev/null 2>&1; }
+# absent or another version: its source at the pinned tag (~/.arun/src), then ITS install.sh, which asks before it
+# downloads a toolchain (passed through: no --yes). The pin with a red doctor: its words, and the node stays red for the
+# human. Once per run: a second pass never re-installs or re-prints.
+_act_runtime() {
+  [ -z "${_RUNTIME_TRIED:-}" ] || return 1
+  _RUNTIME_TRIED=1
+  if [ "$(_arun --version 2>/dev/null)" = "arun ${ARUN_VERSION#v}" ]; then
+    say "the runtime (arun ${ARUN_VERSION#v}) is installed, but its doctor is not green; fix what it names, then ./init.sh again:"
+    _arun doctor 2>&1 | sed 's/^/    /'
+    return 1
+  fi
+  command -v git >/dev/null || { say "the runtime's source needs git: install it, then ./init.sh again"; return 1; }
+  local src="${ARUN_HOME:-$HOME/.arun}/src"
+  say "installing the runtime: arun $ARUN_VERSION, by its own install.sh (source: $src)"
+  if [ -d "$src/.git" ]; then
+    git -C "$src" fetch -q --depth 1 origin "+refs/tags/$ARUN_VERSION:refs/tags/$ARUN_VERSION" \
+      && git -C "$src" checkout -q --detach "refs/tags/$ARUN_VERSION" || return 1
+  else
+    mkdir -p "${src%/*}" && git clone -q --depth 1 --branch "$ARUN_VERSION" "$ARUN_REPO" "$src" || return 1
+  fi
+  [ -f "$src/install.sh" ] || { say "arun $ARUN_VERSION carries no install.sh (a runtime older than astryx's client layer)"; return 1; }
+  ARUN_REF="$ARUN_VERSION" bash "$src/install.sh"
+}
+
 _chk_pg() { [ -f .env ] && grep -q '^ASTRYX_DSN=' .env; }
 _act_pg() {
-  # THE DECLARED SERVER (steward F4, seed #42759): infra/pg is the design (pg18 + pgvector + postgis + AGE pinned,
-  # loopback only, max_connections in the compose file). Never a stock image: AGE, pgvector and postgis are part of
-  # the org's design, and a stock postgres:18 carries none of them.
-  if grep -qx "$PG_CONTAINER" <<<"$(docker ps -a --format '{{.Names}}' 2>/dev/null)"; then
-    docker start "$PG_CONTAINER" >/dev/null
-    [ -f .env ] || die "$PG_CONTAINER exists but no .env — write ASTRYX_DSN=... to .env"
-  elif command -v docker >/dev/null; then
-    if [ ! -f infra/pg/.env ]; then
-      local pw; pw=$(head -c 24 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 20)
-      ( umask 077; printf 'POSTGRES_USER=astryx\nPOSTGRES_PASSWORD=%s\n' "$pw" > infra/pg/.env )
-    fi
-    # build ONLY when this host has no such image (a fresh org): never onto a tag a server already runs (a1 #43407)
-    if ! docker image inspect genesis/pg18:age >/dev/null 2>&1; then
-      say "building the declared postgres image (infra/pg; compiles AGE from its pinned commit: needs github.com and a few minutes)"
-      docker build -q -t genesis/pg18:age infra/pg >/dev/null || die "infra/pg: docker build failed (network to github.com? a C toolchain build?)"
-    fi
-    say "starting the declared postgres (infra/pg)"
-    docker compose -f infra/pg/docker-compose.yml up -d >/dev/null || die "infra/pg: docker compose up failed (is port 5432 already taken?)"
-    local u p; u=$(grep '^POSTGRES_USER=' infra/pg/.env | cut -d= -f2-); p=$(grep '^POSTGRES_PASSWORD=' infra/pg/.env | cut -d= -f2-)
-    [ -f .env ] || { echo "ASTRYX_DSN=postgres://$u:$p@127.0.0.1:5432/astryx" > .env && chmod 600 .env; }
-  else die "no .env and no docker — create the db yourself and write ASTRYX_DSN=... to .env"; fi; }
+  # the server is the RUNTIME's (arun's install.sh builds and runs it from arun's infra/pg: pg18 + pgvector + postgis +
+  # AGE, loopback only): astryx asks it for a database of its own, never builds a server. The DSN carries no password
+  # (libpq's ~/.pgpass holds it). A host whose .env already names ASTRYX_DSN never comes here (_chk_pg).
+  _chk_runtime || die "no database server: the runtime (arun $ARUN_VERSION) is not ready (above); fix it and run ./init.sh again, or write ASTRYX_DSN=... to .env for a server of your own"
+  local d; d=$(_arun database astryx) && [ -n "$d" ] || die "\`arun database astryx\` failed (above)"
+  [ -f .env ] || ( umask 077; : > .env )
+  say "the org's database: astryx, on the runtime's server"
+  echo "ASTRYX_DSN=$d" | env_add; }
 
 _chk_pgready() { psql_q -c 'SELECT 1' >/dev/null 2>&1; }          # wait (transient boundary)
 
@@ -844,43 +841,25 @@ _act_law() { cp local.template.md local.md; say "created local.md from the templ
 _chk_login() { [ -n "$(printf 'reply with exactly: ok' | env -u ASTRYX_AGENT timeout 30 claude -p --model haiku \
   --strict-mcp-config --tools "" 2>/dev/null)" ]; }
 
+# astryx's settings in the runtime's own config (arun.env, through `arun init`): the org's homes among the roots an
+# agent's workspace may lie under, and the hub's address (its own, else the default). Other orgs' roots are kept: the
+# runtime is the host's, one for every org on it. arun_env: scripts/pgcontainer.sh (sourced above).
+_chk_aruninit() { case ":$(arun_env ARUN_WORKSPACE_ROOTS):" in *":$PWD/homes:"*) ;; *) return 1 ;; esac; }
+_act_aruninit() { local roots hub; roots=$(arun_env ARUN_WORKSPACE_ROOTS); hub=$(arun_env ARUN_HUB)
+  mkdir -p homes; say "arun init: the org's homes ($PWD/homes) as a workspace root, the hub at ${hub:-127.0.0.1:8470}"
+  _arun init --hub "${hub:-127.0.0.1:8470}" --workspace-roots "${roots:+$roots:}$PWD/homes" >/dev/null; }
+
+# astryx's part of the runtime: two client tokens (the bridge's and the ears'), and the hub's address, into .env
+_chk_aruntok() { grep -q '^ARUN_CLIENT_TOKEN=.' .env 2>/dev/null && grep -q '^ARUN_EAR_TOKEN=.' .env 2>/dev/null; }
+_act_aruntok() { local t hub; say "arun: astryx's client tokens (the bridge's and the ears'), into .env"
+  grep -q '^ARUN_CLIENT_TOKEN=.' .env || { t=$(_arun client astryx astryx) && [ -n "$t" ] && echo "ARUN_CLIENT_TOKEN=$t" | env_add; }
+  grep -q '^ARUN_EAR_TOKEN=.' .env || { t=$(_arun client astryx astryx-ear) && [ -n "$t" ] && echo "ARUN_EAR_TOKEN=$t" | env_add; }
+  # the hub is where the runtime listens: ARUN_HUB in its arun.env, else its default
+  grep -q '^ARUN_HUB_URL=' .env || { hub=$(arun_env ARUN_HUB)
+    echo "ARUN_HUB_URL=http://${hub:-127.0.0.1:8470}/mcp" | env_add; }; }
+
 # seed: interior but NON-PERSISTENT (the body can crash) → re-checked & re-spawned every
 # pass. spawn.sh is idempotent (has-session guard), so re-actuation is safe.
-# ── arun, the agents runtime (infra/arun/README.md): installed pinned, its OWN database on this server (never the
-# org's: rt has no RLS and NOTIFY is database-wide, review pass 19 T5), astryx's two client tokens, the harnesses
-ARUN_VERSION=v1.7.0
-ARUN_BIN=${ARUN_BIN:-$HOME/.cargo/bin/arun}
-_arun_dsn() { venv/bin/python -c 'import sys; from urllib.parse import urlsplit, urlunsplit; u = urlsplit(sys.argv[1]); print(urlunsplit(u._replace(path="/arun")))' "$(dsn)"; }
-# the pinned version, so a new pin reinstalls: the binary's own word (arun --version, 1.7+), else cargo's record
-_chk_arun() { [ -x "$ARUN_BIN" ] && { "$ARUN_BIN" --version 2>/dev/null | grep -F " ${ARUN_VERSION#v}" >/dev/null \
-  || cargo install --list 2>/dev/null | grep -F "arun ${ARUN_VERSION} " >/dev/null; }; }
-_act_arun() {
-  command -v cargo >/dev/null || { say "arun needs Rust: install it (https://rustup.rs), then run ./init.sh again"; return 1; }
-  say "installing arun $ARUN_VERSION (the agents runtime)"
-  cargo install --quiet --locked --git https://github.com/Umair444/agents-runtime --tag "$ARUN_VERSION" arun
-}
-_chk_arundb() { psql "$(_arun_dsn)" -XAtqc "SELECT 1 FROM rt.agent LIMIT 0" >/dev/null 2>&1; }
-_act_arundb() { say "arun: its own database (arun) on the org's server, and its schema"
-  psql_q -XAtqc "SELECT 1 FROM pg_database WHERE datname = 'arun'" | grep 1 >/dev/null || psql_q -XAtqc "CREATE DATABASE arun" >/dev/null
-  ARUN_DSN="$(_arun_dsn)" "$ARUN_BIN" migrate >/dev/null; }
-_chk_aruntok() { grep -q '^ARUN_CLIENT_TOKEN=.' .env 2>/dev/null && grep -q '^ARUN_EAR_TOKEN=.' .env 2>/dev/null; }
-_act_aruntok() { local t; say "arun: astryx's client tokens (the bridge's and the ears'), into .env"
-  grep -q '^ARUN_CLIENT_TOKEN=.' .env || { t=$(ARUN_DSN="$(_arun_dsn)" "$ARUN_BIN" client astryx astryx) && [ -n "$t" ] && echo "ARUN_CLIENT_TOKEN=$t" | env_add; }
-  grep -q '^ARUN_EAR_TOKEN=.' .env || { t=$(ARUN_DSN="$(_arun_dsn)" "$ARUN_BIN" client astryx astryx-ear) && [ -n "$t" ] && echo "ARUN_EAR_TOKEN=$t" | env_add; }; }
-_chk_arunbody() { [ -x infra/arun/node_modules/.bin/claude-agent-acp ] && [ -f "$HOME/.arun/harnesses.json" ]; }
-_act_arunbody() { say "arun: Claude Code over ACP (infra/arun), and ~/.arun/harnesses.json from its template"
-  (cd infra/arun && npm ci --no-fund --no-audit >/dev/null) || return 1   # the committed lock: no dependency floats
-  mkdir -p "$HOME/.arun"
-  venv/bin/python - "$PWD/infra/arun" "$HOME" "$PATH" "$HOME/.arun/harnesses.json" <<'PYARUN'
-import json, sys
-src, home, path, out = sys.argv[1:]
-q = lambda v: json.dumps(v)[1:-1]          # each value lands inside a JSON string: a quote or backslash stays one
-t = open(f"{src}/harnesses.json").read().replace("{acp}", q(f"{src}/node_modules/.bin/claude-agent-acp")).replace("{user_home}", q(home)).replace("{path}", q(path))
-json.loads(t)
-open(out, "w").write(t)
-PYARUN
-}
-
 _chk_seed() { tmux has-session -t "=ax-seed" 2>/dev/null; }
 _act_seed() { say "spawning the seed"; scripts/spawn.sh seed >/dev/null; }
 
@@ -1073,9 +1052,9 @@ _act_latefail() {
 
 # the precondition DAG, in dependency order (top depends on nothing).  name|class
 RECONCILE_NODES=(
-  "pg|interior" "pgready|wait" "schema|interior" "harden|interior" "hardencut|halt" "venv|interior" "deps|interior" "cli|interior"
+  "runtime|interior" "pg|interior" "pgready|wait" "schema|interior" "harden|interior" "hardencut|halt" "venv|interior" "deps|interior" "cli|interior"
   "peoplegate|interior" "derivedgraphs|interior" "geoschema|interior" "model|interior" "chan|interior" "obs|interior" "obskey|interior" "ident|interior"
-  "arun|interior" "arundb|interior" "aruntok|interior" "arunbody|interior"
+  "aruninit|interior" "aruntok|interior"
   "units|interior" "law|interior" "prehook|interior" "ccompact|interior" "prreview|interior" "androidlic|halt"
   "android|interior" "phonesweep|interior" "winidle|interior" "agentheal|interior" "orgbackup|interior" "influence|interior" "usageidle|interior" "connsweep|interior" "latefail|interior" "upstreamprs|interior" "login|halt"
   "seed|interior" "prompt|interior")
@@ -1271,9 +1250,11 @@ if [ "${1:-}" = "doctor" ]; then
   for c in python3 tmux; do command -v "$c" >/dev/null && ok "$c" || bad "$c missing — $PKG $c"; done
   command -v docker >/dev/null && ok "docker" || bad "docker missing — curl -fsSL https://get.docker.com | sudo sh"
   command -v psql >/dev/null && ok "psql" || warn "psql not installed (optional: init.sh uses the postgres container's own)"
-  # arun (the agents runtime) is built from source at its pinned tag: Rust's cargo is a dependency like node
-  command -v cargo >/dev/null || [ -x "$ARUN_BIN" ] && ok "cargo (arun $ARUN_VERSION)" \
-    || bad "cargo missing (arun, the agents runtime, builds with it) — curl -sSf https://sh.rustup.rs | sh"
+  # the runtime astryx is a client of: the pinned arun, its own doctor green (its server, database, harnesses, ports)
+  if [ "$(_arun --version 2>/dev/null)" != "arun ${ARUN_VERSION#v}" ]; then
+    bad "the runtime: arun ${ARUN_VERSION#v} is not installed ($(_arun --version 2>/dev/null || echo none)) — $_fix installs it"
+  elif _arun doctor >/dev/null 2>&1; then ok "the runtime: arun ${ARUN_VERSION#v}, its doctor green"
+  else bad "the runtime: arun ${ARUN_VERSION#v}, but \`arun doctor\` is red — run it and fix what it names"; fi
   command -v claude >/dev/null && ok "claude ($(claude --version 2>/dev/null | head -c 20))" \
     || bad "claude missing — curl -fsSL https://claude.ai/install.sh | bash   (then run claude once to log in)"
   # LOGIN (boundary node — 2×2 NOT-actuatable × NON-persistent): the terminal observable
@@ -1306,7 +1287,15 @@ if [ "${1:-}" = "doctor" ]; then
   fi
   if [ -f "$ORGH/.env" ]; then
     DSN=$(grep '^ASTRYX_DSN=' "$ORGH/.env" | cut -d= -f2-)
-    psql_q -c 'SELECT 1' >/dev/null 2>&1 && ok "postgres reachable" || bad "postgres unreachable (docker start $PG_CONTAINER? the design is infra/pg)"
+    psql_q -c 'SELECT 1' >/dev/null 2>&1 && ok "postgres reachable" || bad "postgres unreachable (docker start $PG_CONTAINER? the server is the runtime's: arun doctor)"
+    # the client's one check of the server: the container every docker fallback names (scripts/pgcontainer.sh) is there,
+    # and is the runtime's (its arun.env names it); the server's design is the runtime's doctor's, never astryx's
+    if command -v docker >/dev/null && [ -n "$(docker ps -q --filter "name=^${PG_CONTAINER}\$" 2>/dev/null)" ]; then
+      [ -n "$(arun_env ARUN_PG_CONTAINER)" ] && ok "postgres container $PG_CONTAINER (the runtime's)" \
+        || warn "postgres container $PG_CONTAINER runs, but the runtime records no ARUN_PG_CONTAINER (named by .env or the default)"
+    elif command -v docker >/dev/null; then
+      warn "no running container $PG_CONTAINER (scripts/pgcontainer.sh's name): a docker fallback (no host psql/pg_dump) would fail"
+    fi
     # every org's database is LOCALHOST-ONLY (owner, 2026-10-10): any listener on the DSN's port
     # that isn't loopback is a database a LAN (or the world) can knock on. An instrument that can't
     # look must not report what it would have seen (a2 #42283): no ss listing → UNVERIFIED, never ok.

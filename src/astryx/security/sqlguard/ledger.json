@@ -347,15 +347,6 @@
   "src/astryx/people/persona_llm.py::run\u001fselect r.kind from social_person p left join social_relation r on r.org=p.org and r.pid=p.id where p.org=? and p.id=?": [
    "people gate: details only to people_cleared, network to the resident (accident-grade)"
   ],
-  "src/astryx/pg/pg_design.py::_live\u001fselect datname from pg_database where datallowconn and not datistemplate and has_database_privilege(datname, 'connect') order by 1": [
-   "the running postgres matches infra/pg"
-  ],
-  "src/astryx/pg/pg_design.py::_live\u001fselect extname, extversion from pg_extension where extname = any(?)": [
-   "the running postgres matches infra/pg"
-  ],
-  "src/astryx/pg/pg_design.py::_live\u001fselect name, setting, source from pg_settings where name = any(?)": [
-   "the running postgres matches infra/pg"
-  ],
   "src/astryx/pg/runscope.py::RunScope.open\u001fselect 1 from pg_available_extensions where name = 'age'": [
    "branch_check base: prod restored into a run-owned base",
    "branch_check prep: hardening precondition, template, repo, estate, env",
@@ -1963,24 +1954,6 @@
    "debt": "EXECUTED",
    "reason": "people library 1a cutover: executed against the stamped fixture by test_people_gate's CUTOVER arms (apply_pg/load_pg round-trip and persona_llm's label/skip are asserted)",
    "tk": "sha256t:e80b3ab1daf265974567ca614c99e8c5e20f80e07cbe0d3640eadeccf18aa0b6"
-  },
-  "src/astryx/pg/pg_design.py::_live\u001fselect datname from pg_database where datallowconn and not datistemplate and has_database_privilege(datname, 'connect') order by 1": {
-   "admitted": "2026-10-10",
-   "debt": "EXECUTED",
-   "reason": "pg design (seed #42759 F4): a read-only read of the server catalog (pg_settings, pg_database, pg_extension) comparing the running server with infra/pg, so RESPONSIVE is unreachable by the judge's relation rule; executed by tests/test_pg_design.py's live arm",
-   "tk": "sha256t:b38429d56ef350f1d941b27bad0c438d04d5cc20410a28c820b79048bfb08d59"
-  },
-  "src/astryx/pg/pg_design.py::_live\u001fselect extname, extversion from pg_extension where extname = any(?)": {
-   "admitted": "2026-10-10",
-   "debt": "EXECUTED",
-   "reason": "pg design (seed #42759 F4): a read-only read of the server catalog (pg_settings, pg_database, pg_extension) comparing the running server with infra/pg, so RESPONSIVE is unreachable by the judge's relation rule; executed by tests/test_pg_design.py's live arm",
-   "tk": "sha256t:e978e804935c6ffc3812819e2525bab1b860c05191db1eba0ebfcf2945966681"
-  },
-  "src/astryx/pg/pg_design.py::_live\u001fselect name, setting, source from pg_settings where name = any(?)": {
-   "admitted": "2026-10-10",
-   "debt": "EXECUTED",
-   "reason": "pg design (seed #42759 F4): a read-only read of the server catalog (pg_settings, pg_database, pg_extension) comparing the running server with infra/pg, so RESPONSIVE is unreachable by the judge's relation rule; executed by tests/test_pg_design.py's live arm",
-   "tk": "sha256t:2ff9f836939ee0ea5daad4bc8ab3b7c9af8714a4d7b827882bcdd34c6018c54c"
   },
   "src/astryx/pg/runscope.py::RunScope.open\u001fselect 1 from pg_available_extensions where name = 'age'": {
    "admitted": "2026-09-30",

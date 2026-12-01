@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Oracle for src/astryx/security/pg_role_sync.py: the server's role password is set FROM the pgpass value, and the value never
-leaves the process (#5497, seed #44479: after an empty-data-dir restore, initdb holds infra/pg/.env's placeholder).
+leaves the process (#5497, seed #44479: after an empty-data-dir restore, initdb holds the server env's placeholder).
 
   PURE   pgpass lookup is libpq's: the FIRST matching line wins, '*' matches anything, \\: and \\\\ unescape, a comment
          or a short line is skipped; the verifier has postgres' stored shape and is a function of (value, salt).

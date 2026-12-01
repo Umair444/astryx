@@ -1,7 +1,7 @@
 """pg_role_sync — make the server's role password agree with the client's pgpass file (#5497, seed #44479).
 
 The org's DSN carries no password (plan-5497 BC-a): every client reads it from ~/.pgpass. After a disaster restore onto
-an EMPTY data dir, the image's initdb creates POSTGRES_USER with infra/pg/.env's POSTGRES_PASSWORD, which is a
+an EMPTY data dir, the image's initdb creates POSTGRES_USER with the server env's POSTGRES_PASSWORD (the runtime's infra/pg recipe), a
 deliberate placeholder (abstractor-1 C1, #44307: a live value there would sit in `docker inspect`). The restored
 ~/.pgpass then holds the real value and the server holds the placeholder, so every login fails. This closes that seam:
 
@@ -111,10 +111,9 @@ def target(dsn: str) -> dict:
 
 
 def container() -> str:
-    if os.environ.get("ASTRYX_PG_CONTAINER"):
-        return os.environ["ASTRYX_PG_CONTAINER"]
-    from astryx.pg.pg_design import HELPER, helper_container
-    return helper_container(HELPER.read_text()) or "genesis-pg"
+    """The postgres container, as scripts/pgcontainer.sh names it for this org (the runtime's, see that file)."""
+    from astryx.pg.pgcontainer import resolve
+    return resolve(paths.estate(__file__))
 
 
 def _live_dsn() -> str:

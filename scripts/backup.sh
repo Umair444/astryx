@@ -13,7 +13,7 @@
 #   ./scripts/backup.sh [keep-last-N]   (default 14)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-. scripts/pgcontainer.sh                     # PG_CONTAINER: the one declared postgres (infra/pg)
+. scripts/pgcontainer.sh                     # PG_CONTAINER: the one postgres container (the runtime's)
 # plan-11324 S3a (a2 BC-S2 arm (b)): everything below is the ORG's estate (its .env, triggers/, agents/, backups/, …),
 # so the script runs from the org's HOME, never the checkout. One org (no host registry): ORGH is this checkout, byte
 # for byte, without asking python. Several orgs: astryx.paths' HOME (a registered one, or the run refuses), so org
@@ -83,8 +83,8 @@ done
 # procs prove it). Authored source, not regenerable, not PII (intake code, not location data).
 # git reports bridges/geoloc.py as an ignored FILE (captured below) and mcp/geoloc/ as an
 # ignored DIR (captured in the dir loop). Guards drop both cleanly if geoloc is fully removed.
-# infra/pg/.env (10-10): the declared postgres server's compose env (its init password and settings), written
-# by hand at the infra/pg cutover; nothing regenerates it, and a restore of genesis-pg needs it.
+# infra/pg/.env: a host from before the runtime kept its server's compose env here (gitignored, by hand at that cutover);
+# captured where it still exists. The runtime's own server env is the runtime's to keep.
 state_files=(local.md .env owner.md relations.md PLAN.md nucleus/runners.conf   # org-home: relative to $ORGH, the org's HOME (cd above)
          bridges/geoloc.py infra/pg/.env)   # org-home: relative to $ORGH, the org's HOME (cd above)
 for f in "${state_files[@]}"; do

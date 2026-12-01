@@ -212,7 +212,7 @@ check_docker() {
   if command -v docker >/dev/null 2>&1; then
     if _t 10 docker info >/dev/null 2>&1; then
       if docker compose version >/dev/null 2>&1; then ok "docker (daemon reachable, compose plugin present)"
-      else warn "docker works but 'docker compose' is missing — astryx's postgres is a compose file (infra/pg)"
+      else warn "docker works but 'docker compose' is missing — the runtime's postgres is a compose file (arun's infra/pg)"
            MISSING+=("docker compose plugin: https://docs.docker.com/compose/install/linux/"); fi
       return 0
     fi

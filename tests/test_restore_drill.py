@@ -105,10 +105,11 @@ check("…including 3, roles NOT VERIFIED on the newest dump", re.search(r"\n\s*
       block)
 
 print("live (a small dump, drilled):")
-image = next((ln.split()[1] for ln in (REPO / "infra/pg/docker-compose.yml").read_text().splitlines()
-              if ln.split()[:1] == ["image:"]), None)
-have = shutil.which("docker") and subprocess.run(["docker", "image", "inspect", image], capture_output=True,
-                                                  timeout=20).returncode == 0
+# the declared image is the runtime's (ARUN_PG_IMAGE), asked of the drill's own source, scripts/pgcontainer.sh
+image = subprocess.run(["bash", "-c", '. scripts/pgcontainer.sh && arun_env ARUN_PG_IMAGE'], cwd=REPO,
+                       capture_output=True, text=True, timeout=10).stdout.strip() or "arun/pg:18"   # the runtime's default
+have = bool(image) and shutil.which("docker") and subprocess.run(["docker", "image", "inspect", image],
+                                                                 capture_output=True, timeout=20).returncode == 0
 if not have:
     print(f"  SKIP  live: no docker or no {image} here")
     print(f"\n{'FAIL' if fails else 'SKIP (partial)'}")

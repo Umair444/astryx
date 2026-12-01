@@ -3,10 +3,10 @@
 #
 # restore_verify.sh restores the dump into a scratch DB on the LIVE cluster, where the role already carries its real
 # password, so it cannot see the seam a real disaster has: on an EMPTY data dir the image's initdb creates the role with
-# infra/pg/.env's POSTGRES_PASSWORD, a deliberate placeholder (a1 C1, #44307), while the restored ~/.pgpass holds the
+# the server env's POSTGRES_PASSWORD (the runtime's infra/pg recipe), a deliberate placeholder (a1 C1, #44307), while the restored ~/.pgpass holds the
 # real value. Every login fails until src/astryx/security/pg_role_sync.py reconciles them. This drill builds THAT world and walks
 # docs/restore.md's order through it:
-#   1. a throwaway container from the DECLARED image (infra/pg's `image:`), an empty disk-backed docker volume (never
+#   1. a throwaway container from the DECLARED image (the runtime's: ARUN_PG_IMAGE), an empty disk-backed docker volume (never
 #      tmpfs: a ~140MB custom dump restores to several times that, seed #44481), a random loopback port, initdb'd with
 #      a placeholder password;
 #   2. a temp passfile holding a random value (the "restored ~/.pgpass"), created 0600, never printed;
@@ -26,12 +26,11 @@ cd "$(dirname "$0")/.."
 . scripts/pgcontainer.sh
 dump=${1:?usage: restore_drill.sh <backups/astryx-*.dump>}   # org-home: a usage message; the dump path is the caller's
 PY=venv/bin/python
-IMAGE=$(awk '$1=="image:"{print $2; exit}' infra/pg/docker-compose.yml)
+IMAGE=$(arun_env ARUN_PG_IMAGE); IMAGE=${IMAGE:-arun/pg:18}   # the runtime's declared image (its install.sh records it), else its default
 
 notrun() { echo "  ✗ restore-drill: NOT RUN: $1. The empty-data-dir restore path is UNPROVEN." >&2; exit 2; }
 command -v docker >/dev/null || notrun "no docker on this host"
-[ -n "$IMAGE" ] || notrun "no image: line in infra/pg/docker-compose.yml"
-# the declared image absent (a host whose live postgres is not infra/pg's): drill on the image this host's postgres
+# the declared image absent (a host whose live postgres predates the runtime): drill on the image this host's postgres
 # container actually runs, the path a recovery here would take, and its initdb ✓ line names both (seed 14901).
 DECLARED=$IMAGE; FROM=""
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
@@ -131,7 +130,7 @@ import os, secrets, sys
 fd = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 os.write(fd, f"127.0.0.1:{sys.argv[2]}:*:{sys.argv[3]}:{secrets.token_urlsafe(24)}\n".encode()); os.close(fd)' \
   "$tmp/pgpass" "$port" "$ROLE"
-export PGPASSFILE="$tmp/pgpass" ASTRYX_PG_CONTAINER="$name" ASTRYX_DSN="postgresql://$ROLE@127.0.0.1:$port/$DB"
+export PGPASSFILE="$tmp/pgpass" PG_CONTAINER="$name" ASTRYX_DSN="postgresql://$ROLE@127.0.0.1:$port/$DB"
 if "$PY" -m astryx.security.pg_role_sync check >/dev/null 2>&1; then
   echo "  ✗ restore-drill: PREMISE BROKEN: the pgpass value logged in BEFORE the sync; the drill proves nothing" >&2
   fail=1

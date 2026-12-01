@@ -23,9 +23,16 @@ over one cryptographically signed wire.
 
 ## Install
 
+astryx is a client of [arun](https://github.com/Umair444/agents-runtime), the agents runtime: the runtime installs
+first and owns its dependencies (Rust, Node, the Claude harness), the Postgres server and its own service; astryx
+layers channels, the wire, the observatory and federation on top.
+
 **Linux, macOS, or inside WSL2:**
 
 ```bash
+# 1. the runtime (its installer asks before downloading a toolchain; `arun doctor` green at the end)
+curl -fsSL https://raw.githubusercontent.com/Umair444/agents-runtime/main/install.sh | bash
+# 2. astryx (its init installs the pinned runtime too, if step 1 was skipped)
 curl -fsSL https://raw.githubusercontent.com/Umair444/astryx/main/install.sh | bash
 ```
 
@@ -68,13 +75,14 @@ persistence, tools, memory, money, other agents. ASTRYX reduces that machinery t
 
 The installer above does this for you; here's the same thing by hand.
 
-**Needs:** Claude Code ≥ 2.1 · node ≥ 20 · python ≥ 3.12 · tmux · docker (or your own
-postgres). [`uv`](https://docs.astral.sh/uv/) is used automatically when installed.
+**Needs:** the runtime, [arun](https://github.com/Umair444/agents-runtime) (`arun doctor` green; `./init.sh`
+installs the pinned version when it is missing) · Claude Code ≥ 2.1 · node ≥ 20 · python ≥ 3.12 · tmux · docker.
+[`uv`](https://docs.astral.sh/uv/) is used automatically when installed.
 
 ```bash
 git clone https://github.com/Umair444/astryx && cd astryx
 ./init.sh doctor     # what's missing, each with the exact command that fixes it
-./init.sh            # postgres (docker), schema, deps, identity, systemd units, the seed
+./init.sh            # the runtime (pinned), the org's database on its server, schema, deps, identity, systemd units, the seed
 ```
 
 `init.sh` is idempotent: run it again any time; it does only what's missing. It ends with your

@@ -22,7 +22,6 @@ nucleus/usage_refresh.py	src/astryx/core/usage_refresh.py	astryx.core.usage_refr
 nucleus/wake_audit.py	src/astryx/core/wake_audit.py	astryx.core.wake_audit
 nucleus/wake_marker.py	src/astryx/core/wake_marker.py	astryx.core.wake_marker
 nucleus/canvas.py	src/astryx/core/canvas.py	astryx.core.canvas
-nucleus/pg_design.py	src/astryx/pg/pg_design.py	astryx.pg.pg_design
 nucleus/runscope.py	src/astryx/pg/runscope.py	astryx.pg.runscope
 nucleus/schema_parity.py	src/astryx/pg/schema_parity.py	astryx.pg.schema_parity
 nucleus/pulse.py	src/astryx/pulse/pulse.py	astryx.pulse.pulse

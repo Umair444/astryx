@@ -392,11 +392,11 @@ run "people gate: details only to people_cleared, network to the resident (accid
 # graph each, declared in social_age.DESIGN; drift = a missing or undeclared label, or any ad-hoc relation. Scratch AGE
 # databases for the red arms; the live read is read-only.
 run "derived graph DBs match their declared design" "$PY" tests/test_social_age_design.py
-# The running postgres SERVER against its declared design, infra/pg (owner 10-10 "the design on github should match
-# local"; F4): ports exactly loopback, the image, every -c setting's effective value, the extension versions the
-# Dockerfile declares. Synthetic RED arms; the live read is read-only. Mutants: tests/mutants_pg_design.py.
-run "the running postgres matches infra/pg" "$PY" tests/test_pg_design.py
-# the restore seam (#5497): an empty data dir's initdb holds infra/pg/.env's placeholder while the restored ~/.pgpass holds
+# The ONE postgres container name: PG_CONTAINER in the environment, else the runtime's ARUN_PG_CONTAINER, else the org's
+# .env PG_CONTAINER, else arun-pg; every docker fallback sources it. The server's design is the runtime's (arun doctor).
+# Scratch dirs only, no docker.
+run "pgcontainer: the container is the runtime's" bash tests/test_pgcontainer.sh
+# the restore seam (#5497): an empty data dir's initdb holds the server env's placeholder while the restored ~/.pgpass holds
 # the real value. pg_role_sync sets the role FROM the pgpass value (client-side SCRAM verifier; RED control on a throwaway
 # role), and the drill walks docs/restore.md on a throwaway server from the declared image with a small fixture dump.
 run "pg_role_sync: the role's password is set from the pgpass value, never printed" "$PY" tests/test_pg_role_sync.py
