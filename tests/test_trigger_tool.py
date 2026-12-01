@@ -50,7 +50,10 @@ for _env, _name in (("PULSE_SRC", "pulse_under_test"), ("TOOL_SRC", "tool_under_
             _mod.pulse = pulse
             tool = _mod
 
-# The table as it stands on origin/main at this plan's base (32f27dbe), read from its schema.sql.
+# The table as it stands on origin/main at this plan's base (32f27dbe), read from its schema.sql. The old shape is
+# probe DDL this oracle owns, so the ONE applier runs it: fixture_db(extra=...) applies it after schema.sql and before
+# the stamp (migration_extra, org_apply's lagging orgs). The oracle itself creates no table, so it is no sqlguard
+# extractor (judge.py: a CREATE TABLE with no fixture.py frame).
 OLD_TABLE = """
 DROP TABLE triggers;
 CREATE TABLE triggers (
@@ -91,31 +94,78 @@ def constraints(c):
                                           "conrelid='triggers'::regclass AND contype='c'").fetchall()}
 
 
-def migration(fx):
+def fresh_shape(fx):
+    """A fresh table's columns, check constraints and column order: what the expand must reach."""
     with psycopg.connect(fx["dsn"], autocommit=True) as c:
-        fresh_cols, fresh_cons = columns(c), constraints(c)
-        order = [r[0] for r in c.execute("SELECT column_name FROM information_schema.columns WHERE table_name='triggers' "
-                                         "AND table_schema=current_schema() ORDER BY ordinal_position").fetchall()]
-        c.execute(OLD_TABLE)
-        # the live proportions, 11-07: heartbeat 40 off/9 on, python 14/61, sql 5/2, 9 of the off heartbeats stood down
-        for kind, off, on in (("heartbeat", 40, 9), ("python", 14, 61), ("sql", 5, 2)):
-            for i in range(off + on):
-                note = "STAND-DOWN (owner 10-30)" if kind == "heartbeat" and i < 9 else None
-                c.execute("INSERT INTO triggers (agent,name,schedule,kind,enabled,note,check_src) VALUES "
-                          "('a',%s,'* * * * *',%s,%s,%s,%s)",
-                          (f"{kind[0]}{i}", kind, i >= off, note, "select 1" if kind == "sql" else None))
-        c.execute("INSERT INTO triggers (agent,name,schedule,note) VALUES ('a','on_with_note','* * * * *','mentions the stand-down')")
-        before = c.execute("SELECT name, enabled, next_fire, state FROM triggers ORDER BY name").fetchall()
-        c.execute(schema_block())
+        return columns(c), constraints(c), [
+            r[0] for r in c.execute("SELECT column_name FROM information_schema.columns WHERE table_name='triggers' "
+                                    "AND table_schema=current_schema() ORDER BY ordinal_position").fetchall()]
+
+
+ROWS_Q = "SELECT name, enabled, next_fire, state FROM triggers"
+COLS_Q = ("SELECT column_name, data_type, ordinal_position FROM information_schema.columns WHERE table_name='triggers' "
+          "AND table_schema=current_schema()")
+CONS_Q = "SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid='triggers'::regclass AND contype='c'"
+
+
+def old_rows() -> str:
+    """The live proportions, 11-07: heartbeat 40 off/9 on, python 14/61, sql 5/2, 9 of the off heartbeats stood down."""
+    def lit(v):
+        return "null" if v is None else ("true" if v is True else "false" if v is False else "'" + v.replace("'", "''") + "'")
+    vals = []
+    for kind, off, on in (("heartbeat", 40, 9), ("python", 14, 61), ("sql", 5, 2)):
+        for i in range(off + on):
+            note = "STAND-DOWN (owner 10-30)" if kind == "heartbeat" and i < 9 else None
+            vals.append(f"('a',{lit(f'{kind[0]}{i}')},'* * * * *',{lit(kind)},{lit(i >= off)},{lit(note)},"
+                        f"{lit('select 1' if kind == 'sql' else None)})")
+    return ("INSERT INTO triggers (agent,name,schedule,kind,enabled,note,check_src) VALUES " + ",".join(vals) + ";\n"
+            "INSERT INTO triggers (agent,name,schedule,note) VALUES ('a','on_with_note','* * * * *','mentions the stand-down');")
+
+
+def migration_extra() -> tuple:
+    """The expand under test, run by the ONE applier (fixture_db(extra=...)): the old shape and its rows, then schema.sql
+    over it, then schema.sql again. Each stage's evidence is kept in an x_* table, so the oracle reads the expand rather
+    than running it (a CREATE TABLE in an oracle's own frames makes it a sqlguard extractor: judge.py)."""
+    sql = schema_block()
+    return (OLD_TABLE, f"CREATE TABLE x_old_cols AS {COLS_Q}", old_rows(), f"CREATE TABLE x_before AS {ROWS_Q}",
+            sql,                                                     # the expand
+            f"CREATE TABLE x_once AS {ROWS_Q}", f"CREATE TABLE x_once_cols AS {COLS_Q}",
+            f"CREATE TABLE x_once_cons AS {CONS_Q}",
+            sql)                                                     # the re-apply
+
+
+def energy_pace() -> str:
+    """energy.learn()'s table (DDL energy owns OUTSIDE schema.sql), with the row learn() writes on a fixture holding no
+    turns, kept now. The first pulse.tick() otherwise learns it, and learn's CREATE TABLE IF NOT EXISTS under this
+    oracle's frames derives it as a sqlguard extractor (judge.py). A fresh row is read, never relearned within the hour
+    (energy.feel's relearn_after_h): an arm that ran past it would relearn, and the derivation would say so."""
+    from astryx.econ import energy
+    body = json.dumps({"hourly": [0.0] * 24, "rate": {k: None for k, _c, _h in energy.WINDOWS}, "think": energy.THINK,
+                       "usual": {}, "keys": {}})
+    return (f"CREATE TABLE IF NOT EXISTS {energy._t()} (id int PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), "
+            f"body jsonb NOT NULL);\nINSERT INTO {energy._t()} (id, body) "
+            f"VALUES (1, '{body}'::jsonb || jsonb_build_object('at', now()))")
+
+
+def migration(fx, fresh):
+    """`fx` was built with extra=migration_extra(). `fresh` is fresh_shape() of a plain fixture, read before any arm
+    touched it."""
+    fresh_cols, fresh_cons, order = fresh
+    with psycopg.connect(fx["dsn"], autocommit=True) as c:
+        old = {r[0] for r in c.execute("SELECT column_name FROM x_old_cols").fetchall()}
+        check("X0 the expand ran over the old shape (no off_reason), its rows in place", "name" in old and "off_reason" not in old
+              and c.execute("SELECT count(*) FROM x_before").fetchone()[0] == 132, old)
+        before = c.execute("SELECT * FROM x_before ORDER BY name").fetchall()
         check("X1 the expand moves nothing: every row's enabled, clock and state as it was (a2 #65100 B1)",
-              c.execute("SELECT name, enabled, next_fire, state FROM triggers ORDER BY name").fetchall() == before)
+              c.execute("SELECT * FROM x_once ORDER BY name").fetchall() == before)
+        once_cols = dict(c.execute("SELECT column_name, data_type FROM x_once_cols").fetchall())
+        once_cons = dict(c.execute("SELECT conname, def FROM x_once_cons").fetchall())
         check("X2 the expanded table has the columns and constraints a fresh one has",
-              columns(c) == fresh_cols and constraints(c) == fresh_cons, (columns(c), constraints(c)))
+              once_cols == fresh_cols and once_cons == fresh_cons, (once_cols, once_cons))
         check("X3 ...and in the same order (schema_parity reads a map, but a fresh and an expanded table read alike)",
-              [r[0] for r in c.execute("SELECT column_name FROM information_schema.columns WHERE table_name='triggers' "
-                                       "AND table_schema=current_schema() ORDER BY ordinal_position").fetchall()] == order)
-        c.execute(schema_block())
-        check("X4 a re-apply is a no-op", c.execute("SELECT name, enabled, next_fire, state FROM triggers ORDER BY name").fetchall() == before)
+              [r[0] for r in c.execute("SELECT column_name FROM x_once_cols ORDER BY ordinal_position").fetchall()] == order)
+        check("X4 a re-apply is a no-op", c.execute(f"{ROWS_Q} ORDER BY name").fetchall() == before)
+        check("X4b ...and leaves the shape a fresh table has", columns(c) == fresh_cols and constraints(c) == fresh_cons)
         for label, q in (("trigger_rm", OLD_RM), ("trigger_set, on a brand-new name", OLD_SET)):
             try:
                 c.execute(q)
@@ -724,12 +774,13 @@ def org_apply():
     spec.loader.exec_module(tool_)
     script = str(REPO / "devtools" / "org_apply.py")
     committed(tool_)
-    with fixture_db() as one, fixture_db() as two:
+    lagging = (OLD_TABLE, "DROP TABLE IF EXISTS schema_applied")       # a lagging org: the old shape, no apply ledger
+    with fixture_db(extra=lagging) as one, fixture_db(extra=lagging) as two:
         dsns = {"first": one["dsn"], "broken": "postgresql://nobody@127.0.0.1:1/none", "second": two["dsn"]}
         for fx in (one, two):
             with psycopg.connect(fx["dsn"], autocommit=True) as c:
-                c.execute(OLD_TABLE)
-                c.execute("DROP TABLE IF EXISTS schema_applied")
+                check("S0 each org starts lagging: the old triggers shape, no schema_applied",
+                      "off_reason" not in columns(c) and c.execute("SELECT to_regclass('schema_applied')").fetchone()[0] is None)
 
         def launch(key, o, mode):
             env = {**os.environ, "ASTRYX_DSN": dsns[key], "ASTRYX_COG_REGISTRY": "/nonexistent/cog.json"}
@@ -785,12 +836,16 @@ def main() -> int:
     try:
         pulse.ESTATE, tool.ESTATE = tree, tree
         pulse.PY = sys.executable
-        # The migration arms drop and rebuild triggers, which strips the fixture's stamp, and the land judge credits no
-        # statement in an unstamped DB (seed #65257: 19 sites read EXECUTED/FIXTURE-DDL). They get a fixture of their own.
-        with fixture_db() as mx:
-            os.environ["ASTRYX_DSN"] = mx["dsn"]
-            migration(mx)
-        with fixture_db() as fx:
+        # The migration arms expand an old-shape triggers, which moves its signature off the stamp, and the land judge
+        # credits no statement in an unstamped DB (seed #65257: 19 sites read EXECUTED/FIXTURE-DDL). They get a fixture
+        # of their own.
+        # The old shape comes from the applier (extra=), so the fresh shape the expand must reach is read off a plain
+        # fixture first, before any arm writes to it.
+        with fixture_db(extra=(energy_pace(),)) as fx:
+            fresh = fresh_shape(fx)
+            with fixture_db(extra=migration_extra()) as mx:
+                os.environ["ASTRYX_DSN"] = mx["dsn"]
+                migration(mx, fresh)
             os.environ["ASTRYX_DSN"] = fx["dsn"]
             with psycopg.connect(fx["dsn"], autocommit=True) as c:
                 def clean():

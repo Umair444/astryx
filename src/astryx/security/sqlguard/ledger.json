@@ -601,17 +601,6 @@
     "goal": 4243,
     "state": "done"
    }
-  },
-  "tests/test_trigger_tool.py": {
-   "gates": [
-    "trigger: the expand, normalize, guarded read, one-shots, the tool's naive path (a4 plan-12214)"
-   ],
-   "listed_since": "2026-11-08",
-   "reason": "plan-12214 slice 1 (seed #65397): the expand arms (X1-X6, N1-N4) and org_apply's S1-S5 rebuild triggers in the shape origin/main had before the expand (OLD_TABLE), because the old shape IS their subject: the additive expand over it, and a lagging org. Each runs in a fixture_db() of its own (086e1aa9), so no credited arm shares the unstamped DB. The expand window closes at the contract land, which deletes the old shape and these arms with it",
-   "trip": {
-    "goal": 12238,
-    "state": "done"
-   }
   }
  },
  "header": {
@@ -626,7 +615,7 @@
   "debt_rows": 293,
   "estate_files": 160,
   "estate_hash": "6610f166a561e1b02c661c4e8e87a899aa64ee00b0e11c9236bc8ce0a8e578bf",
-  "extractors_listed": 6,
+  "extractors_listed": 5,
   "generated_at": "2026-09-29T15:30:34+00:00",
   "run": "r1790695741x404760",
   "sites_total": 321,
