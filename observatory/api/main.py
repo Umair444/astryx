@@ -4134,7 +4134,7 @@ async def _channel_probe(channel: str, token: str) -> tuple[str, dict | None]:
     No exception text, URL or token leaves: Telegram's URL carries the token, and an httpx error's text carries the URL."""
     outcome, acct = "unreachable", None
     try:
-        async with httpx.AsyncClient(timeout=8, transport=_PROBE_TRANSPORT) as c:
+        async with httpx.AsyncClient(timeout=3, transport=_PROBE_TRANSPORT) as c:
             if channel == "telegram":
                 r = await c.get(f"https://api.telegram.org/bot{token}/getMe")
             else:
@@ -4168,8 +4168,11 @@ async def _account(channel: str, token: str) -> dict | None:
     if hit and hit[1] == fp and time.time() - hit[0] < ACCOUNT_TTL:
         return hit[2]
     outcome, acct = await _channel_probe(channel, token)
-    if outcome in ("ok", "invalid"):
-        _account_cache[channel] = (time.time(), fp, acct)
+    if outcome not in ("ok", "invalid"):
+        # unreachable / rate-limited is no verdict on the token (an API this host can't reach, e.g. Telegram here): the
+        # last known account stands and the probe waits out the TTL too, so the rail never pays the timeout per load
+        acct = hit[2] if hit and hit[1] == fp else None
+    _account_cache[channel] = (time.time(), fp, acct)
     return acct
 
 

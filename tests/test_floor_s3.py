@@ -165,6 +165,21 @@ def main(tmp: Path, url: str):
         and j["whatsapp"]["account"] == "…0042", j["whatsapp"])
     body = json.dumps(j)
     arm("E6: the status answer carries no token", clean(body, TG2) and clean(body, DC))
+    # an API this host can't reach (Telegram from some networks): the last known account stands and is cached like a
+    # verdict, so the rail never waits out the probe's timeout on every load
+    probes = []
+    obs._PROBE_TRANSPORT = httpx.MockTransport(lambda req: (probes.append(str(req.url.host)), upstream(req))[1])
+    for k, (_, fp, acct) in list(obs._account_cache.items()):
+        obs._account_cache[k] = (0.0, fp, acct)          # expired: the next load probes again
+    mode["v"] = "unreachable"
+    j1 = {x["channel"]: x for x in cl.get("/api/channels", headers=O).json()}
+    n1 = len(probes)
+    j2 = {x["channel"]: x for x in cl.get("/api/channels", headers=O).json()}
+    arm("E7: an unreachable API keeps the last known account, and the next load does not probe again",
+        j1["telegram"]["account"] == "@astryx_bot" and j2["telegram"]["account"] == "@astryx_bot" and n1 > 0 and len(probes) == n1,
+        (j1["telegram"].get("account"), n1, len(probes)))
+    mode["v"] = "ok"
+    obs._PROBE_TRANSPORT = httpx.MockTransport(upstream)
     obs._bridge = lambda ch: {"unit": f"astryx-{ch}.service", "active": False, "started": 0.0, "health": None}
     j = {x["channel"]: x for x in cl.get("/api/channels", headers=O).json()}
     arm("E7: a bridge never started: ACTIVATION NEEDED, the deploy-and-enable command",
