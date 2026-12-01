@@ -396,6 +396,9 @@ run "derived graph DBs match their declared design" "$PY" tests/test_social_age_
 # .env PG_CONTAINER, else arun-pg; every docker fallback sources it. The server's design is the runtime's (arun doctor).
 # Scratch dirs only, no docker.
 run "pgcontainer: the container is the runtime's" bash tests/test_pgcontainer.sh
+# The runtime node: a host whose runtime is configured (ARUN_DSN) hands that DSN to arun's installer, which then never
+# runs compose against the live server; and backup keeps the runtime's host config (~/.arun). Scratch world, no docker.
+run "runtime node: a configured runtime's server is passed through, never recreated; its config is backed up" bash tests/test_runtime_node.sh
 # the restore seam (#5497): an empty data dir's initdb holds the server env's placeholder while the restored ~/.pgpass holds
 # the real value. pg_role_sync sets the role FROM the pgpass value (client-side SCRAM verifier; RED control on a throwaway
 # role), and the drill walks docs/restore.md on a throwaway server from the declared image with a small fixture dump.

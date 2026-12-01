@@ -595,6 +595,7 @@ _chk_tools() { command -v node >/dev/null && command -v python3 >/dev/null \
   && command -v tmux >/dev/null && command -v claude >/dev/null \
   && { command -v docker >/dev/null || command -v psql >/dev/null; }; }
 
+# >>> runtime
 # ── the runtime: astryx is a CLIENT of arun, the agents runtime, which installs first and owns what it installs
 # (Rust, Node, the Claude harness, the Postgres server and its design, its own database, arun.service). astryx pins the
 # version it speaks to, and asks the runtime for the rest (`arun database`, `arun client`), never doing its part.
@@ -627,8 +628,13 @@ _act_runtime() {
     mkdir -p "${src%/*}" && git clone -q --depth 1 --branch "$ARUN_VERSION" "$ARUN_REPO" "$src" || return 1
   fi
   [ -f "$src/install.sh" ] || { say "arun $ARUN_VERSION carries no install.sh (a runtime older than astryx's client layer)"; return 1; }
-  ARUN_REF="$ARUN_VERSION" bash "$src/install.sh"
+  # a runtime already configured on this host (ARUN_DSN in its environment or arun.env) keeps its server: the installer
+  # gets that DSN and takes its "operator's server, no container" branch, never a compose run against a live data dir
+  local dsn; dsn=$(arun_env ARUN_DSN)
+  if [ -n "$dsn" ]; then ARUN_DSN="$dsn" ARUN_REF="$ARUN_VERSION" bash "$src/install.sh"
+  else ARUN_REF="$ARUN_VERSION" bash "$src/install.sh"; fi
 }
+# <<< runtime
 
 _chk_pg() { [ -f .env ] && grep -q '^ASTRYX_DSN=' .env; }
 _act_pg() {

@@ -120,6 +120,16 @@ done
 # identity), so this adds a credential to an artifact that was already credential-grade.
 home_files=""
 [ -f "$HOME/.pgpass" ] && home_files=".pgpass"
+# The runtime's host config (its server and settings are the runtime's, but nothing regenerates these files): arun.env
+# (ARUN_DSN, the hub, the container's name), the server's compose env (cutover-pg.env on a host cut over to the runtime's
+# recipe, pg.env from arun's install.sh). Each where it exists; secrets-grade, handled as .pgpass is. $HOME-relative:
+# ARUN_HOME outside $HOME is not captured here.
+_arun_home=${ARUN_HOME:-$HOME/.arun}
+case "$_arun_home" in "$HOME"/*)
+  for f in arun.env cutover-pg.env pg.env; do
+    [ -f "$_arun_home/$f" ] && home_files="${home_files:+$home_files }${_arun_home#"$HOME"/}/$f"
+  done ;;
+esac
 # `--list-state` prints exactly what this script WOULD capture and exits. It exists so
 # tests/test_backup_inputs.py can ask the emitter rather than re-parse it: the oracle
 # derives what SHOULD be captured from `git status --ignored` minus a regenerable manifest
