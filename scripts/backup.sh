@@ -123,11 +123,11 @@ home_files=""
 # The runtime's host config (its server and settings are the runtime's, but nothing regenerates these files): arun.env
 # (ARUN_DSN, the hub, the container's name), the server's compose env (`arun config get ARUN_PG_ENV_FILE`, pg.env from
 # arun's install.sh) and cutover-pg.env (a host cut over to the runtime's recipe), each where it exists; secrets-grade,
-# handled as .pgpass is. Paths are the runtime's answer (`arun config get ARUN_HOME`); arun not answering (cron's PATH
-# without it, or older than 1.7.1): the environment's ARUN_HOME, else ~/.arun, so custody never lapses with the binary.
+# handled as .pgpass is. Paths: the configured ones (arun_cfg: with or without arun, one answer), else arun's defaults,
+# else (arun can't be asked) ~/.arun, so custody never lapses with the binary.
 # $HOME-relative: a file outside $HOME is not captured here.
-_arun_home=$(arun_cfg ARUN_HOME) || _arun_home=${ARUN_HOME:-$HOME/.arun}
-_pg_env=$(arun_cfg ARUN_PG_ENV_FILE) || _pg_env=$_arun_home/pg.env
+_arun_home=$(arun_cfg ARUN_HOME || arun_default ARUN_HOME) || _arun_home=$HOME/.arun
+_pg_env=$(arun_cfg ARUN_PG_ENV_FILE || arun_default ARUN_PG_ENV_FILE) || _pg_env=$_arun_home/pg.env
 for f in "$_arun_home/arun.env" "$_arun_home/cutover-pg.env" "$_pg_env"; do
   case "$f" in "$HOME"/*) [ -f "$f" ] && home_files="${home_files:+$home_files }${f#"$HOME"/}" ;; esac
 done

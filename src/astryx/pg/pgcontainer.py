@@ -1,6 +1,6 @@
 """astryx · pgcontainer — the postgres container's name for python, asked of its ONE source, scripts/pgcontainer.sh
-(PG_CONTAINER in the environment, else `arun config get ARUN_PG_CONTAINER`, else arun's files, else PG_CONTAINER in the
-org's .env, else arun-pg).
+(PG_CONTAINER in the environment, else the runtime's configured ARUN_PG_CONTAINER, else PG_CONTAINER in the org's .env,
+else the runtime's default).
 Never a second copy of the rule: the shell file is sourced and its answer read back."""
 from __future__ import annotations
 

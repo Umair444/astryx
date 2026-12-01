@@ -19,7 +19,7 @@ resolve() { local d=$1; shift
 arm() { if [ "$2" = "$3" ]; then echo "  PASS  $1"; else echo "  FAIL  $1  [got '$2', want '$3']"; FAIL=1; fi; }
 mkdir -p "$T/org" "$T/home" "$T/arun"
 
-arm "nothing configured: the runtime's own default, as the runtime answers it (not a copy of it)" \
+arm "nothing configured anywhere: the runtime's own default, as the runtime answers it (not a copy of it)" \
   "$(resolve "$T/org" FAKE_ARUN_PG_DEFAULT=rt-default-pg)" rt-default-pg
 printf '# arun config\nARUN_DSN=postgres://arun@127.0.0.1:5432/arun\nARUN_PG_CONTAINER=rt-pg\n' > "$T/arun/arun.env"
 arm "the runtime names its container (arun.env): that name" "$(resolve "$T/org")" rt-pg
@@ -42,6 +42,40 @@ arm "nothing names one and arun can't be asked: arun-pg (another key ending in P
 rm -f "$T/arun/arun.env" "$T/org/.env"
 arm "under set -e with no arun anywhere (cron, sudo -i, HOME unset): sourcing never fails the caller" \
   "$(cd "$T/org" && env -i PATH=/usr/bin:/bin ARUN_BIN="$T/none" bash -euc '. "$0"; printf %s "$PG_CONTAINER"' "$REPO/scripts/pgcontainer.sh" 2>/dev/null; echo " rc=$?")" "arun-pg rc=0"
+
+# (a) arun answers, its arun.env names only the DSN, the org's .env names a container: the org's .env (arun's DEFAULT
+# never beats an org's own setting; the reviewer measured arun-pg here with arun on PATH)
+mkdir -p "$T/a/arun" "$T/a/org"; printf 'ARUN_DSN=postgres://arun@127.0.0.1:5432/arun\n' > "$T/a/arun/arun.env"
+printf 'PG_CONTAINER=org-pg\n' > "$T/a/org/.env"
+arm "(a) arun present, arun.env DSN-only, org .env names org-pg → org-pg" "$(resolve "$T/a/org" ARUN_HOME="$T/a/arun")" org-pg
+
+# (b) AGREEMENT: the same fixture, resolved with arun answering (the fake, the real one when ARUN_TEST_BIN names it), with
+# arun absent, and with an arun too old to answer, gives ONE answer: the container, the image (arun_cfg ARUN_PG_IMAGE)
+# and the hub (arun_cfg ARUN_HUB, the input of ARUN_HUB_URL)
+ask() { local d=$1; shift   # ask <fixture dir> [VAR=value …] → "container|image|hub"
+  (cd "$d/org" && env -i PATH=/usr/bin:/bin HOME="$T/home" ARUN_HOME="$d/arun" "$@" bash -c '. "$0"
+    printf "%s|%s|%s" "$PG_CONTAINER" "$(arun_cfg ARUN_PG_IMAGE || true)" "$(arun_cfg ARUN_HUB || true)"' "$REPO/scripts/pgcontainer.sh"); }
+fx() { mkdir -p "$T/fx$1/arun" "$T/fx$1/org"; printf '%b' "$2" > "$T/fx$1/arun/arun.env"; printf '%b' "$3" > "$T/fx$1/org/.env"; }
+fx 1 '' ''
+fx 2 'ARUN_DSN=postgres://arun@127.0.0.1:5432/arun\n' 'PG_CONTAINER=org-pg\n'
+fx 3 'ARUN_PG_CONTAINER=rt-pg\nARUN_PG_IMAGE=img:1\nARUN_HUB=127.0.0.1:9999\n' 'PG_CONTAINER=org-pg\n'
+fx 4 'ARUN_PG_CONTAINER=rt-pg\n' ''
+bins=("ARUN_BIN=$FAKE" "ARUN_BIN=$T/none" "ARUN_BIN=$FAKE FAKE_ARUN_NO_CONFIG=1")
+[ -n "${ARUN_TEST_BIN:-}" ] && [ -x "$ARUN_TEST_BIN" ] && bins+=("ARUN_BIN=$ARUN_TEST_BIN")
+for n in 1 2 3 4; do for extra in "" "ARUN_PG_IMAGE=env-img:2"; do
+  first=""; same=1; seen=""
+  for b in "${bins[@]}"; do
+    # shellcheck disable=SC2086
+    got=$(ask "$T/fx$n" $b $extra); seen="$seen [${b##*/}: $got]"
+    [ -z "$first" ] && first=$got; [ "$got" = "$first" ] || same=0
+  done
+  arm "(b) agreement, fixture $n${extra:+ + $extra}: one answer with arun answering, absent, too old${ARUN_TEST_BIN:+, real}" \
+    "$same" 1
+  [ "$same" = 1 ] || echo "        $seen"
+done; done
+arm "(b) …fixture 1 (nothing configured): arun-pg, no image, no hub (never arun's default hub)" "$(ask "$T/fx1" ARUN_BIN="$FAKE")" "arun-pg||"
+arm "(b) …fixture 2: the org's container" "$(ask "$T/fx2" ARUN_BIN="$FAKE")" "org-pg||"
+arm "(b) …fixture 3: the runtime's configured container, image and hub" "$(ask "$T/fx3" ARUN_BIN="$FAKE")" "rt-pg|img:1|127.0.0.1:9999"
 
 # the contract the fake stands in for, against a real arun when one is named (1.7.1+: `arun config get`)
 if [ -n "${ARUN_TEST_BIN:-}" ] && [ -x "$ARUN_TEST_BIN" ]; then

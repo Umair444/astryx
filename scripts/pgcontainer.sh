@@ -1,31 +1,42 @@
 # astryx · pgcontainer — the ONE name of the postgres container, for every script that falls back to `docker exec` when the
 # host has no psql/pg_dump (init.sh, backup.sh, restore_verify.sh, restore_drill.sh) and for the python that asks it
-# (astryx.pg.pgcontainer). The server is the runtime's, so the name is the runtime's, asked of the runtime itself
-# (`arun config get`, which knows its environment, its arun.env and its defaults). Sourced, never run, often under
-# `set -e`: nothing here may fail the caller. A backup never depends on the runtime it backs up, so an arun that is
-# absent or can't answer (cron's PATH, a version before `arun config`) falls through to the files. The first wins:
+# (astryx.pg.pgcontainer), and the runtime-client helpers every astryx script uses to read a runtime setting. Sourced,
+# never run, often under `set -e`: nothing here may fail the caller. A backup never depends on the runtime it backs up,
+# and the answer never depends on whether arun is on PATH: what the operator CONFIGURED (the environment, arun.env) is
+# read the same way with arun (`arun config`, its source not `default`) or without it (the files); arun's DEFAULTS come
+# last, after the org's own setting. The first that names one wins:
 #   1. PG_CONTAINER in the environment: a caller's deliberate choice (restore_drill.sh's scratch server)
-#   2. `arun config get ARUN_PG_CONTAINER` (its default included)
-#   3. arun not answering: ARUN_PG_CONTAINER in the environment, else in ${ARUN_HOME:-~/.arun}/arun.env
-#   4. PG_CONTAINER in the org's .env (callers cd to the checkout first; under sudo or cron the environment is empty, 11-13)
-#   5. arun-pg, the runtime's default (the one copy, for when the runtime can't be asked)
+#   2. the runtime's configured ARUN_PG_CONTAINER (arun_cfg)
+#   3. PG_CONTAINER in the org's .env (callers cd to the checkout first; under sudo or cron the environment is empty, 11-13)
+#   4. the runtime's default: arun's own answer (arun_default), else arun-pg when arun can't be asked
 # _arun: the runtime's binary: $ARUN_BIN, else arun on PATH, else where arun's install.sh puts it (cron/sudo PATH lacks it)
 _arun() { local b=${ARUN_BIN:-}
   [ -n "$b" ] || b=$(command -v arun 2>/dev/null) || b=${ARUN_INSTALL_ROOT:-${CARGO_HOME:-${HOME:-}/.cargo}}/bin/arun
   [ -x "$b" ] || return 127
   "$b" "$@"; }
-# arun_env <KEY>: the setting from the files arun reads (the environment, else arun.env), no defaults: the fallback reader
+# arun_src <KEY>: where the runtime's value comes from, as `arun config` says it (env | arun.env | default; empty: unset).
+# rc 2: arun can't answer (absent, or older than `arun config`).
+arun_src() { local out; out=$(_arun config 2>/dev/null) || return 2
+  printf '%s\n' "$out" | sed -n "s/^$1=.*  # \([a-z.]*\): .*/\1/p"; }   # one line per key: no head (a bare PATH lacks it)
+# arun_env <KEY>: the setting from the files arun reads (the environment, else arun.env), no defaults: the reader for when
+# arun can't answer, and arun's own precedence
 arun_env() { local v; eval "v=\${$1:-}"
   [ -n "$v" ] || v=$(sed -n "s/^$1=//p" "${ARUN_HOME:-${HOME:-}/.arun}/arun.env" 2>/dev/null | tail -1)
   printf '%s' "$v"; [ -n "$v" ]; }
-# arun_cfg <KEY>: one runtime setting, asked of arun (`arun config get`, defaults included); arun not answering → arun_env.
-# Empty with rc 1 when neither names it.
-arun_cfg() { local v; v=$(_arun config get "$1" 2>/dev/null) && [ -n "$v" ] || v=$(arun_env "$1"); printf '%s' "$v"; [ -n "$v" ]; }
+# arun_cfg <KEY>: the value the operator CONFIGURED for the runtime, never a default; rc 1 and nothing when none is.
+# Asked of arun when it answers, read from the files when it can't: one answer either way.
+arun_cfg() { local src rc=0; src=$(arun_src "$1") || rc=$?
+  if [ "$rc" = 2 ]; then arun_env "$1"; return; fi
+  [ -n "$src" ] && [ "$src" != default ] || return 1
+  local v; v=$(_arun config get "$1" 2>/dev/null) || return 1; printf '%s' "$v"; [ -n "$v" ]; }
+# arun_default <KEY>: arun's own default for KEY, when arun answers and nothing configures it; rc 1 otherwise
+arun_default() { [ "$(arun_src "$1" 2>/dev/null || true)" = default ] || return 1; _arun config get "$1" 2>/dev/null; }
 if [ -z "${PG_CONTAINER:-}" ]; then
   PG_CONTAINER=$(arun_cfg ARUN_PG_CONTAINER || true)
   if [ -z "$PG_CONTAINER" ] && [ -r .env ]; then PG_CONTAINER=$(sed -n 's/^PG_CONTAINER=//p' .env | tail -1 || true); fi
+  [ -n "$PG_CONTAINER" ] || PG_CONTAINER=$(arun_default ARUN_PG_CONTAINER || true)
 fi
-PG_CONTAINER="${PG_CONTAINER:-arun-pg}"
+PG_CONTAINER="${PG_CONTAINER:-arun-pg}"   # arun can't be asked: its default, the one copy
 pg_dsn_user() { local d="${1#*://}"; d="${d%%@*}"; printf '%s\n' "${d%%:*}"; }
 pg_dsn_db()   { local d="${1##*/}"; printf '%s\n' "${d%%\?*}"; }
 pg_exec()     { docker exec -i "$PG_CONTAINER" "$@"; }

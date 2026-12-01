@@ -20,8 +20,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 DRILL = REPO / "scripts" / "restore_drill.sh"
-# the stub arms ask tests/fake_arun.sh for the declared image (`arun config get ARUN_PG_IMAGE`), never the host's arun
-FAKE_ARUN = {"ARUN_BIN": str(REPO / "tests" / "fake_arun.sh"), "ARUN_HOME": "/nonexistent/fake-arun-home"}   # no arun.env: its defaults
+# the stub arms run with tests/fake_arun.sh as the runtime (never the host's arun), its image CONFIGURED (fx/pg:1, in the
+# environment, as an operator sets it): the declared image the drill asks for with arun_cfg
+FAKE_ARUN = {"ARUN_BIN": str(REPO / "tests" / "fake_arun.sh"), "ARUN_HOME": "/nonexistent/fake-arun-home",
+             "ARUN_PG_IMAGE": "fx/pg:1"}
 fails = []
 
 
@@ -108,13 +110,14 @@ check("…including 3, roles NOT VERIFIED on the newest dump", re.search(r"\n\s*
       block)
 
 print("live (a small dump, drilled):")
-# the declared image is the runtime's (`arun config get ARUN_PG_IMAGE`), asked as the drill asks it (scripts/pgcontainer.sh)
-image = subprocess.run(["bash", "-c", '. scripts/pgcontainer.sh && arun_cfg ARUN_PG_IMAGE'], cwd=REPO,
-                       capture_output=True, text=True, timeout=10).stdout.strip() or None   # None: arun did not answer
+# the drill's image, chosen as the drill chooses it: the runtime's configured ARUN_PG_IMAGE, else the server's own image
+image = subprocess.run(["bash", "-c", '. scripts/pgcontainer.sh; arun_cfg ARUN_PG_IMAGE '
+                        '|| docker inspect -f "{{.Config.Image}}" "$PG_CONTAINER" 2>/dev/null'], cwd=REPO,
+                       capture_output=True, text=True, timeout=20).stdout.strip() or None
 have = bool(image) and shutil.which("docker") and subprocess.run(["docker", "image", "inspect", image],
                                                                  capture_output=True, timeout=20).returncode == 0
 if not have:
-    print(f"  SKIP  live: no docker or no {image or 'declared image (arun did not answer)'} here")
+    print(f"  SKIP  live: no docker or no {image or 'configured image, nor a running server container'} here")
     print(f"\n{'FAIL' if fails else 'SKIP (partial)'}")
     sys.exit(1 if fails else 77)
 

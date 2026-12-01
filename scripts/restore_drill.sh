@@ -26,13 +26,13 @@ cd "$(dirname "$0")/.."
 . scripts/pgcontainer.sh
 dump=${1:?usage: restore_drill.sh <backups/astryx-*.dump>}   # org-home: a usage message; the dump path is the caller's
 PY=venv/bin/python
-IMAGE=$(arun_cfg ARUN_PG_IMAGE || true)   # the runtime's declared image, asked of the runtime (empty: arun does not answer)
+IMAGE=$(arun_cfg ARUN_PG_IMAGE || true)   # the image the operator configured for the runtime (with or without arun: one answer)
 
 notrun() { echo "  ✗ restore-drill: NOT RUN: $1. The empty-data-dir restore path is UNPROVEN." >&2; exit 2; }
 command -v docker >/dev/null || notrun "no docker on this host"
-# no declared image (arun does not answer), or it is absent here (a host whose live postgres predates the runtime): drill on the image this host's postgres
+# no configured image (then the server's own image IS the declared one: no copy of arun's default), or it is absent here (a host whose live postgres predates the runtime): drill on the image this host's postgres
 # container actually runs, the path a recovery here would take, and its initdb ✓ line names both (seed 14901).
-DECLARED=${IMAGE:-(arun did not answer)}; FROM=""
+DECLARED=${IMAGE:-(none configured)}; FROM=""
 if [ -z "$IMAGE" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   IMAGE=$(docker inspect -f '{{.Config.Image}}' "$PG_CONTAINER" 2>/dev/null)
   { [ -n "$IMAGE" ] && docker image inspect "$IMAGE" >/dev/null 2>&1; } \
