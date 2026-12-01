@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/Umair444/astryx/main/install.sh | bash
 #   curl -fsSL https://raw.githubusercontent.com/Umair444/astryx/main/install.sh | bash -s -- --dry-run
 #
-# It checks for git, python>=3.12, pipx, node>=20, tmux, docker and the Claude Code CLI, offers to install what's missing
+# It checks for git, python>=3.12, pipx, node>=20, tmux, a C compiler, docker and the Claude Code CLI, offers to install what's missing
 # (each sudo line is shown before it runs), installs astryx, then hands over to `astryx init` (or ./init.sh until the
 # CLI ships). Safe to re-run: every step checks first and only does what's missing.
 #
@@ -104,6 +104,9 @@ pkg_names() {
     dnf:node|zypper:node) echo "nodejs npm" ;;
     brew:node)      echo node ;;
     pacman:docker)  echo "docker docker-compose" ;;
+    apt:cc)         echo build-essential ;;
+    dnf:cc|zypper:cc) echo "gcc make" ;;
+    pacman:cc)      echo base-devel ;;
     *)              echo "" ;;
   esac
 }
@@ -153,6 +156,14 @@ _tty_run() { if { : </dev/tty; } 2>/dev/null; then run "$@" </dev/tty; else run 
 # ── the checks ──────────────────────────────────────────────────────────────────────────────────────────────────
 need_simple() {   # git, tmux: present or offered
   if command -v "$1" >/dev/null 2>&1; then ok "$1"; else warn "$1 missing"; pkg_install "$1" || true; fi
+}
+
+# the runtime (arun) is built from source on first install, and Rust links with the system C toolchain
+check_cc() {
+  if command -v cc >/dev/null 2>&1 || [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/arun" ]; then ok "C compiler (or the runtime already built)"; return 0; fi
+  warn "C compiler missing (the runtime builds from source)"
+  if [ "$OS" = macos ]; then MISSING+=("cc: xcode-select --install"); return 0; fi
+  pkg_install cc || true
 }
 
 PY=""
@@ -407,6 +418,7 @@ EOF
   check_pipx
   check_node
   need_simple tmux
+  check_cc
   check_docker
   check_claude
 

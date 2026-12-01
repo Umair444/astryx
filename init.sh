@@ -4,6 +4,9 @@
 #        ./init.sh doctor     check everything; every ✗ line carries its fix
 # Day to day, use the `astryx` command this writes (src/astryx/cli.py, `astryx --help`); it calls this script.
 set -euo pipefail
+# the account the org runs as (every unit's User=): a shell without USER (docker exec, cron, some sudo) still has one;
+# unset, every generated unit was an empty file under set -u, and judged current
+USER=${USER:-$(id -un)}; export USER
 # >>> self dir
 # Start in the REPO however this was invoked. Through a link (an old ~/.local/bin/astryx → <repo>/init.sh), $0 is the
 # LINK, so `cd "$(dirname "$0")"` landed in ~/.local/bin and every `astryx <verb>` ran outside the repo (a2 #39198).
@@ -843,8 +846,9 @@ _act_law() { cp local.template.md local.md; say "created local.md from the templ
 # succeeding (not reachability). A human logs in; halt-report, converge around it.
 # env -u ASTRYX_AGENT: the probe's claude runs the Stop hook (hooks/step.py), which with an inherited agent name
 # wrote a fake 'reply with exactly: ok' turn + steps to prod under the caller's name (a2 #53059); unnamed, it writes nothing.
-_chk_login() { [ -n "$(printf 'reply with exactly: ok' | env -u ASTRYX_AGENT timeout 30 claude -p --model haiku \
-  --strict-mcp-config --tools "" 2>/dev/null)" ]; }
+# Green is rc 0 AND an answer: logged out, claude -p prints "Not logged in · Please run /login" on STDOUT and exits 1.
+_chk_login() { local o; o=$(printf 'reply with exactly: ok' | env -u ASTRYX_AGENT timeout 30 claude -p --model haiku \
+  --strict-mcp-config --tools "" 2>/dev/null) && [ -n "$o" ]; }
 
 # >>> aruninit
 # astryx's settings in the runtime's own config (arun.env, through `arun init`): the org's homes among the roots an
@@ -1071,7 +1075,7 @@ RECONCILE_NODES=(
   "aruninit|interior" "aruntok|interior"
   "units|interior" "law|interior" "prehook|interior" "ccompact|interior" "prreview|interior" "androidlic|halt"
   "android|interior" "phonesweep|interior" "winidle|interior" "agentheal|interior" "orgbackup|interior" "influence|interior" "usageidle|interior" "connsweep|interior" "latefail|interior" "upstreamprs|interior" "login|halt"
-  "seed|interior" "prompt|interior")
+  "seed|interior:login" "prompt|interior")
 
 # >>> trigger reinstall
 # The shipped triggers init.sh installs, name|node. `./init.sh --reinstall N` is the owner's exit from a DEFERRED name
@@ -1118,8 +1122,10 @@ reconcile() {
     local total=$((${#RECONCILE_NODES[@]} + 1)) green=1   # +1: tools, asserted below
     local interior_red=0 acted=0 boundary_red=""
     for entry in "${RECONCILE_NODES[@]}"; do
-      local name=${entry%%|*} class=${entry##*|}
+      local name=${entry%%|*} class=${entry##*|} after=""
+      [[ $class == *:* ]] && { after=${class#*:}; class=${class%%:*}; }   # class:<node> = acts only once <node> is green
       if _chk_"$name" >/dev/null 2>&1; then green=$((green + 1)); continue; fi
+      if [ -n "$after" ] && [[ " $boundary_red " == *" $after "* ]]; then boundary_red="$boundary_red $name(waits-on-$after)"; continue; fi
       case "$class" in
         interior)
           _act_"$name" || true
@@ -1134,6 +1140,7 @@ reconcile() {
       esac
     done
     say "reconcile pass $pass — $green/$total green"
+    RECONCILE_BOUNDARY=$boundary_red
     if [ "$interior_red" -eq 0 ]; then
       [ -n "$boundary_red" ] && say "boundary (yours to resolve — the org can't drive these):$boundary_red"
       return 0
@@ -1204,8 +1211,11 @@ setup() {
   inst=$(_enable_list units $(ls units 2>/dev/null))
   echo; say "next:"
   say "  1. install the services (sudo, once; residents.service brings every agent back after a reboot):"
-  say "       sudo ./scripts/deploy.sh units${inst:+ && sudo systemctl enable --now$inst}"
-  if _chk_seed; then
+  say "       sudo $PWD/scripts/deploy.sh units${inst:+ && sudo systemctl enable --now$inst}"
+  if [[ " ${RECONCILE_BOUNDARY:-} " == *" login "* ]]; then
+    say "  2. log in to Claude Code (yours: a human logs in once): run  claude  , follow /login, then quit it (/exit);"
+    say "     then ./init.sh again (in $PWD): it starts the seed, which onboards you"
+  elif _chk_seed; then
     say "  2. talk to the seed, which onboards you (your law, agents, channels, network, first goals):"
     say "       tmux attach -t ax-seed        # detach: Ctrl-b d"
   else
@@ -1285,12 +1295,12 @@ if [ "${1:-}" = "doctor" ]; then
     _login_err=$(mktemp); _login_rc=0
     _login_out=$(printf 'reply with exactly: ok' | env -u ASTRYX_AGENT timeout 30 claude -p --model haiku \
          --strict-mcp-config --tools "" 2>"$_login_err") || _login_rc=$?
-    if [ -n "$_login_out" ]; then
+    if [ "$_login_rc" -eq 0 ] && [ -n "$_login_out" ]; then
       ok "claude login: an authenticated model call succeeds"
     elif [ "$_login_rc" -eq 124 ]; then
       bad "claude did not respond within 30s — transient (network/throttle/load), NOT proven a login problem; re-run doctor to confirm"
     else
-      bad "claude reachable but the authenticated call was REJECTED ($(head -1 "$_login_err" 2>/dev/null)) — likely token missing/expired, run 'claude' then /login"
+      bad "claude is not logged in, or its login was REJECTED ($( { head -1 "$_login_err"; printf '%s\n' "$_login_out"; } 2>/dev/null | grep -m1 .)) — run 'claude' once and log in (/login)"
     fi
     rm -f "$_login_err"
   fi

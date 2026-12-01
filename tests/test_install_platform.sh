@@ -133,6 +133,7 @@ has   "(D3) git via apt, the sudo line shown" "$out" '$ sudo apt-get install -y 
 has   "(D3) python 3.12+ with venv" "$out" '$ sudo apt-get install -y python3 python3-venv python3-pip'
 has   "(D3) node 22 from NodeSource (distro node is too old)" "$out" "deb.nodesource.com/setup_22.x | sudo -E bash -"
 has   "(D3) tmux" "$out" '$ sudo apt-get install -y tmux'
+has   "(D3) a C compiler (the runtime builds from source)" "$out" '$ sudo apt-get install -y build-essential'
 has   "(D3) docker-ce inside WSL, recommended" "$out" "WSL: installing docker-ce inside WSL (simplest; no Docker Desktop needed)"
 has   "(D3) docker via Docker's convenience script" "$out" '$ bash -c curl -fsSL https://get.docker.com | sudo sh'
 has   "(D3) Claude Code via the official native installer" "$out" '$ bash -c curl -fsSL https://claude.ai/install.sh | bash'

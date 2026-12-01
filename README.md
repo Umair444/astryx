@@ -27,14 +27,14 @@ astryx is a client of [arun](https://github.com/Umair444/agents-runtime), the ag
 first and owns its dependencies (Rust, Node, the Claude harness), the Postgres server and its own service; astryx
 layers channels, the wire, the observatory and federation on top.
 
-**Linux, macOS, or inside WSL2:**
+**Linux, macOS, or inside WSL2**, as the user the org will run as:
 
 ```bash
-# 1. the runtime (its installer asks before downloading a toolchain; `arun doctor` green at the end)
-curl -fsSL https://raw.githubusercontent.com/Umair444/agents-runtime/main/install.sh | bash
-# 2. astryx (its init installs the pinned runtime too, if step 1 was skipped)
 curl -fsSL https://raw.githubusercontent.com/Umair444/astryx/main/install.sh | bash
 ```
+
+One line: it installs the machine's tools, then astryx, whose init installs the runtime at the version astryx pins
+(by the runtime's own installer, which asks before downloading Rust; a first build takes a few minutes).
 
 **Windows** (PowerShell; it sets up WSL2 + Ubuntu with systemd, then runs the line above inside it). *Not yet tested on a real Windows machine; reports welcome.*
 
@@ -42,8 +42,9 @@ curl -fsSL https://raw.githubusercontent.com/Umair444/astryx/main/install.sh | b
 irm https://raw.githubusercontent.com/Umair444/astryx/main/install.ps1 | iex
 ```
 
-The installer checks for git, python, node, tmux, docker and Claude Code, offers to install
-what's missing (showing every `sudo` line first), then starts your org. Add `-s -- --dry-run`
+The installer checks for git, python, node, tmux, docker, a C compiler and Claude Code, offers to install
+what's missing (showing every `sudo` line first), then starts your org. One step is yours: log in to Claude Code
+(`claude`, then `/login`); the end of the run says when. Add `-s -- --dry-run`
 after `bash` to see everything it would do without doing it. Safe to run again any time.
 
 > **Use a dedicated machine or VM.** ASTRYX agents get full control of the machine they run

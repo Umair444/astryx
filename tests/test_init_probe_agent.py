@@ -5,6 +5,7 @@ turn and steps to prod under the caller's name. No real claude, no database: a f
 whether it saw ASTRYX_AGENT.
 
   P1 _chk_login, run with ASTRYX_AGENT exported, reaches claude with it UNSET (and still reads the answer)
+  P3 logged out (claude -p prints "Not logged in · Please run /login" on stdout, rc 1): _chk_login is RED
   P2 static: every `claude -p` in init.sh runs under `env -u ASTRYX_AGENT` (a third probe added later is caught)
 """
 import os
@@ -41,6 +42,13 @@ with tempfile.TemporaryDirectory() as td:
         got = seen.read_text().strip() if seen.exists() else "(claude never ran)"
         check("P1 _chk_login reaches claude with ASTRYX_AGENT unset", got == "UNSET", got)
         check("P1 ...and still reads the answer (rc 0)", r.returncode == 0, f"rc {r.returncode} {r.stderr[-200:]}")
+        out = td / "out"
+        out.write_text("#!/bin/sh\ncat >/dev/null\necho 'Not logged in · Please run /login'\nexit 1\n")
+        out.chmod(0o755)
+        (td / "claude").unlink(); out.rename(td / "claude")
+        r = subprocess.run(["bash", "-c", m.group(0) + "\n_chk_login"], env=env, capture_output=True, text=True,
+                           timeout=60)
+        check("P3 logged out (the line on stdout, rc 1): _chk_login is red", r.returncode != 0, f"rc {r.returncode}")
 
 lines = [l for l in src.splitlines() if re.search(r"\bclaude (-p|--print)\b", l) and not l.lstrip().startswith("#")]
 bad = [l.strip() for l in lines if not re.search(r"env -u ASTRYX_AGENT\b[^|]*\bclaude (-p|--print)\b", l)]

@@ -26,14 +26,12 @@ from __future__ import annotations
 if not __package__:  # run by path: the checkout root goes first on sys.path so `astryx` resolves (goal 10224 S4)
     import sys as _sys, os as _os
     _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.realpath(__file__))))))
-from astryx.paths import repo_root  # noqa: E402
 
 import difflib
 import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(repo_root(__file__)))
 from astryx.core import channels, charter, orgname  # noqa: E402
 
 # (class, pattern, consumer file, the to_agent predicate that consumer runs). A CHANNEL's people come from the one

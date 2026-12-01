@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Oracle: init.sh's reconciler holds a node behind the boundary it needs, and the units' account is never empty.
+
+  R1 a halt node red (login), a node marked `interior:login` (seed) is not acted: it is reported as waiting on it,
+     and the pass still ends rc 0 (a boundary is the human's, not a stall)
+  R2 the halt node green: the same node is acted
+  R3 USER unset (docker exec, cron, some sudo): init.sh's preamble names the account (an empty User= wrote empty units)
+"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+INIT = Path(__file__).resolve().parent.parent / "init.sh"
+src = INIT.read_text()
+fails = []
+
+
+def check(name, ok, detail=""):
+    print(f"  {'PASS' if ok else 'FAIL'}  {name}" + (f"  [{detail}]" if detail and not ok else ""))
+    if not ok:
+        fails.append(name)
+
+
+m = re.search(r"^reconcile\(\) \{.*?^\}$", src, re.S | re.M)
+check("R0 reconcile() is defined", m is not None)
+nodes = re.search(r"^RECONCILE_NODES=\((.*?)\)", src, re.S | re.M)
+check("R0 the seed acts only once login is green", nodes is not None and '"seed|interior:login"' in nodes.group(1))
+
+
+def run(login_ok):
+    prog = f"""say() {{ echo "$*"; }}
+{m.group(0)}
+RECONCILE_NODES=("login|halt" "seed|interior:login")
+_chk_login() {{ {'true' if login_ok else 'false'}; }}
+_chk_seed() {{ [ -e "$T/seed" ]; }}
+_act_seed() {{ echo acted >> "$T/acts"; : > "$T/seed"; }}
+T=$(mktemp -d); reconcile; rc=$?; cat "$T/acts" 2>/dev/null; echo "BOUNDARY=[$RECONCILE_BOUNDARY]"; rm -rf "$T"; exit $rc"""
+    return subprocess.run(["bash", "-c", prog], capture_output=True, text=True, timeout=30)
+
+
+if m:
+    r = run(False)
+    check("R1 login red: the seed is not acted", "acted" not in r.stdout, r.stdout)
+    check("R1 ...it is named as waiting on login", "seed(waits-on-login)" in r.stdout and " login" in r.stdout, r.stdout)
+    check("R1 ...and the pass ends rc 0", r.returncode == 0, f"rc {r.returncode} {r.stdout[-200:]}")
+    r = run(True)
+    check("R2 login green: the seed is acted", "acted" in r.stdout and r.returncode == 0, r.stdout)
+
+pre = src.split("# >>> self dir", 1)[0]
+r = subprocess.run(["env", "-u", "USER", "bash", "-c", pre.replace("set -euo pipefail", "set -eu") + '\necho "U=$USER"'],
+                   capture_output=True, text=True, timeout=30)
+check("R3 USER unset: the preamble names the account", re.search(r"^U=\S+$", r.stdout, re.M) is not None,
+      r.stdout + r.stderr)
+
+print(f"\n{'FAIL' if fails else 'PASS'}: reconcile waits on its boundary; units name an account ({len(fails)} failing)")
+sys.exit(1 if fails else 0)
