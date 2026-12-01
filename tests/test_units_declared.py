@@ -45,6 +45,11 @@ def gen(files: dict, env_text: str = "OBS_KEY=x\n") -> dict:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text)
         (t / ".env").write_text(env_text)
+        # units() reads the wired channels through the org's venv: the tree gets one that runs THIS checkout's code
+        py = t / "venv" / "bin" / "python"
+        py.parent.mkdir(parents=True)
+        py.write_text(f'#!/bin/sh\nPYTHONPATH={REPO / "src"} exec {sys.executable} "$@"\n')
+        py.chmod(0o755)
         (t / "units.sh").write_text(block.group(0) + '\nUNITS_DIR=out units\necho "EXPECT=[${UNITS_EXPECT_DISABLED:-}]"\n')
         r = subprocess.run(["bash", "-euo", "pipefail", "units.sh"], cwd=t, capture_output=True, text=True,
                            env={"HOME": str(home), "USER": "tester", "PATH": "/usr/bin:/bin",
