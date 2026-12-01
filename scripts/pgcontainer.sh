@@ -11,7 +11,8 @@
 #   4. the runtime's default: arun's own answer (arun_default), else arun-pg when arun can't be asked
 # _arun: the runtime's binary: $ARUN_BIN, else arun on PATH, else where arun's install.sh puts it (cron/sudo PATH lacks it)
 _arun() { local b=${ARUN_BIN:-}
-  [ -n "$b" ] || b=$(command -v arun 2>/dev/null) || b=${ARUN_INSTALL_ROOT:-${CARGO_HOME:-${HOME:-}/.cargo}}/bin/arun
+  # the install root as RECORDED (arun.env, then the environment): an install to ~/.local is found under any PATH
+  [ -n "$b" ] || b=$(command -v arun 2>/dev/null) || b=$(arun_env ARUN_INSTALL_ROOT || printf '%s' "${CARGO_HOME:-${HOME:-}/.cargo}")/bin/arun
   [ -x "$b" ] || return 127
   "$b" "$@"; }
 # arun_src <KEY>: where the runtime's value comes from, as `arun config` says it (env | arun.env | default; empty: unset).

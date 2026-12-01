@@ -72,6 +72,17 @@ arm "R3: NO arun reachable: --list-state exits 0" "$rc" 0
 arm "R3: …and still lists the state, the runtime's config included" \
   "$(printf '%s\n' "$out" | grep -c '^\.arun/\(arun\|cutover-pg\|pg\)\.env$')" 3
 
+# R3b: the env file the runtime records may BE cutover-pg.env: each path is captured once
+printf 'ARUN_PG_ENV_FILE=%s\n' "$H/.arun/cutover-pg.env" > "$H/.arun/arun.env"
+arm "R3b: an env file that is cutover-pg.env is listed once, not twice" \
+  "$(list ARUN_BIN="$T/none" PATH=/usr/bin:/bin | grep -c '^\.arun/cutover-pg\.env$')" 1
+# R3c: the runtime's binary is found through the install root its arun.env RECORDS, under a PATH that lacks it
+mkdir -p "$H/inst/bin"; cp "$FAKE" "$H/inst/bin/arun"
+printf 'ARUN_INSTALL_ROOT=%s\n' "$H/inst" > "$H/.arun/arun.env"
+arm "R3c: _arun finds arun through arun.env's ARUN_INSTALL_ROOT (PATH without it)" \
+  "$(cd "$REPO" && env -i HOME="$H" PATH=/usr/bin:/bin bash -c '. scripts/pgcontainer.sh >/dev/null 2>&1; command -v _arun >/dev/null && _arun --version >/dev/null 2>&1 && echo found')" found
+: > "$H/.arun/arun.env"
+
 # R4: aruninit, in a scratch org whose venv python is the host's, reading this checkout's src
 ainit() { local c=$T/$1; shift; mkdir -p "$c/org/venv/bin" "$c/arun"
   printf '#!/bin/sh\nexec python3 -c "import sys; sys.path.insert(0, \\"%s\\"); exec(sys.argv[1])" "$2"\n' "$REPO/src" \

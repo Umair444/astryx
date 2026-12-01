@@ -129,6 +129,7 @@ home_files=""
 _arun_home=$(arun_cfg ARUN_HOME || arun_default ARUN_HOME) || _arun_home=$HOME/.arun
 _pg_env=$(arun_cfg ARUN_PG_ENV_FILE || arun_default ARUN_PG_ENV_FILE) || _pg_env=$_arun_home/pg.env
 for f in "$_arun_home/arun.env" "$_arun_home/cutover-pg.env" "$_pg_env"; do
+  case " $home_files " in *" ${f#"$HOME"/} "*) continue ;; esac      # once each (the env file may BE cutover-pg.env)
   case "$f" in "$HOME"/*) [ -f "$f" ] && home_files="${home_files:+$home_files }${f#"$HOME"/}" ;; esac
 done
 # `--list-state` prints exactly what this script WOULD capture and exits. It exists so
