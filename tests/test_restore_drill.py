@@ -20,6 +20,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 DRILL = REPO / "scripts" / "restore_drill.sh"
+# the stub arms ask tests/fake_arun.sh for the declared image (`arun config get ARUN_PG_IMAGE`), never the host's arun
+FAKE_ARUN = {"ARUN_BIN": str(REPO / "tests" / "fake_arun.sh"), "ARUN_HOME": "/nonexistent/fake-arun-home"}   # no arun.env: its defaults
 fails = []
 
 
@@ -31,7 +33,7 @@ def check(name, ok, detail=""):
 
 def run(path_dirs, dump="/dev/null", timeout=60):
     return subprocess.run(["bash", str(DRILL), dump], cwd=REPO, capture_output=True, text=True, timeout=timeout,
-                          env={**os.environ, "PATH": ":".join(path_dirs)})
+                          env={**os.environ, "PATH": ":".join(path_dirs), **FAKE_ARUN})
 
 
 print("not run:")
@@ -73,7 +75,8 @@ with tempfile.TemporaryDirectory() as td:
     def boot(super_file):
         seen.unlink(missing_ok=True)
         r = subprocess.run(["bash", str(DRILL), "/dev/null"], cwd=REPO, capture_output=True, text=True, timeout=60,
-                           env={**os.environ, "PATH": f"{stub}:{nodock}", "ASTRYX_PG_SUPER_FILE": str(super_file)})
+                           env={**os.environ, "PATH": f"{stub}:{nodock}", "ASTRYX_PG_SUPER_FILE": str(super_file),
+                                **FAKE_ARUN})
         users = [a.split("=", 1)[1] for a in (seen.read_text().split() if seen.exists() else []) if a.startswith("POSTGRES_USER=")]
         return r, users
     r, users = boot(sup)
@@ -105,13 +108,13 @@ check("…including 3, roles NOT VERIFIED on the newest dump", re.search(r"\n\s*
       block)
 
 print("live (a small dump, drilled):")
-# the declared image is the runtime's (ARUN_PG_IMAGE), asked of the drill's own source, scripts/pgcontainer.sh
-image = subprocess.run(["bash", "-c", '. scripts/pgcontainer.sh && arun_env ARUN_PG_IMAGE'], cwd=REPO,
-                       capture_output=True, text=True, timeout=10).stdout.strip() or "arun/pg:18"   # the runtime's default
+# the declared image is the runtime's (`arun config get ARUN_PG_IMAGE`), asked as the drill asks it (scripts/pgcontainer.sh)
+image = subprocess.run(["bash", "-c", '. scripts/pgcontainer.sh && arun_cfg ARUN_PG_IMAGE'], cwd=REPO,
+                       capture_output=True, text=True, timeout=10).stdout.strip() or None   # None: arun did not answer
 have = bool(image) and shutil.which("docker") and subprocess.run(["docker", "image", "inspect", image],
                                                                  capture_output=True, timeout=20).returncode == 0
 if not have:
-    print(f"  SKIP  live: no docker or no {image} here")
+    print(f"  SKIP  live: no docker or no {image or 'declared image (arun did not answer)'} here")
     print(f"\n{'FAIL' if fails else 'SKIP (partial)'}")
     sys.exit(1 if fails else 77)
 

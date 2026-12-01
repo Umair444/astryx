@@ -599,12 +599,9 @@ _chk_tools() { command -v node >/dev/null && command -v python3 >/dev/null \
 # ── the runtime: astryx is a CLIENT of arun, the agents runtime, which installs first and owns what it installs
 # (Rust, Node, the Claude harness, the Postgres server and its design, its own database, arun.service). astryx pins the
 # version it speaks to, and asks the runtime for the rest (`arun database`, `arun client`), never doing its part.
-ARUN_VERSION=v1.7.0
+ARUN_VERSION=v1.7.1
 ARUN_REPO=${ARUN_REPO:-https://github.com/Umair444/agents-runtime}
-# the RUNTIME's binary: $ARUN_BIN, else arun on PATH, else where arun's install.sh puts it (it may not be on PATH yet)
-_arun() { local b=${ARUN_BIN:-}
-  [ -n "$b" ] || b=$(command -v arun 2>/dev/null) || b=${ARUN_INSTALL_ROOT:-${CARGO_HOME:-$HOME/.cargo}}/bin/arun
-  "$b" "$@"; }
+# _arun (the runtime's binary) and arun_cfg (`arun config get`): scripts/pgcontainer.sh, sourced above
 # green iff the pinned runtime is here and its own doctor is green
 _chk_runtime() { [ "$(_arun --version 2>/dev/null)" = "arun ${ARUN_VERSION#v}" ] && _arun doctor >/dev/null 2>&1; }
 # absent or another version: its source at the pinned tag (~/.arun/src), then ITS install.sh, which asks before it
@@ -628,9 +625,11 @@ _act_runtime() {
     mkdir -p "${src%/*}" && git clone -q --depth 1 --branch "$ARUN_VERSION" "$ARUN_REPO" "$src" || return 1
   fi
   [ -f "$src/install.sh" ] || { say "arun $ARUN_VERSION carries no install.sh (a runtime older than astryx's client layer)"; return 1; }
-  # a runtime already configured on this host (ARUN_DSN in its environment or arun.env) keeps its server: the installer
-  # gets that DSN and takes its "operator's server, no container" branch, never a compose run against a live data dir
-  local dsn; dsn=$(arun_env ARUN_DSN)
+  # a runtime already configured on this host keeps its server: the DSN the installed arun reads (its environment or
+  # arun.env) goes to the installer, which takes its "operator's server, no container" branch, never a compose run
+  # against a live data dir. No arun that answers (absent, or older than `arun config`): the installer inherits the
+  # environment's ARUN_DSN and, from 1.7.1, reads arun.env itself.
+  local dsn; dsn=$(arun_cfg ARUN_DSN || true)
   if [ -n "$dsn" ]; then ARUN_DSN="$dsn" ARUN_REF="$ARUN_VERSION" bash "$src/install.sh"
   else ARUN_REF="$ARUN_VERSION" bash "$src/install.sh"; fi
 }
@@ -847,22 +846,29 @@ _act_law() { cp local.template.md local.md; say "created local.md from the templ
 _chk_login() { [ -n "$(printf 'reply with exactly: ok' | env -u ASTRYX_AGENT timeout 30 claude -p --model haiku \
   --strict-mcp-config --tools "" 2>/dev/null)" ]; }
 
+# >>> aruninit
 # astryx's settings in the runtime's own config (arun.env, through `arun init`): the org's homes among the roots an
-# agent's workspace may lie under, and the hub's address (its own, else the default). Other orgs' roots are kept: the
-# runtime is the host's, one for every org on it. arun_env: scripts/pgcontainer.sh (sourced above).
-_chk_aruninit() { case ":$(arun_env ARUN_WORKSPACE_ROOTS):" in *":$PWD/homes:"*) ;; *) return 1 ;; esac; }
-_act_aruninit() { local roots hub; roots=$(arun_env ARUN_WORKSPACE_ROOTS); hub=$(arun_env ARUN_HUB)
-  mkdir -p homes; say "arun init: the org's homes ($PWD/homes) as a workspace root, the hub at ${hub:-127.0.0.1:8470}"
-  _arun init --hub "${hub:-127.0.0.1:8470}" --workspace-roots "${roots:+$roots:}$PWD/homes" >/dev/null; }
+# agent's workspace may lie under (other orgs' roots kept: the runtime is the host's), and the hub's address. A hub the
+# runtime has configured (environment or arun.env) is kept; on arun's DEFAULT the hub moves to astryx's declared one,
+# src/astryx/core/arun.py HUB_DEFAULT, because arun's default port is astryx's growbot port (org_units.json).
+_hub_source() { _arun config 2>/dev/null | sed -n 's/^ARUN_HUB=[^ ]*  # \([^:]*\):.*/\1/p'; }
+_astryx_hub() { venv/bin/python -c 'from urllib.parse import urlsplit; from astryx.core.arun import HUB_DEFAULT; print(urlsplit(HUB_DEFAULT).netloc)'; }
+_chk_aruninit() { [ "$(_hub_source)" != default ] || return 1
+  case ":$(arun_cfg ARUN_WORKSPACE_ROOTS):" in *":$PWD/homes:"*) ;; *) return 1 ;; esac; }
+_act_aruninit() { local roots hub src; roots=$(arun_cfg ARUN_WORKSPACE_ROOTS || true); src=$(_hub_source)
+  [ -n "$src" ] || { say "arun init: the runtime does not answer \`arun config\` (not installed, or older than 1.7.1)"; return 1; }
+  if [ "$src" = default ]; then hub=$(_astryx_hub) || return 1; else hub=$(arun_cfg ARUN_HUB) || return 1; fi
+  mkdir -p homes; say "arun init: the org's homes ($PWD/homes) as a workspace root, the hub at $hub"
+  _arun init --hub "$hub" --workspace-roots "${roots:+$roots:}$PWD/homes" >/dev/null; }
+# <<< aruninit
 
 # astryx's part of the runtime: two client tokens (the bridge's and the ears'), and the hub's address, into .env
 _chk_aruntok() { grep -q '^ARUN_CLIENT_TOKEN=.' .env 2>/dev/null && grep -q '^ARUN_EAR_TOKEN=.' .env 2>/dev/null; }
 _act_aruntok() { local t hub; say "arun: astryx's client tokens (the bridge's and the ears'), into .env"
   grep -q '^ARUN_CLIENT_TOKEN=.' .env || { t=$(_arun client astryx astryx) && [ -n "$t" ] && echo "ARUN_CLIENT_TOKEN=$t" | env_add; }
   grep -q '^ARUN_EAR_TOKEN=.' .env || { t=$(_arun client astryx astryx-ear) && [ -n "$t" ] && echo "ARUN_EAR_TOKEN=$t" | env_add; }
-  # the hub is where the runtime listens: ARUN_HUB in its arun.env, else its default
-  grep -q '^ARUN_HUB_URL=' .env || { hub=$(arun_env ARUN_HUB)
-    echo "ARUN_HUB_URL=http://${hub:-127.0.0.1:8470}/mcp" | env_add; }; }
+  # the hub is where the runtime says it listens (after aruninit: its configured hub)
+  grep -q '^ARUN_HUB_URL=' .env || { hub=$(arun_cfg ARUN_HUB_URL) && [ -n "$hub" ] && echo "ARUN_HUB_URL=$hub" | env_add; }; }
 
 # seed: interior but NON-PERSISTENT (the body can crash) → re-checked & re-spawned every
 # pass. spawn.sh is idempotent (has-session guard), so re-actuation is safe.
@@ -1297,8 +1303,8 @@ if [ "${1:-}" = "doctor" ]; then
     # the client's one check of the server: the container every docker fallback names (scripts/pgcontainer.sh) is there,
     # and is the runtime's (its arun.env names it); the server's design is the runtime's doctor's, never astryx's
     if command -v docker >/dev/null && [ -n "$(docker ps -q --filter "name=^${PG_CONTAINER}\$" 2>/dev/null)" ]; then
-      [ -n "$(arun_env ARUN_PG_CONTAINER)" ] && ok "postgres container $PG_CONTAINER (the runtime's)" \
-        || warn "postgres container $PG_CONTAINER runs, but the runtime records no ARUN_PG_CONTAINER (named by .env or the default)"
+      [ "$(arun_cfg ARUN_PG_CONTAINER)" = "$PG_CONTAINER" ] && ok "postgres container $PG_CONTAINER (the runtime's)" \
+        || warn "postgres container $PG_CONTAINER runs, but it is not the runtime's (\`arun config get ARUN_PG_CONTAINER\`: $(arun_cfg ARUN_PG_CONTAINER || echo no answer))"
     elif command -v docker >/dev/null; then
       warn "no running container $PG_CONTAINER (scripts/pgcontainer.sh's name): a docker fallback (no host psql/pg_dump) would fail"
     fi

@@ -6,7 +6,7 @@
 # the server env's POSTGRES_PASSWORD (the runtime's infra/pg recipe), a deliberate placeholder (a1 C1, #44307), while the restored ~/.pgpass holds the
 # real value. Every login fails until src/astryx/security/pg_role_sync.py reconciles them. This drill builds THAT world and walks
 # docs/restore.md's order through it:
-#   1. a throwaway container from the DECLARED image (the runtime's: ARUN_PG_IMAGE), an empty disk-backed docker volume (never
+#   1. a throwaway container from the DECLARED image (the runtime's: `arun config get ARUN_PG_IMAGE`), an empty disk-backed docker volume (never
 #      tmpfs: a ~140MB custom dump restores to several times that, seed #44481), a random loopback port, initdb'd with
 #      a placeholder password;
 #   2. a temp passfile holding a random value (the "restored ~/.pgpass"), created 0600, never printed;
@@ -26,14 +26,14 @@ cd "$(dirname "$0")/.."
 . scripts/pgcontainer.sh
 dump=${1:?usage: restore_drill.sh <backups/astryx-*.dump>}   # org-home: a usage message; the dump path is the caller's
 PY=venv/bin/python
-IMAGE=$(arun_env ARUN_PG_IMAGE); IMAGE=${IMAGE:-arun/pg:18}   # the runtime's declared image (its install.sh records it), else its default
+IMAGE=$(arun_cfg ARUN_PG_IMAGE || true)   # the runtime's declared image, asked of the runtime (empty: arun does not answer)
 
 notrun() { echo "  ✗ restore-drill: NOT RUN: $1. The empty-data-dir restore path is UNPROVEN." >&2; exit 2; }
 command -v docker >/dev/null || notrun "no docker on this host"
-# the declared image absent (a host whose live postgres predates the runtime): drill on the image this host's postgres
+# no declared image (arun does not answer), or it is absent here (a host whose live postgres predates the runtime): drill on the image this host's postgres
 # container actually runs, the path a recovery here would take, and its initdb ✓ line names both (seed 14901).
-DECLARED=$IMAGE; FROM=""
-if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+DECLARED=${IMAGE:-(arun did not answer)}; FROM=""
+if [ -z "$IMAGE" ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   IMAGE=$(docker inspect -f '{{.Config.Image}}' "$PG_CONTAINER" 2>/dev/null)
   { [ -n "$IMAGE" ] && docker image inspect "$IMAGE" >/dev/null 2>&1; } \
     || notrun "the declared image $DECLARED is not on this host, nor is the running postgres container's"

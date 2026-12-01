@@ -1,44 +1,66 @@
 #!/usr/bin/env bash
 # test_pgcontainer — scripts/pgcontainer.sh, the ONE name of the postgres container. The runtime owns the server, so the
-# name is the runtime's (ARUN_PG_CONTAINER in the environment, else in ${ARUN_HOME}/arun.env); a host whose runtime records
-# none names it with PG_CONTAINER in the org's .env; else arun-pg. PG_CONTAINER in the environment (a caller's scratch
-# server) beats them all. Each arm resolves in a scratch directory with a scratch ARUN_HOME: no docker, no database,
-# nothing real is read. The python side (astryx.pg.pgcontainer.resolve) is asked the same question and must give the same
-# answer (one rule, never a copy).
+# name is the runtime's, ASKED of it (`arun config get ARUN_PG_CONTAINER`). A backup never depends on the runtime it
+# backs up: an arun that is absent or can't answer falls through to the files (ARUN_PG_CONTAINER in the environment, else
+# arun.env; then the org's .env PG_CONTAINER; then arun-pg), and sourcing never fails a `set -e` caller. PG_CONTAINER in
+# the environment (a caller's scratch server) beats them all. Each arm resolves in a scratch directory with a scratch
+# ARUN_HOME and tests/fake_arun.sh as the runtime (ARUN_BIN): no docker, no database, nothing real is read. With
+# ARUN_TEST_BIN naming a real arun (1.7.1+), the contract the fake stands in for is checked against it too. The python
+# side (astryx.pg.pgcontainer.resolve) asks the same file (one rule).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAIL=0
+FAKE="$REPO/tests/fake_arun.sh"
 # resolve <dir> [VAR=value …]: the name the helper gives, sourced from <dir> (the org's checkout) in a clean environment
 resolve() { local d=$1; shift
-  (cd "$d" && env -i PATH="$PATH" HOME="$T/home" ARUN_HOME="$T/arun" "$@" bash -c '. "$0" && printf %s "$PG_CONTAINER"' "$REPO/scripts/pgcontainer.sh"); }
+  (cd "$d" && env -i PATH="$PATH" HOME="$T/home" ARUN_HOME="$T/arun" ARUN_BIN="$FAKE" "$@" \
+    bash -c '. "$0" && printf %s "$PG_CONTAINER"' "$REPO/scripts/pgcontainer.sh"); }
 arm() { if [ "$2" = "$3" ]; then echo "  PASS  $1"; else echo "  FAIL  $1  [got '$2', want '$3']"; FAIL=1; fi; }
 mkdir -p "$T/org" "$T/home" "$T/arun"
 
-arm "nothing names one: the runtime's default, arun-pg" "$(resolve "$T/org")" arun-pg
+arm "nothing configured: the runtime's own default, as the runtime answers it (not a copy of it)" \
+  "$(resolve "$T/org" FAKE_ARUN_PG_DEFAULT=rt-default-pg)" rt-default-pg
 printf '# arun config\nARUN_DSN=postgres://arun@127.0.0.1:5432/arun\nARUN_PG_CONTAINER=rt-pg\n' > "$T/arun/arun.env"
-arm "the runtime names its container in its arun.env: that name" "$(resolve "$T/org")" rt-pg
-arm "ARUN_PG_CONTAINER in the environment wins over arun.env (arun's own rule: the environment wins)" \
-  "$(resolve "$T/org" ARUN_PG_CONTAINER=env-rt-pg)" env-rt-pg
+arm "the runtime names its container (arun.env): that name" "$(resolve "$T/org")" rt-pg
 printf 'ASTRYX_DSN=postgres://x@127.0.0.1:5432/x\nPG_CONTAINER=genesis-pg\n' > "$T/org/.env"
-arm "the runtime's name wins over the org's .env PG_CONTAINER (one server, the runtime's)" "$(resolve "$T/org")" rt-pg
+arm "the runtime's answer wins over the org's .env PG_CONTAINER (one server, the runtime's)" "$(resolve "$T/org")" rt-pg
 arm "PG_CONTAINER in the environment overrides the runtime's (restore_drill's scratch server)" \
-  "$(resolve "$T/org" PG_CONTAINER=drill-pg ARUN_PG_CONTAINER=env-rt-pg)" drill-pg
-mv "$T/arun/arun.env" "$T/arun/arun.env.held"
-arm "the runtime records no name: the org's .env PG_CONTAINER (a host whose server predates the runtime)" \
-  "$(resolve "$T/org")" genesis-pg
-printf 'PG_CONTAINER=a\nPG_CONTAINER=b\n' > "$T/org/.env"
-arm "the .env's LAST PG_CONTAINER line counts (as a sourced .env would)" "$(resolve "$T/org")" b
-printf 'ASTRYX_PG_CONTAINER=old\n' > "$T/org/.env"
-arm "another key that merely ends in PG_CONTAINER is not the override" "$(resolve "$T/org")" arun-pg
+  "$(resolve "$T/org" PG_CONTAINER=drill-pg)" drill-pg
+arm "arun absent: arun.env's name, read from the file (a backup never needs the runtime)" "$(resolve "$T/org" ARUN_BIN="$T/none")" rt-pg
+arm "arun older than \`arun config\` (it can't answer): arun.env's name" "$(resolve "$T/org" FAKE_ARUN_NO_CONFIG=1)" rt-pg
+arm "arun absent: ARUN_PG_CONTAINER in the environment beats arun.env (arun's own rule)" \
+  "$(resolve "$T/org" ARUN_BIN="$T/none" ARUN_PG_CONTAINER=env-rt-pg)" env-rt-pg
 printf 'XARUN_PG_CONTAINER=old\n' > "$T/arun/arun.env"
-arm "…nor one that merely ends in ARUN_PG_CONTAINER in arun.env" "$(resolve "$T/org")" arun-pg
-rm -f "$T/arun/arun.env" "$T/arun/arun.env.held" "$T/org/.env"
-arm "HOME unset and no ARUN_HOME (cron, sudo -i): still a name, never an error" \
-  "$(cd "$T/org" && env -i PATH="$PATH" bash -uc '. "$0" && printf %s "$PG_CONTAINER"' "$REPO/scripts/pgcontainer.sh" 2>/dev/null)" arun-pg
+arm "arun absent, arun.env names none (a key merely ending in it doesn't count): the org's .env PG_CONTAINER" \
+  "$(resolve "$T/org" ARUN_BIN="$T/none")" genesis-pg
+printf 'PG_CONTAINER=a\nPG_CONTAINER=b\n' > "$T/org/.env"
+arm "the .env's LAST PG_CONTAINER line counts (as a sourced .env would)" "$(resolve "$T/org" ARUN_BIN="$T/none")" b
+printf 'ASTRYX_PG_CONTAINER=old\n' > "$T/org/.env"
+arm "nothing names one and arun can't be asked: arun-pg (another key ending in PG_CONTAINER is not the override)" \
+  "$(resolve "$T/org" ARUN_BIN="$T/none")" arun-pg
+rm -f "$T/arun/arun.env" "$T/org/.env"
+arm "under set -e with no arun anywhere (cron, sudo -i, HOME unset): sourcing never fails the caller" \
+  "$(cd "$T/org" && env -i PATH=/usr/bin:/bin ARUN_BIN="$T/none" bash -euc '. "$0"; printf %s "$PG_CONTAINER"' "$REPO/scripts/pgcontainer.sh" 2>/dev/null; echo " rc=$?")" "arun-pg rc=0"
+
+# the contract the fake stands in for, against a real arun when one is named (1.7.1+: `arun config get`)
+if [ -n "${ARUN_TEST_BIN:-}" ] && [ -x "$ARUN_TEST_BIN" ]; then
+  mkdir -p "$T/real"
+  arm "real arun: an unconfigured ARUN_PG_CONTAINER answers the runtime's default (the fake's matches)" \
+    "$(resolve "$T/org" ARUN_BIN="$ARUN_TEST_BIN" ARUN_HOME="$T/real")" "$(env -i ARUN_HOME="$T/real" "$FAKE" config get ARUN_PG_CONTAINER)"
+  printf 'ARUN_PG_CONTAINER=real-pg\n' > "$T/real/arun.env"
+  arm "real arun: arun.env's ARUN_PG_CONTAINER is its answer" "$(resolve "$T/org" ARUN_BIN="$ARUN_TEST_BIN" ARUN_HOME="$T/real")" real-pg
+  r=$(env -i ARUN_HOME="$T/real" "$ARUN_TEST_BIN" config get ARUN_DSN 2>/dev/null; echo "rc=$?")
+  arm "real arun: a key with no default (ARUN_DSN) prints nothing, exit 1 (the fake's contract)" "$r" "rc=1"
+  for k in ARUN_HOME ARUN_HUB ARUN_HUB_URL ARUN_PG_IMAGE ARUN_PG_ENV_FILE; do
+    arm "real arun: $k's default equals the fake's" "$(env -i ARUN_HOME="$T/real" "$ARUN_TEST_BIN" config get $k)" \
+      "$(env -i ARUN_HOME="$T/real" "$FAKE" config get $k)"
+  done
+else echo "  SKIP  real arun contract (ARUN_TEST_BIN unset)"; fi
 
 # the python resolver asks the same file: same answer on the same estate
 printf 'PG_CONTAINER=genesis-pg\n' > "$T/org/.env"
+export ARUN_BIN="$T/none"   # arun absent for the python arm: the .env's name
 PY="$REPO/venv/bin/python"; [ -x "$PY" ] || PY=python3
 got=$(cd "$REPO" && env -u PG_CONTAINER -u ARUN_PG_CONTAINER ARUN_HOME="$T/arun" PYTHONPATH="$REPO/src:$REPO" "$PY" -c \
   'import sys; from astryx.pg.pgcontainer import resolve; print(resolve(sys.argv[1]))' "$T/org" 2>&1)
