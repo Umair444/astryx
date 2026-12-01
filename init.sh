@@ -806,12 +806,12 @@ _act_deps() { local g; g=$(active_dep_groups); say "python deps ($g)"
   fi; }
 
 _chk_chan() { [ -d channel/node_modules ]; }
-_act_chan() { say "npm install (channel server)"; (cd channel && npm install --no-fund --no-audit >/dev/null); }
+_act_chan() { say "npm ci (channel server)"; (cd channel && npm ci --no-fund --no-audit >/dev/null); }
 
 _chk_obs() { [ -d observatory/web/dist ] && [ -d canvas/web/dist ]; }
 _act_obs() { say "building the observatory (the public portal on :8090) and canvas (its /canvas/ front door)"
-  (cd observatory/web && npm install --no-fund --no-audit >/dev/null && npm run build >/dev/null)
-  (cd canvas/web && npm install --no-fund --no-audit >/dev/null && npm run build >/dev/null); }
+  (cd observatory/web && npm ci --no-fund --no-audit >/dev/null && npm run build >/dev/null)
+  (cd canvas/web && npm ci --no-fund --no-audit >/dev/null && npm run build >/dev/null); }
 
 _chk_obskey() { grep -q '^OBS_KEY=' .env 2>/dev/null; }
 _act_obskey() { echo "OBS_KEY=$(head -c 24 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 20)" | env_add; }
