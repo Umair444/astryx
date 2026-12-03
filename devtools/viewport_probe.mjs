@@ -38,12 +38,14 @@ const LANDMARK = {
   growbot: { text: 'a body on the wire' }, monitor: { text: "the org's body" }, admin: { text: 'people and roles' },
 }
 const VIEWS = Object.keys(LANDMARK).filter((v) => !ONLY || ONLY.includes(v))
+// desktop FIRST: touch emulation, once on, keeps (pointer: coarse) true after it is switched off (abstractor-1 69183),
+// so a desktop row after a phone row was measured as a touch screen; each row also asserts its pointer below
 const SIZES = [
+  { name: 'desktop', w: 1440, h: 900, mobile: false },
   { name: 'phone', w: 360, h: 740, mobile: true },
   { name: 'phone-l', w: 390, h: 844, mobile: true },
   { name: 'tablet', w: 768, h: 1024, mobile: true },
   { name: 'tablet-l', w: 1024, h: 768, mobile: true },
-  { name: 'desktop', w: 1440, h: 900, mobile: false },
 ].filter((s) => !WIDTHS || WIDTHS.includes(s.w))
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -187,6 +189,9 @@ for (const s of SIZES) {
       continue
     }
     await settle()
+    if ((await ev(`matchMedia('(pointer: coarse)').matches`)) !== s.mobile) {
+      bad++; console.log(`NOT MEASURED ${v} ${s.w}: the pointer is not a ${s.mobile ? 'touch screen' : 'mouse'}`); continue
+    }
     const m = await ev(MEASURE)
     const errs = [...new Set(errors)].slice(0, 4)
     const ok = m && m.sw <= m.vw + 1 && m.n === 0 && !errs.length
