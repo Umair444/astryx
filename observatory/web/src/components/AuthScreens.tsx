@@ -107,7 +107,7 @@ export function SignInScreen() {
   const w = ways ?? { password: true, code: false, google: false, signup: false, playground: false, tokenCap: null }
   const way = mode ?? (w.password ? 'password' : w.code ? 'code' : null)
   // PLAYGROUND MODE: an account is made from the homepage's card (the same step as signing in), never by request
-  useEffect(() => { if (ways?.playground && creating) { setCreating(false); location.hash = '#/' } }, [ways, creating])
+  useEffect(() => { if (ways?.playground && creating) location.replace('/') }, [ways, creating])   // a real load: the hash pages don't re-render on a hash change
   // THE ORG: the cog's rooms, public by ruling (plan-11859 I9), preselected to the one you are in, else the front's
   // default (its only org, else the door). One org (no cog): no card, as before
   const [rooms, setRooms] = useState<Rooms | null>(null)
