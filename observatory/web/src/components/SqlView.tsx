@@ -394,7 +394,7 @@ export default function SqlView() {
       {/* left: databases */}
       {leftHidden ? (
         <button
-          onClick={() => { setLeftHidden(false); if (narrow) setRightHidden(true) }}
+          onClick={() => setLeftHidden(false)}   // a narrow screen derives the right panel shut (rightShown): nothing written
           className="w-6 shrink-0 border-r border-line flex flex-col items-center pt-2 gap-2 text-ink-mute hover:text-cyan-soft"
           title="show databases"
         >
