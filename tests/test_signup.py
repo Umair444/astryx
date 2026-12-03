@@ -563,7 +563,8 @@ def gate_arms(t, ds):
     one = g / "one.json"
     one.write_text(json.dumps({"orgs": {orgs_["s"]: reg["orgs"][orgs_["s"]]}}))
     rc, out = gate("s", "", registry=one)
-    check("a host of ONE org (not marked primary), no budget: rc 0 (as before)", rc == 0, f"{rc} {out[-200:]}")
+    # a cog of equals (orgs.multi): ONE org that is not the checkout is still a cog, so its budget gate holds
+    check("a cog of ONE org (not the checkout), no budget: rc 4 (the gate holds)", rc == 4, f"{rc} {out[-200:]}")
     rc, out = gate("s", "", registry=g / "absent.json")
     check("no registry at all: rc 0 (as before)", rc == 0, f"{rc} {out[-200:]}")
 
