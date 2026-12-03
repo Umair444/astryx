@@ -104,3 +104,21 @@ CREATE TABLE IF NOT EXISTS email_codes (
   expires  timestamptz NOT NULL,
   tries    int NOT NULL DEFAULT 0
 );
+
+-- the cog's SETTINGS (src/astryx/cogsettings.py): what its super admin sets from the app. A row overrides the cog .env
+-- key of the same name; a secret's value is sealed ({"sealed": ...}), never stored plain.
+CREATE TABLE IF NOT EXISTS settings (
+  key      text PRIMARY KEY CHECK (key ~ '^[A-Z][A-Z0-9_]{1,63}$'),
+  value    jsonb NOT NULL,
+  updated  timestamptz NOT NULL DEFAULT now(),
+  by_uid   bigint REFERENCES users (id) ON DELETE SET NULL
+);
+
+-- ALLOWED EMAILS: with ASTRYX_COG_ALLOWLIST on, only an address one of these matches may make a new account.
+-- A pattern is one address, `*@domain`, or `*`.
+CREATE TABLE IF NOT EXISTS allowed_emails (
+  pattern  text PRIMARY KEY CHECK (pattern = lower(pattern) AND (pattern = '*' OR pattern LIKE '%_@_%')),
+  note     text NOT NULL DEFAULT '',
+  added    timestamptz NOT NULL DEFAULT now(),
+  by_uid   bigint REFERENCES users (id) ON DELETE SET NULL
+);

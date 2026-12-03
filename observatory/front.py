@@ -64,7 +64,7 @@ ROOT = Path(__file__).resolve().parent                 # observatory/
 REPO = ROOT.parent
 DIST = ROOT / "web" / "dist"
 sys.path.insert(0, str(REPO / "src"))
-from astryx import cog_provision, cogauth, config, mail, orgs  # noqa: E402
+from astryx import cog_provision, cogauth, cogsettings, config, mail, orgs  # noqa: E402
 from astryx.security import identity, relay  # noqa: E402   the ONE relay header policy (plan-11859 D3)
 
 BACKEND = "astryx-observatory-org"     # the per-org backend's stem (data/org_units.json): its port is the registry's
@@ -89,6 +89,17 @@ def _cog() -> dict[str, dict]:
 
 
 app = FastAPI(title="astryx cog observatory")
+
+
+@app.middleware("http")
+async def _fresh_settings(request: Request, call_next):
+    """The cog's settings, current before any sign-in route or the cog listing reads them."""
+    p = request.url.path
+    if p.startswith("/auth/") or p.startswith("/api/cog"):
+        a = auth()
+        if a is not None:
+            await a.conf()
+    return await call_next(request)
 _http: httpx.AsyncClient | None = None
 
 
@@ -132,13 +143,10 @@ class _Auth:
         self.key = identity.load_signer(c["home"])
         # the ORIGINS the cog is signed in on, CONFIGURED (a4 X1): never read from a forwarded header
         self.origins = {o.strip().rstrip("/") for o in env.get("ASTRYX_COG_ORIGINS", "").split(",") if o.strip()}
-        # PUBLIC SIGN-UP (cog-rebuild Phase 3) is OFF unless the cog .env turns it on; read once, so a change is a front
-        # restart (the owner's act). Its caps are the cog's too: sign-ups per client per hour, requests per 24 h.
-        self.signup = env.get("ASTRYX_COG_SIGNUP", "").strip().lower() in ("1", "true", "yes", "on")
-        self.signup_per_client = _count(env.get("ASTRYX_COG_SIGNUP_PER_IP"), SIGNUP_PER_CLIENT)
-        self.signup_daily = _count(env.get("ASTRYX_COG_SIGNUP_DAILY"), SIGNUP_DAILY)
-        # the cog's MAILBOX (src/astryx/mail.py): with one, a NEW account first proves its email by a mailed code
-        self.mail = {k: v for k, v in env.items() if k.startswith("MAIL_")} if mail.configured(env) else None
+        # THE COG'S SETTINGS (src/astryx/cogsettings.py): the super admin's, from the app, over this .env. PUBLIC
+        # SIGN-UP (cog-rebuild Phase 3) stays OFF unless one of them turns it on; its caps, the mailbox, the sign-in
+        # methods and the allowlist are read through them too, at most TTL seconds stale (no restart)
+        self.settings = cogsettings.Settings(env, cogsettings.seal_key(self.key))
         try:     # the cog store's DSN, through the ONE resolver (file only; it refuses an org's database)
             self.dsn = config.dsn(c["home"] / ".env", env_first=False)
         except (LookupError, config.ForeignDSN) as e:
@@ -149,6 +157,35 @@ class _Auth:
         self.conn = None
         self.lock = asyncio.Lock()
         cogauth.dummy()          # made NOW, so the first unknown email doesn't pay for making it (its latency, F8)
+
+    # the settings, read through (the old attribute names: every caller below keeps them)
+    @property
+    def signup(self) -> bool:
+        return self.settings.get("ASTRYX_COG_SIGNUP")
+
+    @property
+    def signup_per_client(self) -> int:
+        return self.settings.get("ASTRYX_COG_SIGNUP_PER_IP")
+
+    @property
+    def signup_daily(self) -> int:
+        return self.settings.get("ASTRYX_COG_SIGNUP_DAILY")
+
+    @property
+    def mail(self) -> dict | None:
+        """The cog's MAILBOX (src/astryx/mail.py): with one, a NEW account first proves its email by a mailed code."""
+        return self.settings.mail()
+
+    async def conf(self) -> "cogsettings.Settings":
+        """The settings, reloaded from the store when stale. A store without the tables (not yet migrated) or
+        unreachable keeps the last copy, else the .env alone."""
+        if self.dsn:
+            try:
+                await self.db(self.settings.refresh)
+            except Exception as e:  # noqa: BLE001 — the reason to the journal; the .env still answers
+                self.settings.loaded = time.monotonic()
+                print(f"front: the cog's settings could not be read: {type(e).__name__}", file=sys.stderr)
+        return self.settings
 
     async def db(self, fn, *args):
         """fn(conn, *args) on the store's one connection, reconnecting once if it dropped."""
@@ -165,16 +202,7 @@ class _Auth:
                         raise
 
 
-SIGNUP_PER_CLIENT, SIGNUP_DAILY, SIGNUP_WINDOW = 3, 20, 3600.0
-
-
-def _count(v, default: int) -> int:
-    """A cap from the cog .env: a non-negative integer, else the default (a typo never lifts a cap)."""
-    try:
-        n = int(str(v).strip())
-    except (TypeError, ValueError):
-        return default
-    return n if 0 <= n <= 100000 else default
+SIGNUP_WINDOW = 3600.0     # the caps themselves are settings (src/astryx/cogsettings.py)
 
 
 _auth_state: list = []
@@ -930,6 +958,9 @@ async def signup(request: Request):
         if await a.db(_signups_today) >= a.signup_daily:
             return _nope(429, b'{"error":"this cog takes no more sign-ups today"}')
         acct = await a.db(cogauth._account, email)
+        if not acct and not a.settings.may_join(email):      # the allowlist (cogsettings): before any code is mailed
+            _signups[ck].append(time.monotonic())
+            return _json({"error": "this email can't sign up here", "field": "email"}, 403)
         # every validated attempt counts, so probing keys is capped too; only a NEW email's code step on a cog that
         # mails codes does not (its guesses count as failed sign-ins). A code sent anywhere else changes nothing
         if acct or not (a.mail and j.get("code")):
