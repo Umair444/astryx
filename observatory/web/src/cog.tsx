@@ -68,9 +68,14 @@ export const focusBase = () => FOCUS
 async function fetchCog(): Promise<Cog> {
   const key = obsKey()
   const headers: Record<string, string> = key ? { 'x-obs-key': key } : {}
-  const w = await fetch('/api/whoami', { headers })
-  if (w.status !== 409 && !(await w.json().catch(() => ({}))).owner) return NONE
+  // a front with sign-in is a cog whatever /api/whoami says (it may answer for an org picked by default): the viewer's
+  // own orgs decide, and with none the chooser is the homepage
   const r = await fetch('/api/cog', { headers })
+  const signin = LOGIN && r.ok && (await r.clone().json().catch(() => ({}))).signin != null
+  if (!signin) {
+    const w = await fetch('/api/whoami', { headers })
+    if (w.status !== 409 && !(await w.json().catch(() => ({}))).owner) return NONE
+  }
   if (r.status === 403 || r.status === 404) return NONE
   const j = await r.json().catch(() => ({}))
   if (!r.ok) return { ...NONE, error: j.error ?? `cog registry unreadable (HTTP ${r.status})` }   // fails closed, and SAYS so

@@ -1719,7 +1719,11 @@ async def cog(request: Request):
 def default() -> str | None:
     """The org a request that names none goes to (cog front parity, owner 11-13): the cog's ONLY org, else the
     registry's `door` (the primary's: the bare root was its own before the cog, orgs.load), else None (409). A
-    property of the registry, never of the request: nothing a caller sends picks it."""
+    property of the registry, never of the request: nothing a caller sends picks it. In PLAYGROUND MODE there is none:
+    every company is someone's own, so a request that names none (a signed-out visitor) reaches no one's."""
+    a = auth()
+    if a is not None and a.playground():
+        return None
     c = _cog()
     if len(c) == 1:
         return next(iter(c))
