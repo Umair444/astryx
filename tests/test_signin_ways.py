@@ -17,6 +17,9 @@ token and userinfo endpoints (ASTRYX_GOOGLE_API). Settings are written as the su
      every setting with secrets as set + hint only (never the value) and the Google redirect URI; a bad value is 400
      and writes nothing; every way in off at once is refused; the allowlist adds and removes; the user list shows the
      accounts; disable / enable / sign out work on another account and refuse on one's own
+  W7 PLAYGROUND: with playground mode on, a NEW account made by a code gets its company at once (the root tool's
+     create, here a stand-in, on the shared login); /auth/org/state answers it to its owner; another account's
+     state is its own (none); the super admin's /auth/cog/orgs lists it; signed out, 401
 Exit 0 · 1 · 77 (no database, uvicorn or httpx).
 """
 import asyncio
@@ -142,13 +145,17 @@ def run(t, ds, procs):
                        input="fx-dummy-pass-old-0001\n", capture_output=True, text=True, env=env, timeout=120)
     check("an existing account", r.returncode == 0, r.stderr[-300:])
 
+    (t / "tool.py").write_text("import json, sys\nargs = sys.argv[1:]\n"
+                               "stdin = sys.stdin.read() if args[0] in ('create', 'login') else ''\n"
+                               f"open({str(t / 'tool.log')!r}, 'a').write(json.dumps([args, stdin]) + '\\n')\n")
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     s.listen(64)
     port = s.getsockname()[1]
     procs.append(subprocess.Popen([PY, "-m", "uvicorn", "front:app", "--fd", str(s.fileno())], pass_fds=(s.fileno(),),
                                   cwd=REPO / "observatory", stdout=subprocess.DEVNULL, stderr=(t / "front.err").open("w"),
-                                  env={**env, "ASTRYX_GOOGLE_API": f"http://127.0.0.1:{g.server_address[1]}"}))
+                                  env={**env, "ASTRYX_GOOGLE_API": f"http://127.0.0.1:{g.server_address[1]}",
+                                       "ASTRYX_ORG_TOOL": f"{PY} {t / 'tool.py'}"}))
     s.close()
     end = time.time() + 60
     while time.time() < end:
@@ -295,6 +302,25 @@ def run(t, ds, procs):
     check("enable: it answers again", call(port, "/auth/me", headers=newbie)[0] == 200)
     call(port, f"/auth/cog/users/{nid}/signout", "POST", {}, boss)
     check("sign out everywhere: it stops", call(port, "/auth/me", headers=newbie)[0] == 401)
+
+    print("W7 PLAYGROUND")
+    put(ASTRYX_PLAYGROUND=True, CLAUDE_CODE_OAUTH_TOKEN="sk-ant-oat01-" + "f" * 40, ASTRYX_SIGNIN_PASSWORD=True)
+    call(port, "/auth/code/send", "POST", {"email": "play@fx-ways.invalid"}, SO)
+    st, hs, b = call(port, "/auth/code", "POST", {"email": "play@fx-ways.invalid", "code": code_of("play@fx-ways.invalid")}, SO)
+    play = {"cookie": cookies(hs, "astryx_session")[0].split(";")[0], **SO} if cookies(hs, "astryx_session") else SO
+    time.sleep(1.5)
+    life = q("SELECT l.key, l.state, l.login FROM org_life l JOIN users u ON u.id = l.uid WHERE u.email = 'play@fx-ways.invalid'")
+    log = [json.loads(x) for x in (t / "tool.log").read_text().splitlines()] if (t / "tool.log").exists() else []
+    check("a new account gets its company at once (create on the shared login), running", st == 200 and len(life) == 1
+          and life[0][1:] == ("running", "shared") and log and log[0][0][:2] == ["create", life[0][0]]
+          and log[0][1] == "sk-ant-oat01-" + "f" * 40, f"{st} {life} {log[:1]}")
+    st, _, b = call(port, "/auth/org/state", headers=play)
+    check("/auth/org/state: its owner sees it", st == 200 and life and json.loads(b).get("key") == life[0][0], f"{st} {b[:200]}")
+    st, _, b = call(port, "/auth/org/state", headers=boss)
+    check("another account: none of its own", st == 200 and json.loads(b).get("state") == "none", b[:200])
+    st, _, b = call(port, "/auth/cog/orgs", headers=boss)
+    check("the super admin's list has it", st == 200 and any(o["email"] == "play@fx-ways.invalid" for o in json.loads(b)["orgs"]), b[:200])
+    check("signed out: 401", call(port, "/auth/org/state", headers=SO)[0] == 401)
 
     print("W5 DISABLED")
     sess = sess_fresh

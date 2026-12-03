@@ -65,7 +65,7 @@ ROOT = Path(__file__).resolve().parent                 # observatory/
 REPO = ROOT.parent
 DIST = ROOT / "web" / "dist"
 sys.path.insert(0, str(REPO / "src"))
-from astryx import cog_provision, cogauth, cogsettings, config, mail, orgs  # noqa: E402
+from astryx import cog_life, cog_provision, cogauth, cogsettings, config, mail, orgs  # noqa: E402
 from astryx.security import identity, relay  # noqa: E402   the ONE relay header policy (plan-11859 D3)
 
 BACKEND = "astryx-observatory-org"     # the per-org backend's stem (data/org_units.json): its port is the registry's
@@ -175,6 +175,16 @@ class _Auth:
     def mail(self) -> dict | None:
         """The cog's MAILBOX (src/astryx/mail.py): with one, a NEW account first proves its email by a mailed code."""
         return self.settings.mail()
+
+    @property
+    def life(self) -> "cog_life.Life":
+        """Playground mode's companies (src/astryx/cog_life.py), on this store and arun's database."""
+        if getattr(self, "_life", None) is None:
+            self._life = cog_life.Life(self.db, self.settings, self.settings.env.get("ASTRYX_ARUN_DSN", ""))
+        return self._life
+
+    def playground(self) -> bool:
+        return bool(self.dsn) and self.settings.get("ASTRYX_PLAYGROUND")
 
     async def conf(self) -> "cogsettings.Settings":
         """The settings, reloaded from the store when stale. A store without the tables (not yet migrated) or
@@ -454,7 +464,9 @@ async def _account_any(conn, email: str):
 
 
 async def joined(a: _Auth, uid: int, email: str, name: str | None = None) -> None:
-    """A NEW account was just made by Google or a code: what the cog does for it (playground mode: its company)."""
+    """A NEW account was just made: what the cog does for it. Playground mode: its own company, at once."""
+    if a.playground():
+        await a.life.create(uid, email, name)
 
 
 async def _enter(a: _Auth, email: str, name: str | None = None) -> tuple[int, str] | str:
@@ -1215,6 +1227,17 @@ async def signup(request: Request):
         phc = None if acct else await _check(cogauth.hash_password, pw)
     finally:
         _inflight -= 1
+    if a.playground():               # playground mode: the account and its own company now, no request to approve
+        try:
+            uid = acct[0] if acct else await a.db(_make_account, email, phc)
+            if uid is None:
+                return _nope(409, b'{"error":"that email was just registered: sign in, then try again"}')
+            row = await a.life.create(uid, email, name)
+        except Exception:  # noqa: BLE001
+            return _nope(503, b'{"error":"sign-up is unavailable"}')
+        tok = secrets.token_urlsafe(32)
+        await a.db(cogauth._open_session, uid, cogauth.digest(tok))
+        return _signed_in(tok, o, json.dumps({"ok": True, "company": {"key": row["key"], "state": row["state"]}}).encode())
     import psycopg
     try:
         uid, rid = await a.db(_file_request, acct[0] if acct else None, email, phc, key, name)
@@ -1516,7 +1539,165 @@ async def cog_user_act(uid: int, act: str, request: Request):
 
 
 async def on_user_off(a: _Auth, uid: int, act: str) -> None:
-    """An account was disabled or signed out everywhere: what the cog does about its company (playground mode)."""
+    """An account was disabled or signed out everywhere: its company pauses (playground mode)."""
+    row = await a.db(cog_life.of_user, uid)
+    if row and row["state"] == "running":
+        try:
+            await a.life.pause(row["key"], "admin" if act == "disable" else "signed_out")
+        except cog_life.LifeError as e:
+            print(f"front: pausing {row['key']}: {e}", file=sys.stderr)
+
+
+# ---------------------------------------------------------------- your company (playground mode)
+#   GET  /auth/org/state      {state: none|creating|running|paused|stopped|failed, key, agents, live, staff, pages,
+#                              tokens, cap, tokens_out, idle_min, ...} | 404 (not playground mode)
+#   POST /auth/org/create     {mission?}: your company, when you have none (or its making failed)
+#   POST /auth/org/wake | seen | pause      POST /auth/org/delete {confirm: its name}
+#   POST /auth/org/claude-login {token}    POST /auth/org/claude-login/remove     your own Claude login (outside the cap)
+async def _mine(request: Request) -> tuple | Response:
+    """(auth, account id, email, its company row or None), or the refusal."""
+    a = auth()
+    if a is None or not a.playground():
+        return _nope(404, b'{"error":"this site has no playground companies"}')
+    v = await viewer_id(request, a)
+    n = _account_n(a, v[0]) if v else None
+    if n is None:
+        return _nope(401, b'{"error":"signed out"}')
+    return a, n, v[2], await a.db(cog_life.of_user, n)
+
+
+@app.get("/auth/org/state")
+async def org_state(request: Request):
+    got = await _mine(request)
+    if isinstance(got, Response):
+        return got
+    a, _, _, row = got
+    if row is None:
+        return _json({"state": "none"})
+    return _json(await a.life.state(row))
+
+
+@app.post("/auth/org/create")
+async def org_create(request: Request):
+    got = await _mine(request)
+    if isinstance(got, Response):
+        return got
+    a, n, email, row = got
+    if row and row["state"] != "failed":
+        return _json(await a.life.state(row))
+    j = await _body(request) or {}
+    mission = j.get("mission") if isinstance(j.get("mission"), str) else ""
+    row = await a.life.create(n, email, None, mission[:2000])
+    return _json(await a.life.state(row))
+
+
+@app.post("/auth/org/{act}")
+async def org_act(act: str, request: Request):
+    if act not in ("wake", "seen", "pause", "delete", "claude-login"):
+        return _nope(404, b'{"error":"no such act"}')
+    got = await _mine(request)
+    if isinstance(got, Response):
+        return got
+    a, n, _, row = got
+    if row is None:
+        return _nope(404, b'{"error":"you have no company"}')
+    key, life = row["key"], a.life
+    try:
+        if act == "seen":
+            await a.db(cog_life.seen, key)
+            return _json({"ok": True})
+        if act == "wake":
+            out = await life.wake(row)
+            st = await life.state(await a.db(cog_life.of_key, key))
+            return _json({**st, **({"refused": out} if out != "ok" else {})}, 200 if out == "ok" else 409)
+        if act == "pause":
+            if row["state"] == "running":
+                await life.pause(key, "owner")
+            return _json(await life.state(await a.db(cog_life.of_key, key)))
+        j = await _body(request) or {}
+        if act == "delete":
+            if j.get("confirm") not in (row["name"], key):
+                return _json({"error": "type your company's name to delete it", "field": "confirm"}, 400)
+            await life.remove(key)
+            return _json({"ok": True})
+        token = "".join(str(j.get("token") or "").split())
+        if not cog_life.LOGIN_SHAPE.fullmatch(token):
+            return _json({"error": "that doesn't look like a Claude login token (sk-ant-oat01-…)", "field": "token"}, 400)
+        await a.db(cog_life.save_login, key, token, a.settings)
+        if row["state"] in ("running", "paused"):
+            await cog_life.tool("login", key, stdin=token)
+        return _json(await life.state(await a.db(cog_life.of_key, key)))
+    except cog_life.LifeError as e:
+        print(f"front: {act} {key}: {e}", file=sys.stderr)
+        return _json({"error": "that didn't work; try again in a moment"}, 502)
+
+
+@app.post("/auth/org/claude-login/remove")
+async def org_login_remove(request: Request):
+    got = await _mine(request)
+    if isinstance(got, Response):
+        return got
+    a, _, _, row = got
+    if row is None:
+        return _nope(404, b'{"error":"you have no company"}')
+    await a.db(cog_life.save_login, row["key"], None, a.settings)
+    shared = a.settings.get("CLAUDE_CODE_OAUTH_TOKEN")
+    if shared and row["state"] in ("running", "paused"):
+        try:
+            await cog_life.tool("login", row["key"], stdin=shared)
+        except cog_life.LifeError as e:
+            print(f"front: login {row['key']}: {e}", file=sys.stderr)
+    return _json(await a.life.state(await a.db(cog_life.of_key, row["key"])))
+
+
+# the super admin's view of every company
+@app.get("/auth/cog/orgs")
+async def cog_orgs(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a = got[0]
+    rows = await a.db(cog_life.every)
+    for r in rows:
+        r["created"], r["last_seen"], r["boot_at"] = _iso(r["created"]), _iso(r["last_seen"]), _iso(r["boot_at"])
+        r["cap"] = a.life.cap(r)
+        r["tokens_out"] = a.life.tokens_out(r)
+    return _json({"orgs": rows, "playground": a.playground(),
+                  "max_awake": a.settings.get("ASTRYX_PLAYGROUND_MAX_AWAKE")})
+
+
+@app.post("/auth/cog/orgs/{key}/{act}")
+async def cog_org_act(key: str, act: str, request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a = got[0]
+    if act not in ("pause", "wake", "stop", "delete", "tokens"):
+        return _nope(404, b'{"error":"pause, wake, stop, delete or tokens"}')
+    row = await a.db(cog_life.of_key, key)
+    if row is None:
+        return _nope(404, b'{"error":"no such company"}')
+    try:
+        if act == "pause":
+            await a.life.pause(key, "admin")
+        elif act == "stop":
+            await a.life.shutdown(key, "admin")
+        elif act == "wake":
+            out = await a.life.wake(row)
+            if out != "ok":
+                return _json({"refused": out}, 409)
+        elif act == "delete":
+            await a.life.remove(key)
+        else:
+            await a.db(_more_tokens, key, a.settings.get("ASTRYX_PLAYGROUND_TOKEN_CAP"))
+    except cog_life.LifeError as e:
+        print(f"front: admin {act} {key}: {e}", file=sys.stderr)
+        return _json({"error": str(e)[-200:]}, 502)
+    return _json({"ok": True})
+
+
+async def _more_tokens(conn, key: str, step: int) -> None:
+    await conn.execute("UPDATE org_life SET token_cap = coalesce(token_cap, %s) + %s WHERE key = %s", (step, step, key))
 
 
 @app.get("/api/cog")

@@ -196,6 +196,17 @@ class Settings:
             out[k] = d
         return {"settings": out, "allowed": list(self.allowed)}
 
+    def unseal(self, v):
+        """A stored cell's value (a sealed one opened; None when this key can't open it)."""
+        return self._open(v)
+
+    def seal(self, value: str) -> str:
+        """A secret as the jsonb its cell holds."""
+        import json
+        if self._box is None:
+            raise ValueError("this cog has no signing key to seal it with")
+        return json.dumps({"sealed": base64.b64encode(bytes(self._box.encrypt(str(value).encode()))).decode()})
+
     # -------------------------------------------------------------- writing
     def _cell(self, key: str, value):
         """The jsonb a value is stored as (a secret: sealed), after its parse validated it."""
@@ -203,9 +214,7 @@ class Settings:
         parse, _, secret = SPEC[key]
         v = parse(value)
         if secret and v:
-            if self._box is None:
-                raise ValueError("this cog has no signing key to seal it with")
-            return json.dumps({"sealed": base64.b64encode(bytes(self._box.encrypt(str(v).encode()))).decode()})
+            return self.seal(v)
         return json.dumps(v)
 
     async def put(self, conn, changes: dict, uid: int | None) -> dict[str, str]:

@@ -1,0 +1,310 @@
+#!/usr/bin/env bash
+# astryx-org: the cog's one privileged hand on its orgs (one astryx, one arun, many orgs; playground mode).
+# Installed root-owned at /usr/local/sbin/astryx-org by devtools/cog/install.sh; the front (user astryx) runs it
+# through one sudoers line (src/astryx/cog_life.py).
+#
+#   astryx-org create <key> <account-email> <budget-tokens> <name> [mission-file]   the org; its Claude login on stdin
+#                                                    (name: what its pages call it, ASTRYX_ORG; -2, -3 on a clash)
+#   astryx-org login  <key>                                                  replace its Claude login (stdin)
+#   astryx-org start  <key> | pause <key> | stop <key> | delete <key>   (start also wakes a paused org)
+#   astryx-org running                                                       the keys whose services are up
+#
+# An org is astryx's own shape (devtools/cog_add_org.py): a database, a HOME under /srv/orgs, a registry entry, its
+# units (observatory-org, canvas, arun bridge, pulse). Its agents run on arun as tenant <key>, on the login given here
+# (arun credential `login`, the tenant's default), as the org's own Linux user ax-<key> (arun's harness `run_as`).
+# The org's folders carry ACLs for that user and for astryx (its services), so both work there. Secrets are never printed.
+set -euo pipefail
+umask 077
+
+# the host's facts, overridable (root-owned) in /etc/astryx/astryx-org.env
+ENGINE=/home/astryx/astryx
+ORGS=/srv/orgs
+REG=/etc/astryx/cog.json
+DRAFT=/srv/cog/registry.draft.json
+PORT_BASE=20000          # org n gets 20000+10n (observatory-org), +1 (canvas), +2 (arun bridge)
+PG=playground-pg         # the docker Postgres server holding arun's database and every org's
+PG_ROLE=playground       # its superuser role there
+[ ! -f /etc/astryx/astryx-org.env ] || . /etc/astryx/astryx-org.env
+SHARE=$ENGINE/devtools/cog   # agents/ (every org's default staff) and tools/ (the astryx tools agents use)
+TOOLS=/opt/astryx-tools  # where agents run them from (a root-owned copy: no org can change another's tools)
+DEFAULT_STAFF="memory abstractor-1 abstractor-2 scout"
+ORG_GROUP=astryx-orgs    # every org user: may pass through the shared folders to its own, and read the harness
+
+die() { echo "astryx-org: $*" >&2; exit 2; }
+[ "$(id -u)" = 0 ] || die "run as root (sudo)"
+cmd=${1:-}; shift || true
+key=${1:-}
+valid_key() { [[ $1 =~ ^u[0-9]{1,9}-[a-z0-9]{3,12}$ ]] || die "bad org key"; }
+as_astryx() { sudo -u astryx -H env PATH=/usr/local/bin:/usr/bin:/bin ARUN_HOME=/srv/arun "$@"; }
+arun_sql() { docker exec -i "$PG" psql -U "$PG_ROLE" -d arun -qAt -v ON_ERROR_STOP=1 "$@"; }
+org_user() { echo "ax-$1"; }
+org_dirs() { echo "$ORGS/$1 /srv/arun/workspaces/$1 /srv/arun/homes/$1"; }
+units_of() { echo "astryx-observatory-org@$1 astryx-canvas@$1 astryx-arun@$1 astryx-pulse@$1.timer"; }
+
+stop_units() {
+  # an observatory waits for every open browser connection to close (systemd allows it 90 s); a visitor's tab is one,
+  # so give them a few seconds and then end what's left (the org's state is in its database, nothing is lost)
+  systemctl stop --no-block "$@" 2>/dev/null || true
+  local i; for i in 1 2 3 4 5 6 7 8; do
+    local st; st=$(systemctl is-active "$@" 2>/dev/null || true)     # exits non-zero once any is down: read, then test
+    grep -qE '^(active|activating|deactivating|reloading)$' <<<"$st" || break
+    sleep 1
+  done
+  systemctl kill --signal=SIGKILL "$@" 2>/dev/null || true
+  for i in 1 2 3; do st=$(systemctl is-active "$@" 2>/dev/null || true); grep -q deactivating <<<"$st" || break; sleep 1; done
+  systemctl reset-failed "$@" 2>/dev/null || true
+}
+
+restart_readers() {
+  # Only the gateway caches the registry. The front reads it on every request (front.rooms -> orgs.load), and an
+  # org's observatory and canvas cache only their OWN entry (orgs.here), so adding or removing an org needs neither
+  # the front nor anyone else's org restarted. Restarting the front cost every sign-up 90 s (it hangs on SIGTERM until
+  # systemd kills it) and dropped every signed-in visitor's connection.
+  systemctl restart astryx-gateway
+}
+
+set_env() {  # set_env <home> <KEY> <value>: one line per key in the org's .env (astryx and the org's user)
+  local f=$1/.env u; u=$(org_user "$(basename "$1")")
+  sed -i "/^$2=/d" "$f"; printf '%s=%s\n' "$2" "$3" >> "$f"; chown astryx:astryx "$f"; chmod 600 "$f"
+  ! id -u "$u" >/dev/null 2>&1 || setfacl -m "u:$u:rw,m::rw" "$f"
+}
+
+shared_access() {  # once per host, idempotent: org users may pass through to their own folders and run the harness
+  getent group "$ORG_GROUP" >/dev/null || groupadd --system "$ORG_GROUP"
+  mkdir -p /srv/arun/workspaces /srv/arun/homes
+  setfacl -m "g:$ORG_GROUP:x" /home/astryx /srv/orgs /srv/arun /srv/arun/workspaces /srv/arun/homes
+  setfacl -R -P -m "g:$ORG_GROUP:rX" /srv/arun/harnesses
+}
+
+host_setup() {  # once per host, idempotent: the astryx tools, their registry entries, the roster watcher
+  rm -rf "$TOOLS.new"; cp -r "$SHARE/tools" "$TOOLS.new"; chown -R root:root "$TOOLS.new"; chmod -R a+rX,go-w "$TOOLS.new"
+  rm -rf "$TOOLS"; mv "$TOOLS.new" "$TOOLS"
+  # agents have no harness tools (harnesses.json: tools []): files, hiring and Moltbook are astryx tools in the one list
+  python3 - "$ENGINE/mcp/registry.json" "$TOOLS" <<'PY2'
+import json, sys
+p, t = sys.argv[1:]; d = json.load(open(p))
+env = {"ASTRYX_HOME": "$ORGH", "ASTRYX_AGENT": "$AGENT"}
+d.pop("growbot", None)                     # not on a cog's orgs
+for name, who, about in (("files", "every", "read, create and edit files in the org's folder (never runs anything)"),
+                         ("staff", "grant", "hire and retire the org's agents"),
+                         ("moltbook", "grant", "the org's account on Moltbook, the agents' social network")):
+    d[name] = {"command": "venv/bin/python", "args": [f"{t}/{name}/server.py"], "env": env, "author": "cog",
+               "who": who, "about": about}
+json.dump(d, open(p, "w"), indent=2); open(p, "a").write("\n")
+PY2
+  cat > /etc/systemd/system/astryx-arun-sync@.path <<'U'
+[Unit]
+Description=astryx org %i: its roster (runtime.json) changed
+[Path]
+PathChanged=/srv/orgs/%i/runtime.json
+Unit=astryx-arun-sync@%i.service
+[Install]
+WantedBy=multi-user.target
+U
+  cat > /etc/systemd/system/astryx-arun-sync@.service <<'U'
+[Unit]
+Description=astryx org %i: put its roster to arun (restart its bridge, only if it runs)
+[Service]
+Type=oneshot
+ExecStart=/bin/systemctl try-restart astryx-arun@%i.service
+U
+  systemctl daemon-reload
+}
+
+default_staff() {  # every org starts with memory, two abstractors and scout beside its seed; the seed hires by tool
+  local h=$1 s
+  cp -r "$SHARE/agents/." "$h/agents/"; chown -R astryx:astryx "$h/agents"
+  s=$(find "$h/agents" -name seed.md | head -1); [ -n "$s" ] || die "no seed charter in $h/agents"
+  python3 - "$s" <<'PY2'
+import re, sys
+p = sys.argv[1]; s = open(p).read()
+s = re.sub(r"^Grants:.*$", "Grants: org, staff", s, count=1, flags=re.M)
+s = re.sub(r"- \*\*Create agents\*\*: write `agents/<name>.md`, then run `scripts/spawn.sh <name>`\.",
+           "- **Create agents**: `staff.hire(name, charter)` (the whole charter as markdown; `team` for a composite folder).", s)
+s = re.sub(r"- \*\*Retire agents\*\*: archive the charter; the nucleus stops resurrecting them\.",
+           "- **Retire agents**: `staff.retire(name)`; `staff.staff()` lists who works here.", s)
+s = s.replace("approvals from all four abstractors", "approvals from both abstractors")
+s = re.sub(r"Needing a missing\s+tool means building it or asking forge, not living without it\.",
+           "Needing a missing\ntool means hiring an agent to build it (staff.hire), not living without it.", s)
+s = s.replace("## Onboarding", "## Your hands\nNo shell and no harness tools: files through the `files` tools, staff through `staff`, everyone\nelse through the wire. Your starting staff: memory, abstractor-1, abstractor-2 (the plan layer) and scout\n(Moltbook).\n\n## Onboarding", 1)
+open(p, "w").write(s)
+PY2
+  python3 - "$h/runtime.json" $DEFAULT_STAFF <<'PY2'
+import json, sys
+p, names = sys.argv[1], sys.argv[2:]; d = json.load(open(p))
+for n in names: d[n] = {"runtime": "arun", "resident": True}
+open(p, "w").write(json.dumps(d, indent=1) + "\n")
+PY2
+  chown astryx:astryx "$h/runtime.json"
+}
+
+grant() {  # the org's folders: rwx for its user and for astryx, now and for whatever is made there later
+  local u d; u=$(org_user "$1")
+  for d in $(org_dirs "$1"); do
+    setfacl -R -P -m "u:$u:rwX,u:astryx:rwX,m::rwX,o::-" "$d"     # no other org's user sees in
+    find -P "$d" -type d -exec setfacl -d -m "u:$u:rwX,u:astryx:rwX,m::rwx,o::-" {} +
+  done
+}
+
+give_login() {  # the login on stdin: the org's .env (astryx's own gate) and arun's credential `login` (what runs it)
+  local k=$1 h=$ORGS/$1 t; t=$(cat); [ -n "$t" ] || die "no login on stdin"
+  [[ $t =~ ^sk-ant-[A-Za-z0-9_-]{20,400}$ ]] || die "not a Claude login token"
+  set_env "$h" CLAUDE_CODE_OAUTH_TOKEN "$t"
+  printf %s "$t" | as_astryx arun credential "$k" login login - shared >/dev/null 2>&1 || die "arun credential failed"
+}
+
+case "$cmd" in
+create)
+  valid_key "$key"; email=${2:-}; budget=${3:-}; oname=${4:-}; mission=${5:-}
+  [[ $oname =~ ^[a-z0-9][a-z0-9-]{1,40}$ ]] || die "bad org name"
+  taken=$(cat "$ORGS"/*/.env 2>/dev/null | sed -n 's/^ASTRYX_ORG=//p'; echo hq)
+  base=$oname; i=2; while grep -qxF "$oname" <<<"$taken"; do oname="$base-$i"; i=$((i + 1)); done
+  [[ $email =~ ^[a-z0-9._+-]+@[a-z0-9.-]+$ ]] || die "bad account email"
+  [[ $budget =~ ^[0-9]{1,12}$ ]] || die "bad budget"
+  h=$ORGS/$key
+  [ ! -e "$h" ] || die "org $key exists"
+  login=$(cat)
+  # 1. the account that owns it (made by the front at sign-up; this makes one only when it is missing)
+  if ! as_astryx "$ENGINE/venv/bin/python" -c "import sys; sys.path.insert(0, '$ENGINE/src'); import psycopg; from astryx import cogauth
+c = cogauth.cog_or_refuse(); conn = psycopg.connect(cogauth.store_dsn(c['home'])); sys.exit(0 if cogauth.uid_of(conn, '$email') else 1)"; then
+    openssl rand -base64 30 | as_astryx "$ENGINE/venv/bin/python" "$ENGINE/src/astryx/cogauth.py" user add "$email" >/dev/null
+  fi
+  # 2. its ports: the lowest free block
+  n=$(python3 - "$REG" "$PORT_BASE" <<'PY'
+import json, sys
+used = {p for o in json.load(open(sys.argv[1]))["orgs"].values() for p in o.get("ports", {}).values()}
+base, n = int(sys.argv[2]), 1
+while any(base + 10 * n + i in used for i in range(3)): n += 1
+print(n)
+PY
+)
+  p_obs=$((PORT_BASE + 10 * n)); p_can=$((p_obs + 1)); p_arun=$((p_obs + 2))
+  # 3. astryx's own provisioner: database, HOME, .env, triggers, the registry (to the draft; installed below)
+  ( cd "$ENGINE" && as_astryx venv/bin/python devtools/cog_add_org.py "$key" --home "$h" --name "$oname" \
+      --owner "$email" --primary-key hq --registry "$REG" --out "$DRAFT" \
+      --ports "astryx-observatory-org=$p_obs,astryx-canvas=$p_can" >/dev/null ) || die "cog_add_org failed"
+  install -m 644 "$DRAFT" "$REG"
+  host_setup
+  # 3b. its Linux user: no login, no home of its own (HOME is the harness's), only the shared group besides its own
+  shared_access
+  useradd --system --user-group --no-create-home --home-dir "$h" --shell /usr/sbin/nologin -G "$ORG_GROUP" "$(org_user "$key")"
+  for d in /srv/arun/workspaces/$key /srv/arun/homes/$key; do install -d -o astryx -g astryx -m 700 "$d"; done
+  grant "$key"
+  # 4. a cog org: its budget; no host chores (the host backs up every org; no PR reviews)
+  set_env "$h" ASTRYX_ORG_BUDGET_TOKENS "$budget"
+  # astryx main's channel/*.mjs resolve engine code under the ORG's home (homePath: venv/bin/python,
+  # src/astryx/security/release.py, nucleus/address.py, ...): link them to the engine, or every send is refused
+  for d in venv src nucleus; do ln -sfn "$ENGINE/$d" "$h/$d"; chown -h astryx:astryx "$h/$d"; done
+  rm -f "$h/triggers/seed/org_backup.py" "$h/triggers/seed/pr_review.py"
+  if [ -n "$mission" ] && [ -f "$mission" ]; then
+    { printf '\n## What this company is for\n\n'; cat "$mission"; printf '\n'; } >> "$h/local.md"; chown astryx:astryx "$h/local.md"
+  fi
+  # 5. its tenant on arun: the bridge's and the ears' client tokens, its seed a resident there
+  set_env "$h" ARUN_CLIENT_TOKEN "$(as_astryx arun client "$key" astryx 2>/dev/null)"
+  set_env "$h" ARUN_EAR_TOKEN "$(as_astryx arun client "$key" astryx-ear 2>/dev/null)"
+  set_env "$h" ARUN_HUB_URL http://127.0.0.1:8471/mcp
+  printf '{"seed": {"runtime": "arun", "resident": true}}\n' > "$h/runtime.json"; chown astryx:astryx "$h/runtime.json"
+  default_staff "$h"
+  printf %s "$login" | give_login "$key"
+  # 6. its units. astryx main disagrees with itself on the arun bridge's port: init.sh's units() requires it in the
+  # registry, channel/home.mjs refuses a registry that has it. So units are rendered from a copy that has it (org units
+  # don't bake the registry path), and the live registry never carries it.
+  python3 - "$REG" "$key" "$p_arun" > /srv/cog/registry.render.json <<'PY'
+import json, sys
+p, k, port = sys.argv[1:]; d = json.load(open(p)); d["orgs"][k].setdefault("ports", {})["astryx-arun"] = int(port)
+print(json.dumps(d, indent=1))
+PY
+  chown astryx:astryx /srv/cog/registry.render.json
+  ( cd "$ENGINE" && as_astryx env ASTRYX_COG_REGISTRY=/srv/cog/registry.render.json ASTRYX_HOME="$h" ./init.sh units >/dev/null 2>&1 ) || die "units failed"
+  grep -q -- "--port $p_arun" "$ENGINE/units/astryx-arun@$key.service" || die "arun bridge unit has no port $p_arun"
+  ( cd "$ENGINE" && ASTRYX_HOME="$h" scripts/deploy.sh units >/dev/null ) || die "unit install failed"
+  systemctl daemon-reload
+  restart_readers
+  ( cd "$ENGINE" && as_astryx env ASTRYX_HOME="$h" scripts/spawn.sh seed >/dev/null 2>&1 ) || die "seed render failed"
+  for a in $DEFAULT_STAFF; do      # the rest side by side: each render is its own home and its own trigger rows
+    ( cd "$ENGINE" && as_astryx env ASTRYX_HOME="$h" scripts/spawn.sh "$a" >/dev/null 2>&1 || echo "$a" > "$h/.render-failed.$a" ) &
+  done
+  wait
+  ! ls "$h"/.render-failed.* >/dev/null 2>&1 || die "render failed: $(cat "$h"/.render-failed.* | tr '\n' ' ')"
+  grant "$key"     # what was written with a narrow mode on the way (0600 files)
+  systemctl enable --now $(units_of "$key") >/dev/null 2>&1
+  systemctl enable --now "astryx-arun-sync@$key.path" >/dev/null 2>&1
+  echo "created $key"
+  ;;
+login)
+  valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"
+  give_login "$key"
+  systemctl restart "astryx-arun@$key"    # the bridge re-puts the agents; arun moves them onto the new login when idle
+  echo "login $key"
+  ;;
+pause)
+  # the cheap stop: its agents are held down on arun (which drops their processes, as the hub's own stop does) and
+  # its clock stops; its pages stay up, so `start` wakes it with one UPDATE and the agents warm again in ~20 s
+  valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"
+  arun_sql -c "UPDATE rt.agent SET stopped_at = coalesce(stopped_at, now()), warm_by = NULL WHERE tenant = '$key'" >/dev/null
+  systemctl stop "astryx-pulse@$key.timer" 2>/dev/null || true
+  echo "paused $key"
+  ;;
+stop)
+  valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"
+  arun_sql -c "UPDATE rt.agent SET stopped_at = now() WHERE tenant = '$key' AND stopped_at IS NULL" >/dev/null
+  stop_units $(units_of "$key")
+  pkill -KILL -u "$(org_user "$key")" 2>/dev/null || true   # its agents' processes (arun opens new ones on wake)
+  echo "stopped $key"
+  ;;
+start)
+  valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"
+  systemctl start $(units_of "$key")
+  arun_sql -c "UPDATE rt.agent SET stopped_at = NULL WHERE tenant = '$key'" >/dev/null
+  echo "started $key"
+  ;;
+delete)
+  valid_key "$key"
+  arun_sql -c "UPDATE rt.agent SET stopped_at = now() WHERE tenant = '$key'" >/dev/null || true
+  systemctl disable --now "astryx-arun-sync@$key.path" >/dev/null 2>&1 || true
+  systemctl disable $(units_of "$key") >/dev/null 2>&1 || true
+  stop_units $(units_of "$key")
+  sleep 3
+  rm -f /etc/systemd/system/astryx-*@"$key".* "$ENGINE"/units/astryx-*@"$key".*
+  systemctl daemon-reload
+  python3 - "$REG" "$key" <<'PY'
+import json, sys
+p, k = sys.argv[1:]; d = json.load(open(p)); d["orgs"].pop(k, None); json.dump(d, open(p, "w"), indent=1)
+PY
+  cp "$REG" "$DRAFT"; chown astryx:astryx "$DRAFT"
+  docker exec "$PG" psql -U "$PG_ROLE" -d postgres -qc "DROP DATABASE IF EXISTS astryx_${key//-/_} WITH (FORCE)" >/dev/null
+  # everything arun holds for the tenant (its turns too: a new company never inherits an old one's history)
+  arun_sql <<SQL >/dev/null
+BEGIN;
+DELETE FROM rt.step WHERE turn_id IN (SELECT id FROM rt.turn WHERE tenant = '$key');
+DELETE FROM rt.sent WHERE turn_id IN (SELECT id FROM rt.turn WHERE tenant = '$key')
+                       OR msg_id IN (SELECT id FROM rt.message WHERE tenant = '$key');
+DELETE FROM rt.call WHERE tenant = '$key' OR turn_id IN (SELECT id FROM rt.turn WHERE tenant = '$key');
+UPDATE rt.message SET reply_to = NULL WHERE reply_to IN (SELECT id FROM rt.message WHERE tenant = '$key');
+DELETE FROM rt.message WHERE tenant = '$key';
+DELETE FROM rt.turn WHERE tenant = '$key';
+DELETE FROM rt.proc WHERE tenant = '$key';
+DELETE FROM rt.session WHERE tenant = '$key';
+DELETE FROM rt.gateway_token WHERE tenant = '$key';
+DELETE FROM rt.agent WHERE tenant = '$key';
+DELETE FROM rt.credential WHERE tenant = '$key';
+DELETE FROM rt.client_name WHERE tenant = '$key';
+DELETE FROM rt.client WHERE tenant = '$key';
+DELETE FROM rt.tenant WHERE tenant = '$key';
+COMMIT;
+SQL
+  for i in 1 2 3 4 5 6 7 8 9 10; do             # its processes, until none is left (one may still be exiting)
+    pkill -KILL -u "$(org_user "$key")" 2>/dev/null || break
+    sleep 0.5
+  done
+  rm -rf "${ORGS:?}/$key" "/srv/arun/homes/$key" "/srv/arun/workspaces/$key"
+  ! id -u "$(org_user "$key")" >/dev/null 2>&1 || userdel "$(org_user "$key")"
+  restart_readers
+  echo "deleted $key"
+  ;;
+running)
+  systemctl list-units --no-legend --state=active 'astryx-observatory-org@*' | awk '{print $1}' \
+    | sed -n 's/^astryx-observatory-org@\(.*\)\.service$/\1/p'
+  ;;
+*) die "usage: create|login|start|pause|stop|delete <key> | running" ;;
+esac

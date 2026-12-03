@@ -124,3 +124,25 @@ CREATE TABLE IF NOT EXISTS allowed_emails (
   added    timestamptz NOT NULL DEFAULT now(),
   by_uid   bigint REFERENCES users (id) ON DELETE SET NULL
 );
+
+-- PLAYGROUND MODE's companies (src/astryx/cog_life.py): one per account, made at sign-up, paused when idle. `key` is
+-- the org's registry name; `tokens` is what arun counted for it, `own_tokens` the part spent on the owner's own Claude
+-- login (outside the cap); `token_cap` NULL is the cog's setting. `own_login` is the owner's token, sealed.
+CREATE TABLE IF NOT EXISTS org_life (
+  key          text PRIMARY KEY CHECK (key ~ '^[a-z0-9][a-z0-9-]{0,62}$'),
+  uid          bigint NOT NULL UNIQUE REFERENCES users (id) ON DELETE CASCADE,
+  name         text NOT NULL DEFAULT '',
+  state        text NOT NULL DEFAULT 'creating' CHECK (state IN ('creating', 'running', 'paused', 'stopped', 'failed')),
+  stop_reason  text,
+  note         text,
+  created      timestamptz NOT NULL DEFAULT now(),
+  last_seen    timestamptz NOT NULL DEFAULT now(),
+  boot_at      timestamptz,
+  boot_kind    text CHECK (boot_kind IN ('fresh', 'resume')),
+  tokens       bigint NOT NULL DEFAULT 0,
+  own_tokens   bigint NOT NULL DEFAULT 0,
+  tokens_at    timestamptz,
+  token_cap    bigint CHECK (token_cap IS NULL OR token_cap >= 0),
+  login        text NOT NULL DEFAULT 'shared' CHECK (login IN ('own', 'shared')),
+  own_login    jsonb
+);
