@@ -38,7 +38,6 @@ const ToolsView = lazy(() => import('./components/ToolsView'))
 const SystemView = lazy(() => import('./components/SystemView'))
 const TheatreView = lazy(() => import('./components/TheatreView'))
 const MemoryView = lazy(() => import('./components/MemoryView'))
-const GrowbotView = lazy(() => import('./components/GrowbotView'))
 const FaceView = lazy(() => import('./components/FaceView'))
 const AdminView = lazy(() => import('./components/AdminView'))
 
@@ -72,7 +71,6 @@ export type Route =
   | { tab: 'monitor' }
   | { tab: 'theatre' }
   | { tab: 'memory' }
-  | { tab: 'growbot' }
   | { tab: 'face' }
   | { tab: 'floor' }
   | { tab: 'chat'; thread?: string }
@@ -90,7 +88,6 @@ function parseHash(): Route {
   if (tab === 'theatre') return { tab: 'theatre' }
   if (tab === 'mind') return { tab: 'economy' }
   if (tab === 'memory') return { tab: 'memory' }
-  if (tab === 'growbot') return { tab: 'growbot' }
   if (tab === 'face') return { tab: 'face' }
   if (tab === 'network') return { tab: 'network' }
   if (tab === 'chat') return { tab: 'chat', thread: a || undefined }
@@ -116,7 +113,6 @@ const TABS: { key: Route['tab']; label: string; icon: string }[] = [
   { key: 'tools', label: 'Tools', icon: 'ƒ' },
   { key: 'theatre', label: 'Theatre', icon: '❝' },
   { key: 'memory', label: 'Memory', icon: '⬢' },
-  { key: 'growbot', label: 'GrowBot', icon: '🤖' },
   { key: 'monitor', label: 'System', icon: '❐' },
   { key: 'admin', label: 'Admin', icon: '◈' },
 ]
@@ -367,7 +363,6 @@ function Shell() {
               {route.tab === 'monitor' && <SystemView />}
               {route.tab === 'theatre' && <TheatreView />}
               {route.tab === 'memory' && <MemoryView />}
-              {route.tab === 'growbot' && <GrowbotView />}
               {route.tab === 'admin' && <AdminView />}
             </Suspense>
           )}

@@ -23,7 +23,6 @@ export const LINKS: { tab: Route['tab']; label: string; icon: string; hint: stri
   { tab: 'tools', label: 'Tools', icon: 'ƒ', hint: 'what the org has built' },
   { tab: 'theatre', label: 'Theatre', icon: '❝', hint: 'the org, narrated' },
   { tab: 'memory', label: 'Memory', icon: '⬢', hint: 'what the org knows' },
-  { tab: 'growbot', label: 'GrowBot', icon: '❀', hint: 'the plant' },
   { tab: 'monitor', label: 'System', icon: '❐', hint: 'host, services, database' },
   { tab: 'admin', label: 'Admin', icon: '⚙', hint: 'people, roles, invites' },
 ]
@@ -59,12 +58,13 @@ export default function Sidebar({ route, onOpenAgent }: { route: Route; onOpenAg
         <div className="px-3 pb-3">
           {/* the front door: talk to agents, watch them paint (bridges/canvas.py, proxied at /canvas/) */}
           {/* ...and the owner's chats (#/chat), side by side as two short doors (owner 11-13) */}
-          <div className="mb-4 grid grid-cols-2 gap-2">
-            <a href={canvasBase()} className="ax-action flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-[13px] font-medium no-underline">
-              <span>✎</span><span>Canvas</span><span className="opacity-80">↗</span>
+          {/* the playground: Chat is the front door (big), Canvas the side one (small) */}
+          <div className="mb-4 flex gap-2">
+            <a href="#/chat" className="ax-action flex flex-1 items-center justify-center gap-2 rounded-xl px-3 py-3 text-[14.5px] font-semibold no-underline">
+              <span>❝</span><span>Chat</span>
             </a>
-            <a href="#/chat" className="ax-action flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-[13px] font-medium no-underline">
-              <span>❝</span><span>Chats</span>
+            <a href={canvasBase()} title="Canvas" className="ax-action flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 py-3 text-[12px] font-medium no-underline opacity-85">
+              <span>✎</span><span>Canvas</span><span className="opacity-70">↗</span>
             </a>
           </div>
           <nav className="flex flex-col gap-0.5">

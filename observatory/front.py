@@ -1108,12 +1108,19 @@ async def cog_reject(rid: int, request: Request):
 
 
 @app.get("/api/cog")
-async def cog():
+async def cog(request: Request):
     # `door`: the org a viewer with no choice lands in (default()), so the app can preselect it (sign-in's dropdown).
     # `signup`: whether this cog takes public sign-ups (the app shows "Create your org" only then)
+    # The playground: only the orgs the signed-in viewer holds a role in (each org's backend answers), so nobody
+    # reads the list of everyone's companies; signed out, none.
     a = auth()
-    return {"cog": True, "home": None, "door": default(), "signup": bool(a and a.signup and a.dsn),
-            "orgs": [{k: r[k] for k in ("org", "name", "base")} for r in rooms()]}
+    who = await viewer(request, a)
+    rs = rooms()
+    roles = await asyncio.gather(*(_role_in(a, who, r) for r in rs)) if who and a else [None] * len(rs)
+    mine = [r for r, role in zip(rs, roles) if role]
+    door = default()
+    return {"cog": True, "home": None, "door": door if any(r["org"] == door for r in mine) else None,
+            "signup": bool(a and a.signup and a.dsn), "orgs": [{k: r[k] for k in ("org", "name", "base")} for r in mine]}
 
 
 def default() -> str | None:

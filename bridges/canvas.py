@@ -457,12 +457,18 @@ def _blurb(name: str) -> str:
 
 
 def _alive() -> set[str]:
+    """tmux sessions, plus the arun agents the owner hasn't stopped (they never have one)."""
+    from astryx.core import arun as _arun
+    try:
+        up = _arun.awake(json.loads((ESTATE / "runtime.json").read_text()))
+    except (OSError, ValueError):
+        up = set()
     try:
         out = subprocess.run([*orgs.tmux(), "ls", "-F", "#{session_name}"], capture_output=True,
                              text=True, timeout=3).stdout
-        return {s[3:] for s in out.split() if s.startswith("ax-")}
+        return up | {s[3:] for s in out.split() if s.startswith("ax-")}
     except Exception:
-        return set()
+        return up
 
 
 @app.get("/api/me")

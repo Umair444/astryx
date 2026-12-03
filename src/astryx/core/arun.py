@@ -204,6 +204,18 @@ def agents(runtime: dict | None = None) -> dict[str, dict]:
             if n != "*" and NAME.match(n) and isinstance(e, dict) and e.get("runtime") == "arun"}
 
 
+def awake(runtime: dict | None = None) -> set[str]:
+    """The agents on arun that are up: every arun entry the owner hasn't stopped. arun gives a body only for a turn
+    (and keeps a resident's warm a while after), so 'up' means a message reaches it, not that a process exists now.
+    The presence counters (observatory, canvas) add these to the tmux sessions, which an arun agent never has."""
+    if runtime is None:
+        try:
+            runtime = json.loads((paths.estate(__file__) / "runtime.json").read_text())
+        except (OSError, ValueError):
+            return set()
+    return {n for n in agents(runtime) if not stopped(n, runtime)}
+
+
 class HubError(RuntimeError):
     pass
 

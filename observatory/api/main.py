@@ -688,13 +688,20 @@ def goal(r) -> dict:
 
 
 def tmux_alive() -> set[str]:
-    """Which ax-* sessions exist right now. Empty set if tmux is absent."""
+    """Which agents are up: the ax-* tmux sessions, plus the agents on arun the owner hasn't stopped (they never have
+    a tmux session; without them an org on arun showed '0 of 5 agents awake')."""
+    from astryx.core import arun as _arun
+    try:
+        rt = json.loads((ESTATE / "runtime.json").read_text())
+    except (OSError, ValueError):
+        rt = {}
+    up = _arun.awake(rt)
     try:
         out = subprocess.run([*orgs.tmux(), "ls", "-F", "#{session_name}"],
                              capture_output=True, text=True, timeout=3).stdout
-        return {s[3:] for s in out.split() if s.startswith("ax-")}
+        return up | {s[3:] for s in out.split() if s.startswith("ax-")}
     except Exception:
-        return set()
+        return up
 
 
 # ---------------------------------------------------------------- endpoints

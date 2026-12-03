@@ -92,12 +92,12 @@ export function canvasVars(th: Theme): Record<string, string> {
   }
 }
 
-const KEY = 'astryx_theme'
+const KEY = 'astryx_theme_v2'
 
 export function initialTheme(): Theme {
   let saved: string | null = null
   try { saved = localStorage.getItem(KEY) } catch { /* private mode */ }
-  return byId(saved) ?? (matchMedia('(prefers-color-scheme: light)').matches ? byId('catppuccin-latte')! : THEMES[0])
+  return byId(saved) ?? byId('catppuccin-latte')!     // the playground's default: Catppuccin Latte
 }
 
 /** Apply to <html>: the variables, color-scheme, and data-theme for anything that branches on light/dark. */

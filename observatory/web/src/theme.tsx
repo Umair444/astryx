@@ -44,7 +44,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
     // a theme picked in Canvas (another tab, same origin) carries over live
     const onStorage = (e: StorageEvent) => {
-      if (e.key !== 'astryx_theme') return
+      if (e.key !== 'astryx_theme_v2') return
       const th = byId(e.newValue)
       if (th) setTheme(th)
     }

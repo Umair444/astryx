@@ -52,6 +52,8 @@ export default function Briefing({ since, status, acts }: { since: string | null
       </section>
     )
   }
+  // a first visit with nothing to tell (a company made a minute ago): no "while you were away" at all
+  if (since === null && !data.agents.length && !data.news.length) return null
   return <Body data={data} status={status} titles={titles} acts={acts} />
 }
 
