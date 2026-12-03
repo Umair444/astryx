@@ -417,6 +417,7 @@ async def logout(request: Request):
 # the address may join (the allowlist), and the new account's password is a random one nobody knows (users.pw is a
 # PHC string, never NULL): it signs in by Google or a code, or sets one through a reset link.
 OAUTH = "astryx_oauth"
+GOOGLE_BACK = "/auth/google"       # Google's way back: the start's own path (google_start)
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 # the token and userinfo endpoints; ASTRYX_GOOGLE_API names a stand-in for both (tests/test_signin_ways.py), else Google's
 _GAPI = os.environ.get("ASTRYX_GOOGLE_API", "").rstrip("/")
@@ -524,7 +525,10 @@ async def signin_methods():
 
 
 @app.get("/auth/google")
-async def google_start(request: Request):
+async def google_start(request: Request, code: str = "", state: str = "", error: str = ""):
+    """The start, and Google's way back (code/state, or error): one path, so the redirect URI is {origin}/auth/google."""
+    if code or state or error:
+        return await google_back(request, code, state)
     a = auth()
     if not methods(a)["google"]:
         return _nope(404, b'{"error":"Google sign-in is off"}')
@@ -533,7 +537,7 @@ async def google_start(request: Request):
         return _nope(403, b'{"error":"sign in from this cog\'s own page"}')
     state = secrets.token_urlsafe(24)
     from urllib.parse import urlencode
-    q = urlencode({"client_id": a.settings.get("GOOGLE_CLIENT_ID"), "redirect_uri": f"{o}/auth/google/callback",
+    q = urlencode({"client_id": a.settings.get("GOOGLE_CLIENT_ID"), "redirect_uri": f"{o}{GOOGLE_BACK}",
                    "response_type": "code", "scope": "openid email profile", "state": state, "prompt": "select_account"})
     r = Response(status_code=302, headers={"location": f"{GOOGLE_AUTH}?{q}", "cache-control": "no-store"})
     # Lax, not Strict: Google's redirect back is a cross-site navigation, and the state must ride on it
@@ -542,7 +546,6 @@ async def google_start(request: Request):
     return r
 
 
-@app.get("/auth/google/callback")
 async def google_back(request: Request, code: str = "", state: str = ""):
     a = auth()
     if not methods(a)["google"]:
@@ -559,7 +562,7 @@ async def google_back(request: Request, code: str = "", state: str = ""):
             t = await c.post(GOOGLE_TOKEN, data={
                 "code": code, "client_id": a.settings.get("GOOGLE_CLIENT_ID"),
                 "client_secret": a.settings.get("GOOGLE_CLIENT_SECRET"),
-                "redirect_uri": f"{o}/auth/google/callback", "grant_type": "authorization_code"})
+                "redirect_uri": f"{o}{GOOGLE_BACK}", "grant_type": "authorization_code"})
             t.raise_for_status()
             u = await c.get(GOOGLE_USER, headers={"authorization": f"Bearer {t.json()['access_token']}"})
             u.raise_for_status()
@@ -1406,7 +1409,7 @@ SIGNIN_KEYS = ("ASTRYX_SIGNIN_PASSWORD", "ASTRYX_SIGNIN_CODE", "ASTRYX_SIGNIN_GO
 
 
 def _settings_view(a: _Auth) -> dict:
-    return {**a.settings.view(), "redirect_uris": [f"{o}/auth/google/callback" for o in sorted(a.origins)],
+    return {**a.settings.view(), "redirect_uris": [f"{o}{GOOGLE_BACK}" for o in sorted(a.origins)],
             "methods": methods(a)}
 
 

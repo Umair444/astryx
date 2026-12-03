@@ -102,7 +102,7 @@ class FakeGoogle(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         q = urllib.parse.parse_qs(self.rfile.read(int(self.headers["content-length"])).decode())
-        ok = q.get("client_secret") == ["fx-dummy-google-secret"] and q.get("redirect_uri") == [f"{ORIGIN}/auth/google/callback"]
+        ok = q.get("client_secret") == ["fx-dummy-google-secret"] and q.get("redirect_uri") == [f"{ORIGIN}/auth/google"]
         self._send({"access_token": q["code"][0]} if ok else {"error": "bad"}, 200 if ok else 400)
 
     def do_GET(self):
@@ -241,13 +241,13 @@ def run(t, ds, procs):
     qs = urllib.parse.parse_qs(urllib.parse.urlparse(loc).query)
     state_c = cookies(hs, "astryx_oauth")
     check("start: 302 to Google, this origin's callback, a Lax state cookie", st == 302 and loc.startswith(
-          "https://accounts.google.com/") and qs.get("redirect_uri") == [f"{ORIGIN}/auth/google/callback"]
+          "https://accounts.google.com/") and qs.get("redirect_uri") == [f"{ORIGIN}/auth/google"]
           and state_c and "samesite=lax" in state_c[0].lower(), f"{st} {loc[:80]} {state_c}")
     state = qs["state"][0]
     jar = {"cookie": f"astryx_oauth={state}"}
 
     def back(code, with_state=True):
-        return call(port, f"/auth/google/callback?code={urllib.parse.quote(code)}&state={state}",
+        return call(port, f"/auth/google?code={urllib.parse.quote(code)}&state={state}",
                     headers=jar if with_state else {})
     st, hs, b = back("verified:old@fx-ways.invalid", with_state=False)
     check("no state cookie: refused, no session", "google_failed" in b and not cookies(hs, "astryx_session"), b[:120])
@@ -277,7 +277,7 @@ def run(t, ds, procs):
     v = json.loads(b) if st == 200 else {}
     check("the admin reads them: secrets as set + hint, never the value", st == 200 and r.returncode == 0
           and v["settings"]["GOOGLE_CLIENT_SECRET"] == {"source": "settings", "set": True, "hint": "cret"}
-          and "fx-dummy-google-secret" not in b and v["redirect_uris"] == [f"{ORIGIN}/auth/google/callback"], b[:300])
+          and "fx-dummy-google-secret" not in b and v["redirect_uris"] == [f"{ORIGIN}/auth/google"], b[:300])
     st, _, b = call(port, "/auth/cog/settings", "PUT", {"ASTRYX_PLAYGROUND_IDLE_MIN": 0, "ASTRYX_PLAYGROUND": True}, boss)
     check("a bad value: 400, nothing written", st == 400 and "ASTRYX_PLAYGROUND_IDLE_MIN" in json.loads(b)["errors"]
           and not q("SELECT 1 FROM settings WHERE key = 'ASTRYX_PLAYGROUND'"), b)

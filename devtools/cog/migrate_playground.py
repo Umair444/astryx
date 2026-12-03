@@ -66,8 +66,10 @@ def main(argv: list[str]) -> int:
         want.update(GOOGLE_CLIENT_ID=pg["GOOGLE_CLIENT_ID"], GOOGLE_CLIENT_SECRET=pg["GOOGLE_CLIENT_SECRET"],
                     ASTRYX_SIGNIN_GOOGLE=True)
     if pg.get("RESEND_API_KEY"):
+        from email.utils import parseaddr      # mail.py wants the bare address (it adds a display name itself)
+        sender = parseaddr(pg.get("PLAYGROUND_MAIL_FROM") or "")[1] or "onboarding@resend.dev"
         want.update(MAIL_SMTP="smtp.resend.com:465", MAIL_USER="resend", MAIL_PASSWORD=pg["RESEND_API_KEY"],
-                    MAIL_FROM=pg.get("PLAYGROUND_MAIL_FROM") or "astryx <onboarding@resend.dev>", ASTRYX_SIGNIN_CODE=True)
+                    MAIL_FROM=sender, ASTRYX_SIGNIN_CODE=True)
     if pg.get("CLAUDE_CODE_OAUTH_TOKEN"):
         want["CLAUDE_CODE_OAUTH_TOKEN"] = pg["CLAUDE_CODE_OAUTH_TOKEN"]
     for src, dst in MAP.items():
