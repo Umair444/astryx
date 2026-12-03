@@ -158,6 +158,20 @@ class Settings:
                 pass                   # a typo in the .env never lifts a cap: the default
         return default
 
+    def would_be(self, key: str, value):
+        """What get(key) would read after put({key: value}) (an invalid value: what it reads now)."""
+        parse, default, _ = SPEC[key]
+        if value is None:
+            raw = self.env.get(key)
+            try:
+                return parse(raw) if raw is not None and str(raw).strip() != "" else default
+            except (TypeError, ValueError):
+                return default
+        try:
+            return parse(value)
+        except (TypeError, ValueError):
+            return self.get(key)
+
     def mail(self) -> dict | None:
         """The cog's mailbox as src/astryx/mail.py takes it, or None when it has none."""
         m = {k: self.get(k) for k in MAIL_KEYS}

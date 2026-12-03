@@ -443,3 +443,17 @@ a.auth-chip { padding: 0 12px; }
 .auth-google:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
 .auth-or { display: flex; align-items: center; gap: 12px; margin-top: 20px; color: var(--t-mute); font-size: 12px; }
 .auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--t-line); }
+
+/* the site settings page (CogAdminView): its inputs and switches, tokens only */
+.cog-input { height: 38px; border-radius: 10px; border: 1px solid var(--t-line); background: color-mix(in srgb, var(--t-panel2) 40%, transparent);
+  padding: 0 12px; font-size: 13.5px; color: var(--t-fg); }
+.cog-input::placeholder { color: var(--t-mute); }
+.cog-input:focus-visible { outline: 2px solid color-mix(in srgb, var(--t-accent) 55%, transparent); outline-offset: 1px; }
+.cog-switch { position: relative; width: 44px; height: 26px; border-radius: 999px; border: 1px solid var(--t-line2);
+  background: var(--t-panel2); transition: background .15s, border-color .15s; }
+.cog-switch > span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 999px;
+  background: var(--t-dim); transition: transform .15s, background .15s; }
+.cog-switch[data-on] { background: var(--t-accent); border-color: var(--t-accent); }
+.cog-switch[data-on] > span { transform: translateX(18px); background: var(--t-bg); }
+.cog-switch:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .cog-switch, .cog-switch > span { transition: none; } }

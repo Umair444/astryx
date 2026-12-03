@@ -755,6 +755,7 @@ export function AccountMenu() {
         <Menu.Label>Signed in as {me.me.user}</Menu.Label>
         {many && <Menu.Item component="a" href={`#/orgs?next=${encodeURIComponent(location.hash.slice(1) || '/')}`}>Switch org</Menu.Item>}
         <Menu.Item onClick={() => setLinking(true)}>Your channels</Menu.Item>
+        {me.me.cogAdmin && <Menu.Item component="a" href="#/cog">Site settings</Menu.Item>}
         <Menu.Item onClick={async () => {
           if (await signOut()) { location.hash = '#/signed-out'; location.reload() } else setFailed(true)
         }}>{failed ? WORDS['signout-failed'] : 'Sign out'}</Menu.Item>

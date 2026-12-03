@@ -50,6 +50,7 @@ const Auth = LOGIN ? {
   Account: lazy(() => import('./components/AuthScreens').then((m) => ({ default: m.AccountMenu }))),
   Chooser: lazy(() => import('./components/AuthScreens').then((m) => ({ default: m.AuthChooser }))),
   Accept: lazy(() => import('./components/AuthScreens').then((m) => ({ default: m.AcceptScreen }))),
+  Cog: lazy(() => import('./components/CogAdminView')),
 } : null
 
 /* the sign-in pages are whole screens, outside the shell (as the face is) */
@@ -57,7 +58,7 @@ function authPage() {
   if (!Auth) return null
   const p = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0]
   const Page = p === 'sign-in' || p === 'sign-up' ? Auth.SignIn : p === 'signed-out' ? Auth.SignedOut : p === 'orgs' ? Auth.Orgs
-    : p === 'accept' ? Auth.Accept : null
+    : p === 'accept' ? Auth.Accept : p === 'cog' ? Auth.Cog : null
   return Page ? <Suspense fallback={<div className="min-h-dvh bg-deck" />}><Page /></Suspense> : null
 }
 

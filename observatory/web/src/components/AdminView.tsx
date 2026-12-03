@@ -284,8 +284,6 @@ export default function AdminView() {
           {' '}<b className="text-ink-dim">Member</b> {ROLE_WHAT.member.toLowerCase()}. <b className="text-ink-dim">Viewer</b> {ROLE_WHAT.viewer.toLowerCase()}.
           {data?.tree && <> A role on a group or agent applies to everything under it.</>}
         </p>
-
-        {me.cogAdmin && <CogSection />}
       </div>
 
       <InviteModal open={inviting} onClose={() => setInviting(false)} roles={offered} nodes={data?.tree ? nodes : []}
@@ -541,7 +539,7 @@ const PROVISION: Record<string, string> = {
   failed: 'approved; setup failed',
 }
 
-function CogSection() {
+export function CogSection() {
   const [rows, setRows] = useState<CogRequest[] | null>(null)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)

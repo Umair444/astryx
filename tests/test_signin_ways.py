@@ -13,6 +13,10 @@ token and userinfo endpoints (ASTRYX_GOOGLE_API). Settings are written as the su
      the state is refused; a verified email of an account signs it in (Strict session cookie); an unverified one is
      refused; a new address off the list is not_allowed and makes no account; on the list it is made
   W5 DISABLED: an account with users.disabled set is refused by every way in, and its live session stops answering
+  W6 SUPER ADMIN: /auth/cog/settings is 401 signed out and 403 for an account without the cog grant; the admin reads
+     every setting with secrets as set + hint only (never the value) and the Google redirect URI; a bad value is 400
+     and writes nothing; every way in off at once is refused; the allowlist adds and removes; the user list shows the
+     accounts; disable / enable / sign out work on another account and refuse on one's own
 Exit 0 · 1 · 77 (no database, uvicorn or httpx).
 """
 import asyncio
@@ -222,6 +226,7 @@ def run(t, ds, procs):
     row = q("SELECT pw LIKE '$argon2id$%%' FROM users WHERE email = 'new@fx-ways.invalid'")
     check("the code made the account (a real hash) and signed it in", st == 200 and row == [(True,)]
           and cookies(hs, "astryx_session"), f"{st} {b} {row}")
+    sess_new = cookies(hs, "astryx_session")[0].split(";")[0] if cookies(hs, "astryx_session") else ""
 
     print("W4 GOOGLE")
     st, hs, _ = call(port, "/auth/google")
@@ -251,9 +256,48 @@ def run(t, ds, procs):
     st, hs, b = back("verified:fresh@fx-ways.invalid")
     check("a new address on the list: made and signed in", cookies(hs, "astryx_session") and q(
           "SELECT 1 FROM users WHERE email = 'fresh@fx-ways.invalid'"), b[:120])
+    sess_fresh = cookies(hs, "astryx_session")[0].split(";")[0] if cookies(hs, "astryx_session") else ""
+
+    print("W6 SUPER ADMIN")
+    r = subprocess.run([PY, str(REPO / "src" / "astryx" / "cogauth.py"), "cog-admin", "old@fx-ways.invalid"],
+                       capture_output=True, text=True, env=env, timeout=120)
+    st, hs, _ = call(port, "/auth/login", "POST", {"email": "old@fx-ways.invalid", "password": "fx-dummy-pass-old-0001"}, SO)
+    boss = {"cookie": cookies(hs, "astryx_session")[0].split(";")[0], **SO}
+    newbie = {"cookie": sess_new, **SO}
+    check("signed out: 401", call(port, "/auth/cog/settings", headers=SO)[0] == 401)
+    check("an account without the grant: 403", call(port, "/auth/cog/settings", headers=newbie)[0] == 403)
+    st, _, b = call(port, "/auth/cog/settings", headers=boss)
+    v = json.loads(b) if st == 200 else {}
+    check("the admin reads them: secrets as set + hint, never the value", st == 200 and r.returncode == 0
+          and v["settings"]["GOOGLE_CLIENT_SECRET"] == {"source": "settings", "set": True, "hint": "cret"}
+          and "fx-dummy-google-secret" not in b and v["redirect_uris"] == [f"{ORIGIN}/auth/google/callback"], b[:300])
+    st, _, b = call(port, "/auth/cog/settings", "PUT", {"ASTRYX_PLAYGROUND_IDLE_MIN": 0, "ASTRYX_PLAYGROUND": True}, boss)
+    check("a bad value: 400, nothing written", st == 400 and "ASTRYX_PLAYGROUND_IDLE_MIN" in json.loads(b)["errors"]
+          and not q("SELECT 1 FROM settings WHERE key = 'ASTRYX_PLAYGROUND'"), b)
+    st, _, b = call(port, "/auth/cog/settings", "PUT", {"ASTRYX_SIGNIN_PASSWORD": False, "ASTRYX_SIGNIN_CODE": False,
+                                                        "ASTRYX_SIGNIN_GOOGLE": False}, boss)
+    check("every way in off: refused", st == 400 and "keep at least one" in b, b)
+    st, _, b = call(port, "/auth/cog/settings", "PUT", {"ASTRYX_PLAYGROUND_IDLE_MIN": 45}, boss)
+    check("a good value: saved", st == 200 and json.loads(b)["settings"]["ASTRYX_PLAYGROUND_IDLE_MIN"]["value"] == 45, b[:200])
+    st, _, b = call(port, "/auth/cog/allowed", "POST", {"pattern": "Someone@Else.test"}, boss)
+    check("allow an address", st == 200 and "someone@else.test" in json.loads(b)["allowed"], b)
+    check("a bad pattern: 400", call(port, "/auth/cog/allowed", "POST", {"pattern": "nope"}, boss)[0] == 400)
+    st, _, b = call(port, "/auth/cog/allowed/remove", "POST", {"pattern": "someone@else.test"}, boss)
+    check("remove it", st == 200 and "someone@else.test" not in json.loads(b)["allowed"], b)
+    st, _, b = call(port, "/auth/cog/users", headers=boss)
+    us = {u["email"]: u for u in json.loads(b)["users"]} if st == 200 else {}
+    check("the user list", us.get("old@fx-ways.invalid", {}).get("cog_admin") is True and "new@fx-ways.invalid" in us, b[:200])
+    nid, bid = us["new@fx-ways.invalid"]["id"], us["old@fx-ways.invalid"]["id"]
+    check("disabling oneself: 409", call(port, f"/auth/cog/users/{bid}/disable", "POST", {}, boss)[0] == 409)
+    st, _, _ = call(port, f"/auth/cog/users/{nid}/disable", "POST", {}, boss)
+    check("disable another: its session stops", st == 200 and call(port, "/auth/me", headers=newbie)[0] == 401)
+    call(port, f"/auth/cog/users/{nid}/enable", "POST", {}, boss)
+    check("enable: it answers again", call(port, "/auth/me", headers=newbie)[0] == 200)
+    call(port, f"/auth/cog/users/{nid}/signout", "POST", {}, boss)
+    check("sign out everywhere: it stops", call(port, "/auth/me", headers=newbie)[0] == 401)
 
     print("W5 DISABLED")
-    sess = cookies(hs, "astryx_session")[0].split(";")[0]
+    sess = sess_fresh
     check("its session answers /auth/me", call(port, "/auth/me", headers={"cookie": sess, **SO})[0] == 200)
     q("UPDATE users SET disabled = now() WHERE email = 'fresh@fx-ways.invalid'")
     check("disabled: the live session stops answering", call(port, "/auth/me", headers={"cookie": sess, **SO})[0] == 401)

@@ -1372,6 +1372,153 @@ async def cog_reject(rid: int, request: Request):
 
 
 
+# ---------------------------------------------------------------- the super admin's settings (cog admins only)
+#   GET  /auth/cog/settings           {settings: {KEY: {value | set, hint, source}}, allowed: [...], redirect_uris: [...]}
+#   PUT  /auth/cog/settings           {KEY: value | null, ...} → the new view | 400 {errors: {KEY: why}}
+#   POST /auth/cog/allowed            {pattern, note?} → {pattern} | 400;  POST /auth/cog/allowed/remove {pattern}
+#   POST /auth/cog/mail/test          → a mail to the admin's own address | 400 (no mailbox) | 502 (it didn't go)
+#   GET  /auth/cog/users              every account: {id, email, created, disabled, cog_admin, sessions}
+#   POST /auth/cog/users/{id}/disable|enable|signout
+SIGNIN_KEYS = ("ASTRYX_SIGNIN_PASSWORD", "ASTRYX_SIGNIN_CODE", "ASTRYX_SIGNIN_GOOGLE")
+
+
+def _settings_view(a: _Auth) -> dict:
+    return {**a.settings.view(), "redirect_uris": [f"{o}/auth/google/callback" for o in sorted(a.origins)],
+            "methods": methods(a)}
+
+
+@app.get("/auth/cog/settings")
+async def cog_settings(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    return _json(_settings_view(got[0]))
+
+
+@app.put("/auth/cog/settings")
+async def cog_settings_put(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a, _, n = got
+    j = await _body(request)
+    if not j:
+        return _json({"error": "send {KEY: value}"}, 400)
+    st = a.settings
+    # never every way in off at once (the super admin would lock everyone out, themself too)
+    after = [st.would_be(k, j[k]) if k in j else st.get(k) for k in SIGNIN_KEYS]
+    if not any(after):
+        return _json({"errors": {"ASTRYX_SIGNIN_PASSWORD": "keep at least one way to sign in on"}}, 400)
+    try:
+        errors = await a.db(st.put, j, n)
+    except Exception:  # noqa: BLE001
+        return _nope(503, b'{"error":"the account store is unavailable"}')
+    if errors:
+        return _json({"errors": errors}, 400)
+    return _json(_settings_view(a))
+
+
+@app.post("/auth/cog/allowed")
+async def cog_allow(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a, _, n = got
+    j = await _body(request) or {}
+    pat, note = j.get("pattern"), j.get("note") or ""
+    if not isinstance(pat, str) or not isinstance(note, str):
+        return _json({"error": "send {pattern}"}, 400)
+    p = await a.db(a.settings.allow, pat, n, note)
+    if p is None:
+        return _json({"error": "an email, *@domain, or *", "field": "pattern"}, 400)
+    return _json({"pattern": p, "allowed": a.settings.allowed})
+
+
+@app.post("/auth/cog/allowed/remove")
+async def cog_disallow(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a = got[0]
+    j = await _body(request) or {}
+    if not isinstance(j.get("pattern"), str):
+        return _json({"error": "send {pattern}"}, 400)
+    gone = await a.db(a.settings.disallow, j["pattern"])
+    return _json({"removed": gone, "allowed": a.settings.allowed}, 200 if gone else 404)
+
+
+@app.post("/auth/cog/mail/test")
+async def cog_mail_test(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a, who, n = got
+    box = a.settings.mail()
+    if box is None:
+        return _json({"error": "set the mailbox first (from and SMTP server)"}, 400)
+    cur_email = await a.db(_email_of, n)
+    try:
+        await asyncio.to_thread(lambda: mail.send(box, cur_email, "astryx: your mailbox works",
+                                                  "This is a test from your astryx settings. Sign-in codes will be "
+                                                  "sent from this address.\n", one=True))
+    except Exception as e:  # noqa: BLE001 — the kind of failure, never a credential
+        return _json({"error": f"the mail did not go: {type(e).__name__}: {str(e)[:160]}"}, 502)
+    return _json({"sent": cur_email})
+
+
+async def _email_of(conn, uid: int) -> str:
+    cur = await conn.execute("SELECT email FROM users WHERE id = %s", (uid,))
+    return (await cur.fetchone())[0]
+
+
+async def _users(conn) -> list[dict]:
+    cur = await conn.execute(
+        "SELECT u.id, u.email, u.created, u.disabled, EXISTS (SELECT 1 FROM cog_grants g WHERE g.uid = u.id), "
+        "(SELECT count(*) FROM sessions s WHERE s.uid = u.id AND s.revoked IS NULL AND s.expires > now()), "
+        "(SELECT max(created) FROM sessions s WHERE s.uid = u.id) FROM users u ORDER BY u.id")
+    return [{"id": r[0], "email": r[1], "created": _iso(r[2]), "disabled": _iso(r[3]), "cog_admin": r[4],
+             "sessions": r[5], "last_sign_in": _iso(r[6])} for r in await cur.fetchall()]
+
+
+@app.get("/auth/cog/users")
+async def cog_users(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    return _json({"users": await got[0].db(_users)})
+
+
+async def _user_act(conn, uid: int, act: str) -> bool:
+    if act == "disable":
+        cur = await conn.execute("UPDATE users SET disabled = now() WHERE id = %s AND disabled IS NULL", (uid,))
+    elif act == "enable":
+        cur = await conn.execute("UPDATE users SET disabled = NULL WHERE id = %s AND disabled IS NOT NULL", (uid,))
+    else:
+        cur = await conn.execute("UPDATE sessions SET revoked = now() WHERE uid = %s AND revoked IS NULL", (uid,))
+        return True
+    return cur.rowcount > 0
+
+
+@app.post("/auth/cog/users/{uid}/{act}")
+async def cog_user_act(uid: int, act: str, request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a, _, n = got
+    if act not in ("disable", "enable", "signout"):
+        return _nope(404, b'{"error":"disable, enable or signout"}')
+    if uid == n and act != "signout":
+        return _json({"error": "that is your own account"}, 409)
+    ok = await a.db(_user_act, uid, act)
+    if act != "enable" and ok:
+        await on_user_off(a, uid, act)
+    return _json({"ok": ok})
+
+
+async def on_user_off(a: _Auth, uid: int, act: str) -> None:
+    """An account was disabled or signed out everywhere: what the cog does about its company (playground mode)."""
+
+
 @app.get("/api/cog")
 async def cog(request: Request):
     # `door`: the org a viewer with no choice lands in (default()), so the app can preselect it (sign-in's dropdown).
