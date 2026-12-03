@@ -93,12 +93,11 @@ app = FastAPI(title="astryx cog observatory")
 
 @app.middleware("http")
 async def _fresh_settings(request: Request, call_next):
-    """The cog's settings, current before any sign-in route or the cog listing reads them."""
-    p = request.url.path
-    if p.startswith("/auth/") or p.startswith("/api/cog"):
-        a = auth()
-        if a is not None:
-            await a.conf()
+    """The cog's settings, current (at most TTL seconds old) before any route reads them: sign-in, the cog listing, and
+    the default org every root request is routed by (none in playground mode)."""
+    a = auth()
+    if a is not None:
+        await a.conf()
     return await call_next(request)
 _http: httpx.AsyncClient | None = None
 
