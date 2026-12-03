@@ -98,7 +98,16 @@ def main(argv: list[str]) -> int:
 
     # 4. companies
     from nacl.secret import SecretBox
-    box = SecretBox(base64.b64decode(pg["PLAYGROUND_SECRET"])) if pg.get("PLAYGROUND_SECRET") else None
+    box = None
+    raw = pg.get("PLAYGROUND_SECRET") or ""
+    for decode in (bytes.fromhex, base64.b64decode):          # server-update.sh wrote it as hex; seal.py read base64
+        try:
+            k = decode(raw)
+            if len(k) == 32:
+                box = SecretBox(k)
+                break
+        except ValueError:
+            continue
     reg = json.loads(orgs.path().read_text()).get("orgs", {})
     rows = old.execute(
         "SELECT s.id, s.state, s.stop_reason, s.created_at, coalesce(s.last_seen, s.last_active, s.created_at), "
