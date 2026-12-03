@@ -378,6 +378,16 @@ def pool_arms():
     os.environ["ASTRYX_AGENT"] = "t-pool-d"
     d = hd.acquire("t-pool-d")
     arm("(n) an idle hold lapses: the desktop is free again", d == b, f"{b} {d}")
+    from astryx.hands import android
+    for name in (a, hd.LAPTOP, android.PHONE_DESKTOP.format("x")):   # every spelling of a desktop's name
+        before = hd.pool()
+        try:
+            hd.acquire(name)
+            refused = False
+        except ValueError:
+            refused = True
+        arm(f"(n) a desktop's name ({name}) passed as the agent is refused, and no desk is made (canopus 69047)",
+            refused and hd.pool() == before, f"{refused} {before} {hd.pool()}")
     os.environ.pop("ASTRYX_AGENT", None)
 
 

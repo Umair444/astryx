@@ -657,6 +657,8 @@ def acquire(agent: str) -> str:
     """The background desktop this agent works on: the one it holds, else the first free one,
     else a new one. The hold is refreshed by every action (_guard)."""
     import fcntl
+    if _is_desktop(agent):   # a desktop's name where an agent's goes: it would be held as an agent, a new desk made
+        raise ValueError(f"acquire takes an AGENT name, not a desktop's ({agent!r}); pass the agent that will hold the desk")
     STATE_ROOT.mkdir(parents=True, exist_ok=True)
     with open(STATE_ROOT / ".pool.lock", "w") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
@@ -694,6 +696,17 @@ def _seed_profile(desk: str) -> None:
     home_dir(desk).mkdir(parents=True, exist_ok=True)
     shutil.copytree(first, mine, symlinks=True, ignore_dangling_symlinks=True,
                     ignore=shutil.ignore_patterns("Singleton*", "lockfile", "*.lock", "Crash*"))
+
+
+def _is_desktop(name: str) -> bool:
+    """A desktop's own name (a pool desk, the owner's laptop, a phone's desktop), never an agent's."""
+    if name.startswith(POOL_PREFIX) or is_laptop(name):
+        return True
+    try:
+        from astryx.hands import android
+        return android.avd_of_desktop(name) is not None
+    except Exception:   # as _phone_driver: an android import failure never breaks acquire
+        return False
 
 
 def _phone_driver(agent: str) -> str | None:
