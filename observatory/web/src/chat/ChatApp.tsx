@@ -72,7 +72,7 @@ import ListSeam, { useListWidth } from './shell/ListSeam'
 import MoreMenu from './shell/MoreMenu'
 import { NotifyPrompt, useReplyNotifications } from './shell/notify'
 import { useInstallable } from './shell/pwa'
-import { useEdgeSwipe, useKeyboardViewport, useSwipeClose } from './shell/phone'
+import { touchFirst, useEdgeSwipe, useKeyboardViewport, useSwipeClose } from './shell/phone'
 import { exportConversation } from './thread/exportMd'
 
 /* /chat, the WORKSPACE (plan-11884; rebuilt on feat/chat-workspace after homes/seed/chat-rebuild/DESIGN.md). Four
@@ -562,7 +562,8 @@ export default function ChatApp({ thread, go: nav }: { thread: string | null; go
     { key: 'remember', label: 'Remember', hint: 'propose the rest of the line to the memory agent', run: () => composer.current?.set('/remember ') },
     { key: 'canvas', label: 'Open in canvas', hint: 'build a page with the first agent here', run: () => void window.open(`${canvasBase()}#/paint/${encodeURIComponent(inChat[0] ?? 'painter')}`, '_blank') },   // #/new is an old chat link now (11-17)
     { key: 'switch', label: 'Switch agent', hint: 'hand this chat to another agent (/switch finance); it starts fresh here', run: () => composer.current?.pick() },
-    { key: 'keys', label: 'Keyboard', hint: 'every shortcut', run: () => setHelp(true) },
+    // the shortcut sheet is for a keyboard: a touch-first screen (no hover, coarse pointer) is not offered it; ⌘/ still opens it
+    ...(touchFirst() ? [] : [{ key: 'keys', label: 'Keyboard', hint: 'every shortcut', run: () => setHelp(true) }]),
     ...termCommands,
   ]
   // "/remember text" is sent to memory's proposal route, not to the chat

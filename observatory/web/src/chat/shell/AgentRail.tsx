@@ -8,6 +8,7 @@ import type { Status } from '../data'
 import { I } from '../icons'
 import { Shelf } from '../projects/Sidebar'
 import TeamMap, { useMapPopover } from './TeamMap'
+import { touchFirst } from './phone'
 
 /* THE AGENT RAIL (DESIGN.md layout): every agent, seed first then the agents/ tree's order, as a face with a status
    pip; a working agent's ring breathes in its own colour. A click opens that agent's desk thread (obs:<agent>), the
@@ -76,7 +77,7 @@ export default function AgentRail({ agents, status, lines, current, onPick, onHo
         <CallButton variant="icon" />
         <button className="ws-icon" onClick={onPalette} title="Search everything (⌘K)" aria-label="search">{I.search()}</button>
         <button className="ws-icon" onClick={flip} title={theme.dark ? 'Light theme (T cycles all)' : 'Dark theme (T cycles all)'} aria-label="switch theme">{theme.dark ? I.sun() : I.moon()}</button>
-        <button className="ws-icon" onClick={onKeys} title="Keyboard (⌘/)" aria-label="keyboard shortcuts">{I.keys()}</button>
+        {!touchFirst() && <button className="ws-icon" onClick={onKeys} title="Keyboard (⌘/)" aria-label="keyboard shortcuts">{I.keys()}</button>}
         <a className="ws-icon" href="#/" title="Back to the floor" aria-label="the floor">{I.home()}</a>
       </div>
     </nav>

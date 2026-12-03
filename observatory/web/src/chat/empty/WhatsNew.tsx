@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { I } from '../icons'
+import { touchFirst } from '../shell/phone'
 import './briefing.css'
 
 /* "NEW IN YOUR WORKSPACE" (iteration 15): what tonight's rebuild added, once. Each line says what it does in the
@@ -40,7 +41,7 @@ export default function WhatsNew({ onShow, onDismiss }: { onShow: (f: Feature) =
         <button className="ws-icon ml-auto -mr-2 -mt-1.5 shrink-0" onClick={onDismiss} aria-label="dismiss what's new" title="Got it">{I.x('w-4 h-4')}</button>
       </div>
       <ul className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-x-8" role="list">
-        {ITEMS.map((x) => (
+        {ITEMS.filter((x) => x.k !== 'keys' || !touchFirst()).map((x) => (
           <li key={x.k} className="ws-new-item">
             <span className="min-w-0 flex-1 text-[13px] leading-snug"><span className="text-ink font-medium">{x.name}.</span> <span className="text-ink-dim">{x.what}</span></span>
             <button className="ws-new-show shrink-0" onClick={() => onShow(x.k)}>Show me</button>
