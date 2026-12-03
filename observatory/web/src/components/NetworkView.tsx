@@ -14,6 +14,7 @@ import type { AgentRow, Presence } from '../types'
 import { LiveDot, Orb, Panel, RoomOrb, Tabs, ViewHeader, useNow } from '../ui/kit'
 import { moodOf, nowLine, type Mood } from '../ui/life'
 import { chooseOrg, ties, useBuilding, useCog, type RoomLive } from '../cog'
+import { PHONE_SHELL } from '../ui/shell'
 
 /* bodies in space: an agent is its face, an org is a glowing orb, a peer is a smaller one */
 const AGENT_W = 132
@@ -176,7 +177,7 @@ export default function NetworkView({ onOpenAgent }: { onOpenAgent: (n: string) 
      agent) with the other feds as peers, introduce, and trust/untrust/block. A peer's orb on the map opens it there. */
   const [layer, setLayer] = useState<'agents' | 'people' | 'federation'>('agents')
   const [focusPeer, setFocusPeer] = useState<string | null>(null)
-  const isMobile = useMediaQuery('(max-width: 48em)')
+  const isMobile = useMediaQuery(PHONE_SHELL)
   const [flashEdges, setFlashEdges] = useState<Edge[]>([])
 
   const known = useMemo(() => new Set(agents.map((a) => a.agent)), [agents])

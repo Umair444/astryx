@@ -24,6 +24,7 @@ import Palette from './components/Palette'
 import { PilotHost } from './pilot'
 import PilotConfirm from './pilot/Confirm'
 import { Orb } from './ui/kit'
+import { DESK_SHELL } from './ui/shell'
 
 /* every view is its own chunk (iteration 8 of the chat workspace): /chat downloads none of them, and a tab downloads
    only itself; the shell (header, sidebar, store) stays in the main bundle */
@@ -264,7 +265,7 @@ function Shell() {
       localStorage.setItem('nav_hidden', v ? '1' : '0')
       return !v
     })
-  const isDesktop = useMediaQuery('(min-width: 62em)', true)   // md: a tablet held upright gets the phone shell (goal 12823)
+  const isDesktop = useMediaQuery(DESK_SHELL, true)
   const { overview, who, whoChecked } = useStore()
   const me = useMe()             // signed in: your name and the org's in place of 'local' (owner 11-13)
   const cog = useCog()

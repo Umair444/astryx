@@ -367,6 +367,8 @@ export default function FloorView({ onOpenAgent, talking = null }: { onOpenAgent
           </>}
         </div>
       )}
+      {/* data-pan: the probe (devtools/viewport_probe.mjs) treats this box as a scroller, so anything in it may sit past the
+          edge unmeasured; a right-anchored control belongs outside it (abstractor-1 69182) */}
       <div ref={box} data-pan className="relative flex-1 min-h-0 overflow-hidden floor-bg select-none touch-none cursor-grab active:cursor-grabbing"
         {...camBind} onDoubleClick={(e) => { if (e.target === e.currentTarget) fit() }}
         onClick={(e) => { if (open && (e.target === e.currentTarget || e.target === plane.current)) setOpen(null) }}>

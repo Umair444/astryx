@@ -9,6 +9,7 @@ import Md from './Md'
 import LateReplies, { said } from './LateReplies'
 import { Empty, LiveDot, Orb, Panel, SectionHead, Tabs, ViewHeader } from '../ui/kit'
 import { paintGroup, svgPoint, useCamera } from '../ui/camera'
+import { PHONE_SHELL } from '../ui/shell'
 
 /* The Memory tab — the org's recall system, rendered.
  *
@@ -130,7 +131,7 @@ export default function MemoryView() {
   const fitRef = useRef({ x: 0, y: 0, k: 1 })
   const svgRef = useRef<SVGSVGElement | null>(null)
   const gRef = useRef<SVGGElement | null>(null)
-  const mobile = useMediaQuery('(max-width: 48em)')
+  const mobile = useMediaQuery(PHONE_SHELL)
 
   useEffect(() => {
     api<Graph>('/memory/graph')

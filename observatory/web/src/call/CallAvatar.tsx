@@ -5,6 +5,7 @@ import { displayName } from '../api'
 import { avatar, type AvatarCue } from '../pilot/avatarBus'
 import { levels, useVoice } from '../pilot/voice'
 import { endCall, useBlobSpot } from './state'
+import { SHELL_PX } from '../ui/shell'
 
 /* THE CALL's figure (iteration 17, owner: "just like canvas an agent avatar should appear on screen; moving, dancing
    and doing stuff"). Canvas's crew avatars fly to the element they work on (canvas/web/src/CanvasView.tsx, the
@@ -42,7 +43,7 @@ export default function CallAvatar() {
   const vp = useViewport()
   const reduce = useReducedMotion()
   const live = v.phase === 'live'
-  const phone = vp.w < 768
+  const phone = vp.w < SHELL_PX
   const [target, setTarget] = useState<Box | null>(null)
   const [bubble, setBubble] = useState('')
   const [act, setAct] = useState<AvatarCue['act']>('idle')

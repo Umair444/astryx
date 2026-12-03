@@ -5,6 +5,7 @@ import { useStore } from '../store'
 import { useVoice } from '../pilot/voice'
 import { startOrb, type OrbMode } from '../../../../canvas/web/src/voiceKit'
 import { callAgent, setBlobSpot, startCall, useCallStatus, type Spot } from './state'
+import { SHELL_PX } from '../ui/shell'
 
 /* THE CALL's blob (owner 11-11: "canvas shows a very cute moving blob on the lower side, can we also show that here").
    Canvas's VoiceDock orb (canvas/web/src/VoiceDock.tsx: a glass circle bottom-right with the living blob painted on a
@@ -35,7 +36,7 @@ function safeBottom(): number {                        // env(safe-area-inset-bo
 
 /** Where the blob rests: beside / above the chat composer that sits at the bottom, else the page's lower-right corner. */
 export function place(vw: number, vh: number, vegaUp: boolean): Spot {
-  const phone = vw < 768
+  const phone = vw < SHELL_PX
   const size = phone ? 48 : 56
   const comp = [...document.querySelectorAll<HTMLElement>('main .ws-composer')]
     .map((el) => ({ el, r: el.getBoundingClientRect() }))

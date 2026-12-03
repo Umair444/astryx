@@ -12,6 +12,7 @@ import Composer from './Composer'
 import OrgNewsView from './OrgNewsView'
 import AgentFace from './AgentFace'
 import { Empty, FaceStack, LiveDot, Panel, Skeleton, Tabs, ViewHeader, useNow } from '../ui/kit'
+import { PHONE_SHELL } from '../ui/shell'
 
 /* THE WIRE — the org talking. Every message is a person speaking (a face, a name, who it's for);
    a named thread is a ROOM: a card with the people in it, how it opened and where it is now,
@@ -171,7 +172,7 @@ const VIEWS = [
 
 export default function WireView({ route, onOpenAgent }: { route: Route & { tab: 'wire' }; onOpenAgent: (n: string) => void }) {
   const { messages, loadMax, loadOlder, who, agents } = useStore()
-  const isMobile = useMediaQuery('(max-width: 48em)')
+  const isMobile = useMediaQuery(PHONE_SHELL)
   const now = useNow(10_000)
   // Feed / Press (org-news); ?press=1 deep-links to the Press. The routes' Wiring moved to the Floor's channel rail
   const [view, setView] = useState<'feed' | 'press'>(() =>

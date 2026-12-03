@@ -8,6 +8,7 @@ import { bindPilotConfirm, claimConfirm, ToRow, useSendTo } from '../pilot/Confi
 import { setMuted, useVoice, type VoiceState } from '../pilot/voice'
 import { endCall, setExpanded, useExpanded } from './state'
 import { avatar } from '../pilot/avatarBus'
+import { SHELL_PX } from '../ui/shell'
 
 /* THE CALL's dock (iteration 17): canvas's VoiceDock (canvas/web/src/VoiceDock.tsx), in the observatory's tokens.
    A glass card under the top bar while a call is live: who you're with, the state word and the clock, what you said
@@ -73,7 +74,7 @@ export default function CallDock() {
   // (a pending write brings it back, above)
   useEffect(() => avatar.subscribe(() => {
     const c = avatar.cue()
-    if ((c.act === 'point' || c.act === 'work') && innerWidth < 768 && !pending) setExpanded(false)
+    if ((c.act === 'point' || c.act === 'work') && innerWidth < SHELL_PX && !pending) setExpanded(false)
   }), [pending])
   useEffect(() => {
     if (!open) return
