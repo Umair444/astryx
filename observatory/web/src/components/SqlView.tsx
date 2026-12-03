@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ScrollArea, Tooltip } from '@mantine/core'
+import { useMediaQuery } from '@mantine/hooks'
 import { Empty, LiveDot } from '../ui/kit'
 import { api, apiPost, apiSend } from '../api'
 import type { Cell, DbList, DbSchema, QueryResult, SqlNode } from '../types'
@@ -172,6 +173,15 @@ export default function SqlView() {
     const saved = localStorage.getItem('sql_rightHidden')
     return saved === null ? window.innerWidth < 640 : saved === '1'
   })
+  // a phone-width workbench: a side panel opens OVER the editor, one at a time, never beside it (goal 12823: both at
+  // their saved 208px, set on a wider screen, pushed the page to 424px at 360)
+  // read on the first frame, never a wide frame first (abstractor-1 69190); what shows on a narrow screen is DERIVED, so
+  // narrowing the window never writes over the wide layout the user chose (only a tap persists)
+  const narrow = useMediaQuery('(max-width: 639px)', window.innerWidth < 640, { getInitialValueInEffect: false })
+  const rightShown = !rightHidden && !(narrow && !leftHidden)
+  const over = (side: 'left' | 'right', w: number) => narrow
+    ? { cls: `absolute inset-y-0 ${side === 'left' ? 'left-6' : 'right-6'} z-20 bg-deck-2 shadow-xl`, style: { width: `min(${w}px, calc(100% - 48px))` } }
+    : { cls: 'shrink-0', style: { width: w } }
   useEffect(() => { localStorage.setItem('sql_leftW', String(leftW)) }, [leftW])
   useEffect(() => { localStorage.setItem('sql_rightW', String(rightW)) }, [rightW])
   useEffect(() => { localStorage.setItem('sql_leftHidden', leftHidden ? '1' : '0') }, [leftHidden])
@@ -380,11 +390,11 @@ export default function SqlView() {
   const r = tab.result
 
   return (
-    <div className="h-full flex">
+    <div className="h-full flex relative overflow-hidden">   {/* the workbench never widens the page; its panels scroll inside */}
       {/* left: databases */}
       {leftHidden ? (
         <button
-          onClick={() => setLeftHidden(false)}
+          onClick={() => { setLeftHidden(false); if (narrow) setRightHidden(true) }}
           className="w-6 shrink-0 border-r border-line flex flex-col items-center pt-2 gap-2 text-ink-mute hover:text-cyan-soft"
           title="show databases"
         >
@@ -395,7 +405,7 @@ export default function SqlView() {
         </button>
       ) : (
         <>
-          <div className="shrink-0 border-r border-line flex flex-col" style={{ width: leftW }}>
+          <div className={`${over('left', leftW).cls} border-r border-line flex flex-col`} style={over('left', leftW).style}>
             <div className="flex items-center justify-between px-3 py-2.5 border-b border-line">
               <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-dim">Databases</span>
               <button onClick={() => setLeftHidden(true)} className="text-ink-mute hover:text-cyan-soft text-sm" title="hide">
@@ -408,10 +418,10 @@ export default function SqlView() {
               </div>
             </ScrollArea>
           </div>
-          <div
+          {!narrow && <div
             onMouseDown={(e) => startResize('left', e)}
             className="w-1 shrink-0 cursor-col-resize hover:bg-cyan-soft/40 bg-line/40"
-          />
+          />}
         </>
       )}
 
@@ -605,9 +615,9 @@ export default function SqlView() {
       </div>
 
       {/* right: saved SQL files */}
-      {rightHidden ? (
+      {!rightShown ? (
         <button
-          onClick={() => setRightHidden(false)}
+          onClick={() => { setRightHidden(false); if (narrow) setLeftHidden(true) }}
           className="w-6 shrink-0 border-l border-line flex flex-col items-center pt-2 gap-2 text-ink-mute hover:text-cyan-soft"
           title="show SQL files"
         >
@@ -618,11 +628,11 @@ export default function SqlView() {
         </button>
       ) : (
         <>
-          <div
+          {!narrow && <div
             onMouseDown={(e) => startResize('right', e)}
             className="w-1 shrink-0 cursor-col-resize hover:bg-cyan-soft/40 bg-line/40"
-          />
-          <div className="shrink-0 border-l border-line flex flex-col" style={{ width: rightW }}>
+          />}
+          <div className={`${over('right', rightW).cls} border-l border-line flex flex-col`} style={over('right', rightW).style}>
             <div className="flex items-center justify-between px-3 py-2.5 border-b border-line">
               <div className="flex items-center gap-1">
                 <button onClick={() => setRightHidden(true)} className="text-ink-mute hover:text-cyan-soft text-sm" title="hide">
