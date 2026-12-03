@@ -315,14 +315,16 @@ function Shell() {
       className="h-full"
     >
       <AppShell.Header className="!bg-deck/80 !border-line backdrop-blur-xl">
-        <Group h="100%" px="md" gap="sm">
+        <Group h="100%" px="md" gap="sm" wrap="nowrap">
           <Burger opened={navOpened} onClick={toggle} hiddenFrom="md" size="sm" />
           <Tooltip label={deskNav ? 'Hide sidebar' : 'Show sidebar'} openDelay={400}>
             <Burger opened={false} onClick={toggleDeskNav} visibleFrom="md" size="sm" aria-label="toggle sidebar" />
           </Tooltip>
-          <a href="#/" className="flex items-center gap-2 no-underline min-[62em]:hidden"><Orb size={20} /><span className="text-[14px] font-semibold text-ink">astryx</span></a>
+          <a href="#/" className="flex items-center gap-2 no-underline min-[62em]:hidden"><Orb size={20} /><span className="hidden sm:inline text-[14px] font-semibold text-ink">astryx</span></a>
           <div className="flex-1 min-w-0 flex justify-center"><PulseStrip /></div>
-          <span className="flex items-center gap-2 text-[11px] text-ink-mute shrink-0">
+          {/* one line, always: on a phone the chips wrapped under the 48px header and sat on every view's title (goal 12823);
+              past the width they scroll sideways in place */}
+          <span className="flex items-center gap-2 text-[11px] text-ink-mute min-w-0 overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0">
             {/* a cog: every org as a room chip (its own live count, the open one marked) and the building. One org: its
                 name and live count, as always */}
             {cog.cog ? <CogSwitcher /> : overview && (

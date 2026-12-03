@@ -62,6 +62,7 @@ process.on('exit', () => {
   if (PROFILE) try { rmSync(PROFILE, { recursive: true, force: true, maxRetries: 5 }) } catch {}
 })
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(130))
+for (const e of ['unhandledRejection', 'uncaughtException']) process.on(e, (x) => { console.log(`FAIL  ${x?.message || x}`); process.exit(2) })
 
 let URL0 = args[0]
 if (!URL0) {
@@ -150,13 +151,15 @@ const MEASURE = `(() => {
   return { vw, sw: document.documentElement.scrollWidth, out: out.slice(0, 8), n: out.length }
 })()`
 
-const settle = async () => {   // the view is drawn when its text stops changing (a deadline, never a fixed sleep)
+// the view is drawn when its loading placeholders (ui/kit Skeleton, .ax-skel) are gone and its text stops changing; a
+// skeleton holds still too, and was measured as the view (a deadline, never a fixed sleep)
+const settle = async () => {
   let last = -1, same = 0
   await until('the view to settle', async () => {
-    const n = await ev(`document.body.innerText.length + ':' + document.querySelectorAll('*').length`)
+    const n = await ev(`document.querySelectorAll('.ax-skel').length ? Math.random() : document.body.innerText.length + ':' + document.querySelectorAll('*').length`)
     same = n === last ? same + 1 : 0; last = n
-    return same >= 3
-  }, 20000).catch(() => {})
+    return same >= 5
+  }, 30000).catch(() => {})
 }
 
 mkdirSync(OUT, { recursive: true })
@@ -175,7 +178,7 @@ for (const s of SIZES) {
     const want = v === 'floor' ? /^(#\/?)?$/ : new RegExp('^#/' + v + '(/|\\?|$)')
     const drawn = await until(`the ${v} landmark`, async () => want.test(await ev('location.hash')) && await ev(lm.css
       ? `!!document.querySelector(${JSON.stringify(lm.css)})`
-      : `document.body.innerText.toLowerCase().includes(${JSON.stringify(lm.text)})`), 20000).catch(() => false)
+      : `document.body.innerText.toLowerCase().includes(${JSON.stringify(lm.text)})`), 45000).catch(() => false)
     if (!drawn) {
       bad++
       const at = await ev(`location.hash`)
