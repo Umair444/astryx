@@ -182,7 +182,7 @@ function PlaygroundSection({ view, onSaved }: { view: View; onSaved: (v: View) =
       intro="With playground mode on, a new account gets its own company straight away (no approval), idle companies are paused to save the server, and each account runs on a free token allowance."
       fields={[
         { key: 'ASTRYX_PLAYGROUND', label: 'Playground mode', kind: 'bool', help: 'Off: sign-up files a request a super admin approves.' },
-        { key: 'ASTRYX_PLAYGROUND_MAX_AWAKE', label: 'Companies awake at once', kind: 'int', help: 'More wait until one goes idle.' },
+        { key: 'ASTRYX_PLAYGROUND_MAX_AWAKE', label: 'Companies awake at once', kind: 'int', help: 'More wait until one goes idle. Each awake company needs about 2.5 GB of the agents runtime\u2019s memory (5 GB on this server).' },
         { key: 'ASTRYX_PLAYGROUND_TOKEN_CAP', label: 'Free tokens per account', kind: 'int', unit: 'tokens', help: 'On the shared Claude login. 0: no cap. Accounts on their own login have none.' },
         { key: 'ASTRYX_PLAYGROUND_IDLE_MIN', label: 'Pause after idle', kind: 'int', unit: 'minutes', help: 'Agents stop; the pages stay up, so waking takes seconds.' },
         { key: 'ASTRYX_PLAYGROUND_SHUTDOWN_HOURS', label: 'Shut down after paused', kind: 'int', unit: 'hours', help: 'Frees its memory; waking then takes a little longer.' },

@@ -14,6 +14,14 @@ export default function SystemView() {
   useEffect(() => { localStorage.setItem('sys_monH', String(topH)) }, [topH])
   useEffect(() => { localStorage.setItem('sys_sqlHidden', sqlHidden ? '1' : '0') }, [sqlHidden])
   useEffect(() => { localStorage.setItem('sys_monHidden', monHidden ? '1' : '0') }, [monHidden])
+  // a host of several companies has no SQL console (api/main.py _SQL_OFF): the monitor alone, full height
+  const [sqlOff, setSqlOff] = useState(false)
+  useEffect(() => {
+    fetch('/api/db/databases').then(async (r) => {
+      if (r.status === 403 && (await r.json().catch(() => ({})))?.sql_off) setSqlOff(true)
+    }).catch(() => {})
+  }, [])
+  if (sqlOff) return <div className="h-full"><MonitorView /></div>
 
   function startDrag(e: React.MouseEvent) {
     e.preventDefault()

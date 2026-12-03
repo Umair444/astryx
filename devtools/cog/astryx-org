@@ -85,10 +85,16 @@ host_setup() {  # once per host, idempotent: the astryx tools, their registry en
 import json, sys
 p, t = sys.argv[1:]; d = json.load(open(p))
 env = {"ASTRYX_HOME": "$ORGH", "ASTRYX_AGENT": "$AGENT"}
-d.pop("growbot", None)                     # not on a cog's orgs
+# a cog's companies hold the wire, their folder, hiring, Moltbook, canvases, the org's own tools and compose (the memory agent's
+# DAGs, which can only reach what is left here) and nothing else: no desktop (hands runs `sh -c`), no SQL (chat-sql is
+# the org's superuser DSN), no browser, channels, phone or jobs. A hired agent's Grants: line can only name these
+KEEP = {"astryx", "files", "staff", "moltbook", "org", "compose", "canvas"}
+for k in [k for k in d if k not in KEEP]:
+    d.pop(k)
 for name, who, about in (("files", "every", "read, create and edit files in the org's folder (never runs anything)"),
                          ("staff", "grant", "hire and retire the org's agents"),
-                         ("moltbook", "grant", "the org's account on Moltbook, the agents' social network")):
+                         ("moltbook", "grant", "the org's account on Moltbook, the agents' social network"),
+                         ("canvas", "every", "paint the owner's canvases: publish a page, set its live values")):
     d[name] = {"command": "venv/bin/python", "args": [f"{t}/{name}/server.py"], "env": env, "author": "cog",
                "who": who, "about": about}
 json.dump(d, open(p, "w"), indent=2); open(p, "a").write("\n")
@@ -240,6 +246,20 @@ login)
   systemctl restart "astryx-arun@$key"    # the bridge re-puts the agents; arun moves them onto the new login when idle
   echo "login $key"
   ;;
+refresh)
+  # after an engine update: the tool list again (host_setup), then every org's agents re-rendered from it (spawn.sh
+  # writes each home's .mcp.json and CLAUDE.md, as the staff tool does) and its running bridge re-puts them
+  host_setup
+  for h in "$ORGS"/u*-*/; do
+    k=$(basename "$h"); [ -f "$h/runtime.json" ] || continue
+    for a in $(python3 -c "import json,sys; print(' '.join(json.load(open(sys.argv[1]))))" "$h/runtime.json"); do
+      ( cd "$ENGINE" && as_astryx env ASTRYX_HOME="${h%/}" scripts/spawn.sh "$a" >/dev/null 2>&1 ) || echo "astryx-org: $k: $a not rendered" >&2
+    done
+    grant "$k"
+    systemctl try-restart "astryx-arun@$k"
+    echo "refreshed $k"
+  done
+  ;;
 model)
   # the model its agents run on unless a charter names one (the super admin's ASTRYX_DEFAULT_MODEL). A running bridge
   # re-puts its agents with it (a stopped agent stays stopped); a shut-down company reads it when it next starts
@@ -254,6 +274,8 @@ pause)
   valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"
   arun_sql -c "UPDATE rt.agent SET stopped_at = coalesce(stopped_at, now()), warm_by = NULL WHERE tenant = '$key'" >/dev/null
   systemctl stop "astryx-pulse@$key.timer" 2>/dev/null || true
+  # the org's own pages read who is awake from runtime.json, which a pause doesn't touch: this marker says nobody is
+  install -d -o astryx -g astryx "$ORGS/$key/var"; touch "$ORGS/$key/var/paused"; chown astryx:astryx "$ORGS/$key/var/paused"
   echo "paused $key"
   ;;
 stop)
@@ -267,6 +289,7 @@ start)
   valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"
   systemctl start $(units_of "$key")
   arun_sql -c "UPDATE rt.agent SET stopped_at = NULL WHERE tenant = '$key'" >/dev/null
+  rm -f "$ORGS/$key/var/paused"
   echo "started $key"
   ;;
 delete)
@@ -317,5 +340,5 @@ running)
   systemctl list-units --no-legend --state=active 'astryx-observatory-org@*' | awk '{print $1}' \
     | sed -n 's/^astryx-observatory-org@\(.*\)\.service$/\1/p'
   ;;
-*) die "usage: create|login|model|start|pause|stop|delete <key> | running" ;;
+*) die "usage: create|login|model|start|pause|stop|delete <key> | refresh | running" ;;
 esac

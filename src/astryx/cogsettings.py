@@ -61,7 +61,8 @@ def _str(v) -> str:
 SPEC: dict[str, tuple] = {
     # playground mode: sign-up makes the company at once, idle companies pause, a free token cap per account
     "ASTRYX_PLAYGROUND": (_bool, False, False),
-    "ASTRYX_PLAYGROUND_MAX_AWAKE": (_int(1, 1000), 8, False),
+    # one awake 5-agent company holds ~2.4 GB of arun's memory (its unit's MemoryMax is 5 GB): two fit (2026-12-04)
+    "ASTRYX_PLAYGROUND_MAX_AWAKE": (_int(1, 1000), 2, False),
     "ASTRYX_PLAYGROUND_TOKEN_CAP": (_int(0, 10**12), 2_000_000, False),
     "ASTRYX_PLAYGROUND_IDLE_MIN": (_int(1, 100000), 30, False),
     "ASTRYX_PLAYGROUND_SHUTDOWN_HOURS": (_int(1, 100000), 6, False),

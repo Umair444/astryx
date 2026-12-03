@@ -62,6 +62,12 @@ OBS_KEY = env("OBS_KEY")
 DIST = REPO / "canvas" / "web" / "dist"
 HOME_AGENT = env("CANVAS_HOME_AGENT", "seed")      # the owner's default chat partner
 PAINTER = env("CANVAS_PAINTER", "painter")         # default author of new canvases
+
+
+def painter() -> str:
+    """Who paints a new canvas nobody named an agent for: PAINTER, or the home agent when the org has no such agent
+    (a cog's companies start with seed and its staff, no painter)."""
+    return PAINTER if agent_exists(PAINTER) else HOME_AGENT
 ORG = "canvas"                                     # from_org of everything this surface inserts
 PREFIX = "/canvas"                                 # served at <host>/canvas/ (observatory proxies it)
 # plan-11324 S3c canvas (a2 #60582 A-2): in a cog of several orgs each org runs its own canvas, and the viewer reaches
@@ -475,7 +481,7 @@ def _alive() -> set[str]:
 async def me(request: Request):
     v = V(request)
     return {"name": v.name, "wire": v.wire, "owner": v.owner, "home": HOME_AGENT,
-            "painter": PAINTER, "agents": [a for a in _roster() if v.may_reach(a)]}
+            "painter": painter(), "agents": [a for a in _roster() if v.may_reach(a)]}
 
 
 @app.get("/api/agents")
@@ -837,7 +843,7 @@ class NewCanvas(BaseModel):
 @app.post("/api/canvases")
 async def new_canvas(body: NewCanvas, request: Request):
     v = V(request)
-    agent = (body.agent or PAINTER).strip().lower()
+    agent = (body.agent or painter()).strip().lower()
     if not agent_exists(agent):
         return deny(400, f"no agent {agent}")
     if not v.may_reach(agent):
@@ -855,6 +861,7 @@ async def new_canvas(body: NewCanvas, request: Request):
                f"Brief: {brief}\n\n"
                f"Paint it: `venv/bin/python src/astryx/core/canvas.py guide` (the contract — read it first), then "
                f"`src/astryx/core/canvas.py publish {cid} page.html`. Live values: `canvas.py set {cid} <key> <json>`. "
+               f"No shell? The canvas tools do the same: canvas_guide, then canvas_publish({cid}, html). "
                f"Reply on this thread (to {v.wire}) when it is up; the viewer is watching it paint.",
                intent="task")
     c = await pool.fetchrow("SELECT *, version AS ver FROM canvases WHERE id=$1", cid)

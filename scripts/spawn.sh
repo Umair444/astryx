@@ -179,15 +179,20 @@ fi
 # Runs before the residency check so existing residents gain it too.
 HB=$(grep -m1 '^Heartbeat:' "$CHARTER" | cut -d: -f2- | xargs || true)
 DSN=$("$PY" "$ROOT/src/astryx/config.py" dsn --file)
-[ -z "$RENDER" ] && psql "$DSN" -qc "INSERT INTO triggers (agent, name, schedule, kind)
-  VALUES ('$AGENT', 'heartbeat', '${HB:-0 9 * * *}', 'heartbeat')
+# a new wake's first time is its schedule's next slot, not now (next_fire's default): a new org's agents otherwise all
+# ran their morning heartbeat and nightly review in their first minute (2026-12-04)
+next_slot() { "$PY" -c 'import sys, datetime; from croniter import croniter
+print(croniter(sys.argv[1], datetime.datetime.now().astimezone()).get_next(datetime.datetime).isoformat())' "$1" 2>/dev/null || date -Is; }
+[ -z "$RENDER" ] && psql "$DSN" -qc "INSERT INTO triggers (agent, name, schedule, kind, next_fire)
+  VALUES ('$AGENT', 'heartbeat', '${HB:-0 9 * * *}', 'heartbeat', '$(next_slot "${HB:-0 9 * * *}")')
   ON CONFLICT (tenant, agent, name) DO NOTHING" 2>/dev/null || true
 
 # Standard nightly self-review: the growth law made mechanical. Staggered by a
 # hash of the name (02:00-03:59 window) so the org does not wake all at once.
 CK=$(printf '%s' "$AGENT" | cksum | cut -d' ' -f1)
-[ -z "$RENDER" ] && psql "$DSN" -qc "INSERT INTO triggers (agent, name, schedule, kind, note)
-  VALUES ('$AGENT', 'night-review', '$((CK % 60)) $((2 + CK % 2)) * * *', 'heartbeat',
+NR="$((CK % 60)) $((2 + CK % 2)) * * *"
+[ -z "$RENDER" ] && psql "$DSN" -qc "INSERT INTO triggers (agent, name, schedule, kind, next_fire, note)
+  VALUES ('$AGENT', 'night-review', '$NR', 'heartbeat', '$(next_slot "$NR")',
   'nightly review: FIRST read the org''s shipping log — query_thread(''org-news'') — new capabilities land daily and change what is possible for you. THEN read your own day (query_steps yourself), ask what you should have done better and what tool, trigger, or skill you lack, and take ONE concrete growth action: build it, file it as a goal, or propose it to seed (dedup against org-news first — what you lack may already exist). This review is also YOURS: informed by what the org has become, you are free to reshape who you are — personality, interests, boundaries, any SHELL section of your charter — via self_edit, exactly as far as the understanding moves you. The org grows because you do.')
   ON CONFLICT (tenant, agent, name) DO NOTHING" 2>/dev/null || true
 

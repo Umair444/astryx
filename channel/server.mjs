@@ -770,6 +770,10 @@ const RECOVERY_TRIES = 3        // a permanently-wedged agent must not loop fore
 
 async function recoverLostWakes() {
   if (!(RECOVERY_HOURS > 0)) return
+  // ear=arun: a delivered row is in arun's hub, which keeps it until a turn of this agent takes it (rt.message), so
+  // nothing was delivered into a void: a recovery here is a second copy under a new key (2026-12-04: a message sent
+  // while the company was paused reached seed twice on wake)
+  if (EAR === 'arun') return
   const cand = await pool.query(
     `SELECT m.id FROM messages m
       WHERE m.to_agent = $1 AND m.to_org = 'local' AND m.status = 'delivered'

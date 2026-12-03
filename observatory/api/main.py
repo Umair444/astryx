@@ -618,6 +618,13 @@ async def _account_seen(request: Request) -> None:
         print(f"observatory: an account's email was not linked yet: {type(e).__name__}", file=sys.stderr)
 
 
+# THE SQL CONSOLE (System → SQL, /api/db/*, /api/sqlfile*) is the operator's tool, on the org's own superuser DSN, so
+# on a host of several orgs it reaches every one of them, the cog's account store and arun's runtime: off there (a
+# company's owner is not the host's operator; the operator has psql). One org on its own host keeps it.
+_SQL_OFF = orgs.multi()
+_SQL_PATH = re.compile(r"^/api/(db/|sqlfiles?$)")
+
+
 @app.middleware("http")
 async def privacy_gate(request: Request, call_next):
     request.state.uid, request.state.role = await _who(request)
@@ -632,6 +639,9 @@ async def privacy_gate(request: Request, call_next):
             and not (m == "GET" and p in MEMBER_FILE and insider(request) and await member_file(request))
             and not (request.state.role == "admin" and (m, p) in _admin.ADMIN_ROUTES)):
         return Response(status_code=403)
+    if _SQL_OFF and _SQL_PATH.match(p):
+        return JSONResponse({"error": "the SQL console is off on a host of several companies", "sql_off": True},
+                            status_code=403)
     if _DEV_NO_WIRE and m != "GET" and _WIRE_WRITE.match(p):
         return JSONResponse({"error": "dev server: wire writes are disabled (ASTRYX_DEV_NO_WIRE)"}, status_code=503)
     return await call_next(request)
@@ -691,6 +701,8 @@ def tmux_alive() -> set[str]:
     """Which agents are up: the ax-* tmux sessions, plus the agents on arun the owner hasn't stopped (they never have
     a tmux session; without them an org on arun showed '0 of 5 agents awake')."""
     from astryx.core import arun as _arun
+    if (ESTATE / "var" / "paused").exists():      # a cog's paused company (astryx-org pause): its agents are held down
+        return set()
     try:
         rt = json.loads((ESTATE / "runtime.json").read_text())
     except (OSError, ValueError):
