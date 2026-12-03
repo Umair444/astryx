@@ -174,7 +174,10 @@ for (const s of SIZES) {
     errors = []
     // a document of its own per measurement: a fragment-only navigate followed by a reload reloaded "/" before the
     // fragment committed, and the floor was measured under another view's name (abstractor-1 69177/69178)
-    await cdp('Page.navigate', { url: new URL(`/?probe=${v}-${s.w}` + (v === 'floor' ? '#/' : `#/${v}`), URL0).href })
+    // a navigate the browser never answers (a busy host) is that row NOT MEASURED, never the end of the run
+    const went = await cdp('Page.navigate', { url: new URL(`/?probe=${v}-${s.w}` + (v === 'floor' ? '#/' : `#/${v}`), URL0).href })
+      .then(() => true, () => false)
+    if (!went) { bad++; console.log(`NOT MEASURED ${v} ${s.w}: the browser never answered the navigation`); continue }
     await until('the page to load', () => ev(`document.readyState === 'complete'`))
     const lm = LANDMARK[v]
     const want = v === 'floor' ? /^(#\/?)?$/ : new RegExp('^#/' + v + '(/|\\?|$)')
