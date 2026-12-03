@@ -30,6 +30,7 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 HUB_DEFAULT = "http://127.0.0.1:8471/mcp"
 RESIDENT_HARNESS = "claude-resident"
 RESIDENT_TURN_S = 4 * 3600          # a resident's real turns run past 15 min (review R2: p99 20 min, max < 1 h)
+DEFAULT_MODEL = "claude-sonnet-5-5"  # a resident whose charter names no Model: (the owner, 2026-12-04: Sonnet 5.5)
 
 # what arun holds as a resident's charter: the real one is CLAUDE.md in its home, read by the harness itself
 POINTER = ("You are {name}, a resident of this astryx org. Your charter, the org's law and your methods are CLAUDE.md in "
@@ -41,7 +42,7 @@ POINTER = ("You are {name}, a resident of this astryx org. Your charter, the org
 def resident_args(name: str, charter_path: Path, entry: dict) -> dict:
     """The hub `agent` arguments for a resident on arun: its home is its workspace, its own pool (one process, as a
     tmux body was), forever, the charter's Model: line. The session is never touched here: arun_move.py adopts it."""
-    model = "opus"
+    model = DEFAULT_MODEL
     for line in charter_path.read_text().splitlines():
         if line.startswith("Model:"):
             model = line.split(":", 1)[1].strip() or model
