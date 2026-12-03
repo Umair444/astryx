@@ -304,6 +304,7 @@ export const WAY_WORDS: Record<string, string> = {
   origin: "Sign-in only works from this site's own address.",
   unreachable: "Sign-in isn't answering. Check your connection, then try again.",
   invalid: 'Enter your email.',
+  malformed: "That doesn't look like an email address. Check it and try again.",
 }
 /* the ?signin=<word> the front's Google callback came back with, once (it is then removed from the address bar) */
 export function signinReason(): string | null {

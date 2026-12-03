@@ -1652,6 +1652,8 @@ async def services():
                             "--format", "{{.State.Status}} {{.State.StartedAt}}"],
                            capture_output=True, text=True, timeout=5)
         status, _, since = r.stdout.strip().partition(" ")
+        if not status:          # no wacli container: this org has no WhatsApp, so there is no service to count as down
+            return out
         out.append({"unit": "wacli-sync (docker)", "active": status == "running",
                     "state": status or "absent",
                     "description": "WhatsApp sync daemon (wacli)", "since": since or None})

@@ -183,7 +183,7 @@ export default function MindView() {
 
   return (
       <div>
-        {err && <Panel className="p-4 mb-4 text-[13px] text-bad">The mind isn't answering: {err}</Panel>}
+        {err && !m && <Panel className="p-4 mb-4 text-[13px] text-ink-mute">These numbers aren't ready yet. This page tries again by itself every 20 seconds.</Panel>}
         {!m && !err && <Skeleton className="block h-40 w-full" />}
         {m && (
           <div className="flex flex-col gap-6">

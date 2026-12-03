@@ -92,6 +92,32 @@ def _cog() -> dict[str, dict]:
 app = FastAPI(title="astryx cog observatory")
 
 
+# A PAGE, NOT JSON, for an address nobody serves: a person who mistypes a link gets a way home. API callers (/api, /auth,
+# /o/…, anything not asking for HTML) still get FastAPI's JSON 404.
+from starlette.exceptions import HTTPException as _HTTPError  # noqa: E402
+
+_NOT_FOUND = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Not found · astryx</title><style>
+:root{color-scheme:light dark;--bg:#eff1f5;--ink:#4c4f69;--dim:#6c6f85;--acc:#8839ef}
+@media (prefers-color-scheme:dark){:root{--bg:#1e1e2e;--ink:#cdd6f4;--dim:#a6adc8;--acc:#cba6f7}}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;background:var(--bg);color:var(--ink);
+font:15px/1.6 Inter,system-ui,sans-serif;text-align:center;padding:16px}
+h1{font:400 44px/1.1 Georgia,serif;margin:0 0 12px}p{color:var(--dim);margin:0 0 28px}
+a{display:inline-block;background:var(--acc);color:#fff;text-decoration:none;padding:12px 28px;border-radius:12px;font-weight:600}
+</style></head><body><main><h1>Nothing here</h1><p>That address doesn't lead anywhere. It may have moved.</p>
+<a href="/">Go to astryx</a></main></body></html>"""
+
+
+@app.exception_handler(_HTTPError)
+async def _not_found_page(request: Request, exc: _HTTPError):
+    from fastapi.exception_handlers import http_exception_handler
+    path = request.url.path
+    if (exc.status_code == 404 and request.method == "GET" and "text/html" in request.headers.get("accept", "")
+            and not path.startswith(("/api/", "/auth/", "/o/", "/canvas/", "/ear/", "/brain/"))):
+        return Response(_NOT_FOUND, status_code=404, media_type="text/html")
+    return await http_exception_handler(request, exc)
+
+
 @app.middleware("http")
 async def _fresh_settings(request: Request, call_next):
     """The cog's settings, current (at most TTL seconds old) before any route reads them: sign-in, the cog listing, and

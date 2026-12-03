@@ -40,9 +40,14 @@ export default function Home() {
               {(play ? ['Free to try', 'Ready in seconds', 'Its own database'] : ['One sign-in', 'Every org you belong to', 'Open-source engine'])
                 .map((b) => <li key={b} className="flex items-center gap-2"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-cyan" />{b}</li>)}
             </ul>
+            {/* a phone stacks the card below the fold: a way to it from the first screen */}
+            <button type="button" className="auth-primary w-full mt-8 lg:hidden"
+              onClick={() => { document.getElementById('start')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => emailRef.current?.focus({ preventScroll: true }), 450) }}>
+              Get started
+            </button>
           </div>
 
-          <div className="home-card" id="start">
+          <div className="home-card scroll-mt-4" id="start">
             <h2 className="text-[22px] font-semibold tracking-[-0.01em]">Get started</h2>
             <p className="mt-1 text-[14px] text-ink-dim">Sign in or make an account: it's the same step.</p>
             {ways?.google && <a href={GOOGLE_START} className="auth-google mt-6"><GoogleMark />Continue with Google</a>}

@@ -106,6 +106,8 @@ export function SignInScreen() {
   }, [])
   const w = ways ?? { password: true, code: false, google: false, signup: false, playground: false, tokenCap: null }
   const way = mode ?? (w.password ? 'password' : w.code ? 'code' : null)
+  // PLAYGROUND MODE: an account is made from the homepage's card (the same step as signing in), never by request
+  useEffect(() => { if (ways?.playground && creating) { setCreating(false); location.hash = '#/' } }, [ways, creating])
   // THE ORG: the cog's rooms, public by ruling (plan-11859 I9), preselected to the one you are in, else the front's
   // default (its only org, else the door). One org (no cog): no card, as before
   const [rooms, setRooms] = useState<Rooms | null>(null)
@@ -162,7 +164,7 @@ export function SignInScreen() {
         <div className="w-full max-w-[25rem]">
           <h1 id="auth-title" className="auth-display">Sign in</h1>
           <p className="mt-3 text-[15px] leading-relaxed text-ink-dim">
-            One account opens every org you belong to.
+            {w.playground ? 'Welcome back. Sign in to open your company.' : 'One account opens every org you belong to.'}
           </p>
 
           {rooms && (
@@ -205,20 +207,22 @@ export function SignInScreen() {
               {w.code && <button type="button" className="auth-link auth-quiet" onClick={() => { setMode('code'); setError(null) }}>
                 Email me a code instead
               </button>}
-              <button type="button" className="auth-link auth-quiet" onClick={() => setKeyDoor(true)}>
+              {!w.playground && <button type="button" className="auth-link auth-quiet" onClick={() => setKeyDoor(true)}>
                 Use an access key instead
-              </button>
-              <a href="#/" className="auth-link auth-quiet">Back to the floor</a>
+              </button>}
+              <a href="#/" className="auth-link auth-quiet">Back to home</a>
             </div>
           </>)}
 
           {way === null && error && <p role="alert" className="auth-error mt-5" data-shown=""><ErrIcon />{error}</p>}
 
           <p className="mt-10 pt-5 border-t border-line text-[13px] leading-relaxed text-ink-mute">
+            {w.playground ? (w.signup ? <>New here? <a href="#/" className="auth-link">Get started</a>: making an account is the
+              same step as signing in.</> : 'New accounts are closed for now.') : <>
             {canSignUp && <>Want an org of your own?{' '}
               <button type="button" className="auth-link" onClick={() => { setCreating(true); setError(null) }}>Create your org</button>
               <br /></>}
-            No account yet? Your org's owner adds you.
+            No account yet? Your org's owner adds you.</>}
           </p>
         </div>
       </section>
@@ -360,8 +364,8 @@ function Sky({ name, pulse }: { name: string | null; pulse?: Pulse }) {
       <div className="relative">
         <p className="auth-hero-line">Your agents are <em className="auth-sig">already at work.</em></p>
         <p className="mt-4 max-w-[30rem] text-[15px] leading-relaxed text-ink-dim">
-          A self-managed org: agents that plan, build and check each other's work in the open. Sign in to take your seat
-          among them.
+          A company of AI agents that plan, build and check each other's work in the open. Sign in to see what they've
+          been doing.
         </p>
         <p className="auth-live" data-ready={pulse ? '' : undefined}>
           {pulse && <><span className="auth-live-dot" aria-hidden />
@@ -506,6 +510,7 @@ export function CodeDoor({ email, setEmail, emailRef, error, setError, onIn }: {
     if (busy) return
     const to = email.trim()
     if (!to) { setError(WAY_WORDS.invalid); emailRef.current?.focus(); return }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { setError(WAY_WORDS.malformed); emailRef.current?.focus(); return }
     setBusy(true); setError(null)
     const out = await sendCode(to)
     setBusy(false)
@@ -574,6 +579,7 @@ function ErrIcon() {
    were. A cog with no org of theirs chosen yet shows their orgs first. The reload is the switch to the session: every
    read after it carries the cookie. */
 export async function afterSignIn(next: string) {
+  if (next === '#/' && (await readMethods()).playground) next = '#/chat'     // playground: into the company's chat
   const m = await readMe()
   const cogOrgs = await cogOrgNames()
   const mine = m.state === 'in' ? switchable(m.me.orgs, cogOrgs) : []
@@ -626,9 +632,9 @@ export function switchable(mine: AuthOrg[], cogOrgs: string[] | null): AuthOrg[]
 
 export function SignedOutScreen() {
   return (
-    <Stage title="Signed out" lede="You're signed out of every org on this device. The floor and the network stay open to everyone.">
+    <Stage title="Signed out" lede="You're signed out on this device. Your company keeps its work; sign in again whenever you like.">
       <a href="#/sign-in" className="auth-primary w-full">Sign in again</a>
-      <p className="mt-6 text-center text-[13px]"><a href="#/" className="auth-link">Back to the floor</a></p>
+      <p className="mt-6 text-center text-[13px]"><a href="#/" className="auth-link">Back to home</a></p>
     </Stage>
   )
 }
@@ -643,7 +649,7 @@ export function OrgListScreen() {
   if (!me || me.state === 'out') return <main className="min-h-dvh bg-deck" aria-busy="true" />
   if (me.state === 'unavailable') return (
     <Stage title="Your orgs" lede="Sign-in isn't answering, so your orgs can't be listed. Try again in a moment.">
-      <a href="#/" className="auth-primary w-full">Back to the floor</a>
+      <a href="#/" className="auth-primary w-full">Back to home</a>
     </Stage>
   )
   return <OrgList me={me.me} cog={cog} />
@@ -795,7 +801,7 @@ export function AcceptScreen() {
     <Stage title={info === 'gone' ? 'Link expired' : 'Not answering'}
       lede={info === 'gone' ? ACCEPT_WORDS.gone : WORDS.unreachable}>
       <a href="#/sign-in" className="auth-primary w-full">Go to sign in</a>
-      <p className="mt-6 text-center text-[13px]"><a href="#/" className="auth-link">Back to the floor</a></p>
+      <p className="mt-6 text-center text-[13px]"><a href="#/" className="auth-link">Back to home</a></p>
     </Stage>
   )
   const link = info

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { AppShell, Burger, Group, Popover, Text, TextInput, Tooltip } from '@mantine/core'
 import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import { saveObsKey } from './api'
-import { LOGIN, signInHref } from './auth'
+import { LOGIN, readMethods, signInHref } from './auth'
 import { canAdmin, useMe, whoLabel } from './me'
 import { StoreProvider, useStore } from './store'
 import { can, talks } from './types'
@@ -249,6 +249,11 @@ function LockPanel() {
 
 function Shell() {
   const [route, setRoute] = useState<Route>(parseHash())
+  // PLAYGROUND MODE: a bare visit (no #) opens the company's chat, its front door, not the Floor
+  useEffect(() => {
+    if (!LOGIN || location.hash.replace(/^#\/?/, '') !== '') return
+    readMethods().then((m) => { if (m.playground && location.hash.replace(/^#\/?/, '') === '') location.hash = '#/chat' })
+  }, [])
   const [agentOpen, setAgentOpen] = useState<string | null>(null)
   // plan-11860 S2: clicking an agent opens a conversation with it in place (?agent=<name>); a visitor gets its profile
   const [talking, setTalking] = useState<string | null>(() => new URLSearchParams(location.search).get('agent'))
@@ -336,8 +341,8 @@ function Shell() {
                 </span>
               </>
             )}
-            <CallButton />
-            {who.owner && <EarControl view={route.tab} />}
+            {/* a phone has no room for these: the header wrapped onto a second line over every page's title */}
+            <span className="hidden sm:contents"><CallButton />{who.owner && <EarControl view={route.tab} />}</span>
             {Auth && <Suspense fallback={null}><Auth.Account /></Suspense>}
             <KeyBadge />
           </span>

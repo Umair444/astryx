@@ -58,6 +58,8 @@ export default function Message({
 }) {
   const { overview } = useStore()
   const [peek, setPeek] = useState<number | null>(null)
+  const [raw, setRaw] = useState(false)
+  const trig = m.from === 'pulse' ? /^\[trigger ([^\]]+)\]\s*([\s\S]*)$/.exec(m.body ?? '') : null
   const home = overview?.org
   const col = agentColor(m.from)
   const fromLabel = partyLabel(m.from, m.from_org, home)
@@ -106,7 +108,16 @@ export default function Message({
               <span className="text-[11px] text-ink-mute ml-auto sm:ml-0" title={new Date(m.ts).toLocaleString()}>{fmtTime(m.ts)}</span>
             </div>
           )}
-          <div className="text-[14px] leading-[1.6] whitespace-pre-wrap break-words text-ink/90">{rich(m.body)}</div>
+          {trig ? (
+            /* the pulse's scheduled wake-up: one plain line; the prompt it carries (machine text) only on request */
+            <div className="text-[13px] leading-[1.6] text-ink-mute">
+              Scheduled wake-up <span className="font-mono text-[12px]">{trig[1]}</span>{' '}
+              <button type="button" onClick={() => setRaw((r) => !r)} className="underline decoration-dotted underline-offset-2 hover:text-ink">
+                {raw ? 'hide' : 'details'}
+              </button>
+              {raw && <div className="mt-1 text-[12.5px] whitespace-pre-wrap break-words text-ink-dim">{rich(trig[2])}</div>}
+            </div>
+          ) : <div className="text-[14px] leading-[1.6] whitespace-pre-wrap break-words text-ink/90">{rich(m.body)}</div>}
           {replies && (
             <button onClick={onThread}
               className="mt-2 mb-1 inline-flex items-center gap-2 text-[12px] px-2.5 py-1 rounded-full border border-line hover:border-cyan/50 bg-deck-2/60 text-ink-dim hover:text-ink transition-colors">
