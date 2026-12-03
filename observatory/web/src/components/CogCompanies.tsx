@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Panel, SectionHead } from '../ui/kit'
+import { cogApi } from '../auth'
 
 /* THE COMPANIES on this site (playground mode, src/astryx/cog_life.py): every account's company, its state and why it
    stopped, its free tokens against its cap, and the super admin's acts on it. From /auth/cog/orgs. */
@@ -35,9 +36,9 @@ export default function CogCompanies() {
   const [confirm, setConfirm] = useState<string | null>(null)
   const load = useCallback(async () => {
     try {
-      const r = await fetch('/auth/cog/orgs', { credentials: 'same-origin', cache: 'no-store' })
+      const r = await cogApi<{ orgs: Org[]; playground: boolean; max_awake: number }>('orgs')
       if (!r.ok) { setError("Couldn't read the companies."); return }
-      const j = await r.json()
+      const j = r.data
       setOrgs(j.orgs); setMeta({ playground: j.playground, max_awake: j.max_awake })
     } catch { setError("Couldn't read the companies.") }
   }, [])
@@ -50,9 +51,8 @@ export default function CogCompanies() {
   async function act(o: Org, what: 'pause' | 'wake' | 'stop' | 'delete' | 'tokens') {
     setBusy(o.key); setError(null)
     try {
-      const r = await fetch(`/auth/cog/orgs/${encodeURIComponent(o.key)}/${what}`, { method: 'POST', credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' }, body: '{}' })
-      const j = await r.json().catch(() => ({}))
+      const r = await cogApi<Record<string, unknown>>(`orgs/${encodeURIComponent(o.key)}/${what}`, 'POST', {})
+      const j = r.data as { refused?: string; error?: string }
       if (!r.ok) setError(j.refused === 'full' ? 'The site already has as many companies awake as it allows.'
         : j.refused === 'tokens_out' ? 'That company is out of free tokens: give it more first.' : (j.error ?? "That didn't work."))
     } catch { setError("That didn't work.") }

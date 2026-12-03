@@ -248,16 +248,17 @@ export const cogReject = (id: number, note: string) => authCall<{ state: string 
 
 /* THE WAYS IN the super admin turned on (front.py /auth/methods; src/astryx/cogsettings.py): a password, a code by
    email, Google. A front without the endpoint is the password alone, as before. */
-export interface Methods { password: boolean; code: boolean; google: boolean; signup: boolean }
+export interface Methods { password: boolean; code: boolean; google: boolean; signup: boolean; playground: boolean; tokenCap: number | null }
 export async function readMethods(): Promise<Methods> {
   try {
     const r = await fetch('/auth/methods', { credentials: 'same-origin' })
     if (r.ok) {
       const j = await r.json()
-      return { password: j.password !== false, code: j.code === true, google: j.google === true, signup: j.signup === true }
+      return { password: j.password !== false, code: j.code === true, google: j.google === true, signup: j.signup === true,
+        playground: j.playground === true, tokenCap: typeof j.token_cap === 'number' ? j.token_cap : null }
     }
   } catch { /* the password form, as before */ }
-  return { password: true, code: false, google: false, signup: false }
+  return { password: true, code: false, google: false, signup: false, playground: false, tokenCap: null }
 }
 
 /* A CODE BY EMAIL: /auth/code/send says "sent" for any address (it never tells who has an account), then /auth/code
@@ -313,3 +314,35 @@ export function signinReason(): string | null {
   history.replaceState(null, '', u.pathname + (u.search || '') + u.hash)
   return WAY_WORDS[w] ?? WAY_WORDS.google_failed
 }
+
+/* YOUR COMPANY (playground mode; front.py /auth/org/*): its state, and what its owner does to it. A 404 means this site
+   has no playground companies; the caller then stays out of the way. */
+export interface Company {
+  key?: string; name?: string; state: 'none' | 'creating' | 'running' | 'paused' | 'stopped' | 'failed'
+  stop_reason?: string | null; note?: string | null; pct?: number; agents?: number; live?: number
+  staff?: { name: string; model: string }[]; pages?: boolean; tokens?: number; cap?: number; tokens_out?: boolean
+  login?: 'own' | 'shared'; idle_min?: number; refused?: 'full' | 'tokens_out' | 'busy'
+}
+export async function company(path = 'state', body?: unknown): Promise<{ status: number; data: Company | null; error?: string }> {
+  try {
+    const r = await fetch(`/auth/org/${path}`, body === undefined && path === 'state'
+      ? { credentials: 'same-origin', cache: 'no-store' }
+      : { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })
+    const j = await r.json().catch(() => null)
+    return { status: r.status, data: j && typeof j.state === 'string' ? j as Company : null, error: j?.error }
+  } catch { return { status: 0, data: null } }
+}
+
+/* THE SITE SETTINGS' calls (the super admin's /auth/cog/*: CogAdminView, CogCompanies), one door so this module stays
+   the only one that names /auth. `path` is under /auth/cog/. */
+export async function cogApi<T>(path: string, method = 'GET', body?: unknown): Promise<{ ok: true; data: T } | { ok: false; status: number; data: Record<string, unknown> }> {
+  let r: Response
+  try {
+    r = await fetch(`/auth/cog/${path}`, { method, credentials: 'same-origin', cache: 'no-store',
+      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) })
+  } catch { return { ok: false, status: 0, data: {} } }
+  const j = await r.json().catch(() => ({}))
+  return r.ok ? { ok: true, data: j as T } : { ok: false, status: r.status, data: j }
+}
+/* where "Continue with Google" goes (front.py /auth/google) */
+export const GOOGLE_START = '/auth/google'

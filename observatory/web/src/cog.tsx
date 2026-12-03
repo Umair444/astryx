@@ -1,3 +1,4 @@
+import { LOGIN } from './auth'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { obsKey } from './api'
@@ -81,7 +82,9 @@ async function fetchCog(): Promise<Cog> {
   if (!r.ok) return { ...NONE, error: j.error ?? `cog registry unreadable (HTTP ${r.status})` }   // fails closed, and SAYS so
   const orgs = (Array.isArray(j.orgs) ? j.orgs : []).filter((o: CogOrg) => o && typeof o.name === 'string' && safeBase(o.base))
   const door = typeof j.door === 'string' && orgs.some((o: CogOrg) => o.org === j.door) ? j.door : null
-  return { cog: j.cog === true && orgs.length > 0, home: j.home ?? null, orgs, door }
+  // a cog with sign-in (`signin`) is a cog even when this viewer sees no org yet: signed out, the chooser is the homepage;
+  // signed in with none, it is where their company is made (AuthScreens AuthChooser)
+  return { cog: j.cog === true && (orgs.length > 0 || (j.signin != null && LOGIN)), home: j.home ?? null, orgs, door }
 }
 
 /* Canvas is each org's own in a cog (forge #60765): served at /o/<org>/canvas/ with its session cookie on that Path, so a

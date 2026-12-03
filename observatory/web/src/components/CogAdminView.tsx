@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Panel, SectionHead, Tabs, Action } from '../ui/kit'
-import { readMe } from '../auth'
+import { cogApi, readMe } from '../auth'
 import { CogSection } from './AdminView'
 import CogCompanies from './CogCompanies'
 
@@ -17,15 +17,7 @@ interface View {
 }
 interface User { id: number; email: string; created: string | null; disabled: string | null; cog_admin: boolean; sessions: number; last_sign_in: string | null }
 
-async function api<T>(path: string, method = 'GET', body?: unknown): Promise<{ ok: true; data: T } | { ok: false; status: number; data: Record<string, unknown> }> {
-  let r: Response
-  try {
-    r = await fetch(path, { method, credentials: 'same-origin', cache: 'no-store',
-      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) })
-  } catch { return { ok: false, status: 0, data: {} } }
-  const j = await r.json().catch(() => ({}))
-  return r.ok ? { ok: true, data: j as T } : { ok: false, status: r.status, data: j }
-}
+const api = <T,>(path: string, method = 'GET', body?: unknown) => cogApi<T>(path.replace(/^\/auth\/cog\//, ''), method, body)
 
 const SECTIONS = [
   { id: 'playground', label: 'Playground' },
@@ -52,7 +44,7 @@ export default function CogAdminView() {
     return () => removeEventListener('hashchange', on)
   }, [])
   const load = useCallback(async () => {
-    const r = await api<View>('/auth/cog/settings')
+    const r = await api<View>('settings')
     if (r.ok) { setView(r.data); setState('in') } else setState(r.status === 401 ? 'out' : 'denied')
   }, [])
   useEffect(() => { readMe().then((m) => { if (m.state === 'out') setState('out'); else load() }) }, [load])
@@ -112,7 +104,7 @@ function SettingsForm({ view, fields, onSaved, title, intro }: {
     setBusy(true)
     const body: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(draft)) body[k] = v
-    const r = await api<View>('/auth/cog/settings', 'PUT', body)
+    const r = await api<View>('settings', 'PUT', body)
     setBusy(false)
     if (r.ok) { onSaved(r.data); setDraft({}); setErrors({}); setSaved(true); return }
     setErrors((r.data.errors as Record<string, string>) ?? { _: r.status === 401 ? 'Your session has ended. Sign in again.' : "Couldn't save. Try again." })
@@ -233,7 +225,7 @@ function ConnectionsSection({ view, onSaved }: { view: View; onSaved: (v: View) 
     <div className="mt-3 flex items-center gap-3">
       <button className="text-[13px] text-ink-dim hover:text-ink underline underline-offset-4" onClick={async () => {
         setTest('Sending…')
-        const r = await api<{ sent: string }>('/auth/cog/mail/test', 'POST', {})
+        const r = await api<{ sent: string }>('mail/test', 'POST', {})
         setTest(r.ok ? `Sent to ${r.data.sent}. Check that inbox.` : String(r.data.error ?? "Couldn't send."))
       }}>Send me a test mail</button>
       {test && <span className="text-[13px] text-ink-mute" role="status">{test}</span>}
@@ -252,7 +244,7 @@ function AllowedSection({ view, onChanged }: { view: View; onChanged: () => void
   const on = !!view.settings.ASTRYX_COG_ALLOWLIST?.value
   async function add() {
     if (!pat.trim()) return
-    const r = await api('/auth/cog/allowed', 'POST', { pattern: pat.trim() })
+    const r = await api('allowed', 'POST', { pattern: pat.trim() })
     if (r.ok) { setPat(''); setError(null); onChanged() } else setError(r.status === 400 ? 'An email address, *@domain, or * for anyone.' : "Couldn't add it.")
   }
   return (
@@ -274,7 +266,7 @@ function AllowedSection({ view, onChanged }: { view: View; onChanged: () => void
             <li key={p} className="px-4 py-3 flex items-center gap-3">
               <span className="font-mono text-[13.5px] text-ink min-w-0 truncate">{p}</span>
               <button className="ml-auto text-[12.5px] text-ink-mute hover:text-bad" onClick={async () => {
-                await api('/auth/cog/allowed/remove', 'POST', { pattern: p }); onChanged()
+                await api('allowed/remove', 'POST', { pattern: p }); onChanged()
               }}>Remove</button>
             </li>
           ))}
@@ -289,12 +281,12 @@ function PeopleSection() {
   const [busy, setBusy] = useState<number | null>(null)
   const [q, setQ] = useState('')
   const load = useCallback(async () => {
-    const r = await api<{ users: User[] }>('/auth/cog/users')
+    const r = await api<{ users: User[] }>('users')
     if (r.ok) setUsers(r.data.users)
   }, [])
   useEffect(() => { load() }, [load])
   async function act(u: User, what: 'disable' | 'enable' | 'signout') {
-    setBusy(u.id); await api(`/auth/cog/users/${u.id}/${what}`, 'POST', {}); setBusy(null); load()
+    setBusy(u.id); await api(`users/${u.id}/${what}`, 'POST', {}); setBusy(null); load()
   }
   const shown = (users ?? []).filter((u) => !q || u.email.includes(q.toLowerCase()))
   return (

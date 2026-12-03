@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { AppShell, Burger, Group, Popover, Text, TextInput, Tooltip } from '@mantine/core'
 import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import { saveObsKey } from './api'
@@ -51,6 +52,8 @@ const Auth = LOGIN ? {
   Chooser: lazy(() => import('./components/AuthScreens').then((m) => ({ default: m.AuthChooser }))),
   Accept: lazy(() => import('./components/AuthScreens').then((m) => ({ default: m.AcceptScreen }))),
   Cog: lazy(() => import('./components/CogAdminView')),
+  Company: lazy(() => import('./components/Company')),
+  Team: lazy(() => import('./components/TeamArriving')),
 } : null
 
 /* the sign-in pages are whole screens, outside the shell (as the face is) */
@@ -58,7 +61,7 @@ function authPage() {
   if (!Auth) return null
   const p = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0]
   const Page = p === 'sign-in' || p === 'sign-up' ? Auth.SignIn : p === 'signed-out' ? Auth.SignedOut : p === 'orgs' ? Auth.Orgs
-    : p === 'accept' ? Auth.Accept : p === 'cog' ? Auth.Cog : null
+    : p === 'accept' ? Auth.Accept : p === 'cog' ? Auth.Cog : p === 'company' ? Auth.Company : null
   return Page ? <Suspense fallback={<div className="min-h-dvh bg-deck" />}><Page /></Suspense> : null
 }
 
@@ -400,6 +403,7 @@ function Shell() {
       </AnimatePresence>
       {agentOpen && <AgentDrawer name={agentOpen} onClose={() => setAgentOpen(null)}
         onTalk={who.owner ? () => { setTalking(agentOpen); setAgentOpen(null) } : undefined} />}
+      {Auth && <Suspense fallback={null}><Auth.Team /></Suspense>}
       {who.owner && <DesktopOverlay />}
       {who.owner && <RoomLayer />}
       {/* VEGA is the PUBLIC concierge and floats bottom-right on every view; the Memory
@@ -413,12 +417,23 @@ function Shell() {
   )
 }
 
+/* the chooser's place, re-read on every address change: a link from the homepage to #/sign-in opens it in place */
+function HashPage({ fallback }: { fallback: ReactNode }) {
+  const [, setHash] = useState(location.hash)
+  useEffect(() => {
+    const on = () => setHash(location.hash)
+    addEventListener('hashchange', on)
+    return () => removeEventListener('hashchange', on)
+  }, [])
+  return authPage() ?? <>{fallback}</>
+}
+
 export default function App() {
   return (
     <CogProvider chooser={(cog) => Auth
-      // a one-time link (#/accept) is opened before any org is chosen: it names its own org, and walks into it after
-      ? <Suspense fallback={null}>{/^#\/accept\b/.test(location.hash) ? <Auth.Accept />
-        : <Auth.Chooser cog={cog} fallback={<CogChooser cog={cog} />} />}</Suspense>
+      // before any org is chosen: a whole-screen page the address names (sign-in, a one-time link, your company, the
+      // site settings) shows as itself; else the chooser (signed out: the homepage)
+      ? <HashPage fallback={<Suspense fallback={null}><Auth.Chooser cog={cog} fallback={<CogChooser cog={cog} />} /></Suspense>} />
       : <CogChooser cog={cog} />}>
       <StoreProvider>
         <Shell />

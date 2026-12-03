@@ -196,7 +196,8 @@ def run(t, ds, procs):
 
     print("W1 METHODS")
     st, _, b = call(port, "/auth/methods")
-    check("default: password only", json.loads(b) == {"password": True, "code": False, "google": False, "signup": False}, b)
+    check("default: password only", json.loads(b) == {"password": True, "code": False, "google": False, "signup": False,
+                                                    "playground": False}, b)
     check("code off: 404", call(port, "/auth/code/send", "POST", {"email": "old@fx-ways.invalid"}, SO)[0] == 404)
     check("google off: 404", call(port, "/auth/google")[0] == 404)
     put(ASTRYX_SIGNIN_CODE=True, ASTRYX_SIGNIN_GOOGLE=True)

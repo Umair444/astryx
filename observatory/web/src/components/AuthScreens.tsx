@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import '@fontsource/instrument-serif/400.css'
 import '@fontsource/instrument-serif/400-italic.css'
 import { Menu, Modal } from '@mantine/core'
 import MyChannels from './MyChannels'
+import { CompanyGate } from './Company'
 import GoogleMark from './GoogleMark'
+
+const Home = lazy(() => import('./Home'))
 import { ACCEPT_WORDS, CODE_WORDS, ORG_KEY, SIGNUP_WORDS, WAY_WORDS, WORDS, acceptLink, codeSignIn, linkToken, nextHash, orgKey, readLink, readMe, readMethods, roleWords, sendCode, signIn, signInHref, signinReason, signOut, signUp } from '../auth'
 import type { Accept, AuthOrg, LinkInfo, Me, MeState, Methods, OrgRequest } from '../auth'
 import { agentColor, saveObsKey } from '../api'
@@ -101,7 +104,7 @@ export function SignInScreen() {
     if (why) setError(why)
     readMethods().then(setWays)
   }, [])
-  const w = ways ?? { password: true, code: false, google: false, signup: false }
+  const w = ways ?? { password: true, code: false, google: false, signup: false, playground: false, tokenCap: null }
   const way = mode ?? (w.password ? 'password' : w.code ? 'code' : null)
   // THE ORG: the cog's rooms, public by ruling (plan-11859 I9), preselected to the one you are in, else the front's
   // default (its only org, else the door). One org (no cog): no card, as before
@@ -488,7 +491,7 @@ function KeyDoor({ org, base, onBack }: { org: string | null; base: string | nul
 
 /* A CODE BY EMAIL: the address, "Email me a code", then the six digits. It submits by itself at the sixth digit and
    only ONCE (a click on top of the auto-submit sent the code twice, and the second came back "expired"). */
-function CodeDoor({ email, setEmail, emailRef, error, setError, onIn }: {
+export function CodeDoor({ email, setEmail, emailRef, error, setError, onIn }: {
   email: string; setEmail: (v: string) => void; emailRef: React.RefObject<HTMLInputElement | null>
   error: string | null; setError: (v: string | null) => void; onIn: () => Promise<void>
 }) {
@@ -570,7 +573,7 @@ function ErrIcon() {
 /* After signing in: one org, or a cog where the viewer is already in one of theirs, goes straight back to where they
    were. A cog with no org of theirs chosen yet shows their orgs first. The reload is the switch to the session: every
    read after it carries the cookie. */
-async function afterSignIn(next: string) {
+export async function afterSignIn(next: string) {
   const m = await readMe()
   const cogOrgs = await cogOrgNames()
   const mine = m.state === 'in' ? switchable(m.me.orgs, cogOrgs) : []
@@ -724,8 +727,8 @@ export function AuthChooser({ cog, fallback }: { cog: Cog; fallback: ReactNode }
   const [me, setMe] = useState<MeState | null>(null)
   useEffect(() => { readMe().then(setMe) }, [])
   if (!me) return <main className="min-h-dvh bg-deck" aria-busy="true" />
-  if (me.state === 'out') return <SignInScreen />
-  if (me.state === 'in') return <OrgList me={me.me} cog={cog} />
+  if (me.state === 'out') return <Suspense fallback={<main className="min-h-dvh bg-deck" />}><Home /></Suspense>
+  if (me.state === 'in') return <CompanyGate me={me.me} fallback={<OrgList me={me.me} cog={cog} />} />
   return <>{fallback}</>                                        // no sign-in on this front: the building, as today
 }
 
@@ -735,7 +738,8 @@ export function AccountMenu() {
   const [me, setMe] = useState<MeState | null>(null)
   const [failed, setFailed] = useState(false)
   const [linking, setLinking] = useState(false)      // "Your channels": link your own WhatsApp, Telegram … (MyChannels)
-  useEffect(() => { readMe().then(setMe) }, [])
+  const [play, setPlay] = useState(false)
+  useEffect(() => { readMe().then(setMe); readMethods().then((m) => setPlay(m.playground)) }, [])
   if (!me || me.state === 'unavailable') return null
   if (me.state === 'out') return <a href={signInHref()} className="auth-chip">Sign in</a>
   const many = me.me.orgs.length > 1
@@ -754,6 +758,7 @@ export function AccountMenu() {
       <Menu.Dropdown>
         <Menu.Label>Signed in as {me.me.user}</Menu.Label>
         {many && <Menu.Item component="a" href={`#/orgs?next=${encodeURIComponent(location.hash.slice(1) || '/')}`}>Switch org</Menu.Item>}
+        {play && <Menu.Item component="a" href="#/company">Your company</Menu.Item>}
         <Menu.Item onClick={() => setLinking(true)}>Your channels</Menu.Item>
         {me.me.cogAdmin && <Menu.Item component="a" href="#/cog">Site settings</Menu.Item>}
         <Menu.Item onClick={async () => {

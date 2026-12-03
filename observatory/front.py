@@ -520,8 +520,11 @@ def _landing(path: str, token: str | None = None, origin: str = "", clear_state:
 
 @app.get("/auth/methods")
 async def signin_methods():
+    """The ways in, whether new accounts are open, and (playground mode) the free allowance the homepage states."""
     a = auth()
-    return {**methods(a), "signup": bool(a and a.signup and a.dsn)}
+    play = bool(a and a.playground())
+    return {**methods(a), "signup": bool(a and a.signup and a.dsn), "playground": play,
+            **({"token_cap": a.settings.get("ASTRYX_PLAYGROUND_TOKEN_CAP")} if play else {})}
 
 
 @app.get("/auth/google")
