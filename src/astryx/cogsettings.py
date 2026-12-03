@@ -35,6 +35,18 @@ def _int(lo: int, hi: int):
     return parse
 
 
+# the models a company's agents may default to: the harness's own aliases (each means that family's newest model the
+# installed harness knows), so a choice here can never name a model the harness refuses and leave every agent asleep
+MODELS = ("opus", "sonnet", "haiku")
+
+
+def _model(v) -> str:
+    s = str(v).strip().lower()
+    if s not in MODELS:
+        raise ValueError("must be one of " + ", ".join(MODELS))
+    return s
+
+
 def _str(v) -> str:
     s = str(v).strip()
     if len(s) > 4000 or any(c in s for c in "\r\n\0"):
@@ -52,6 +64,8 @@ SPEC: dict[str, tuple] = {
     "ASTRYX_PLAYGROUND_SHUTDOWN_HOURS": (_int(1, 100000), 6, False),
     "ASTRYX_PLAYGROUND_EXPIRE_DAYS": (_int(0, 100000), 7, False),     # 0: never removed
     "ASTRYX_PLAYGROUND_WARM_S": (_int(0, 600), 15, False),
+    # the model every company's agents run on, unless an agent's charter names its own (Model:)
+    "ASTRYX_DEFAULT_MODEL": (_model, "opus", False),
     # sign-up and sign-in
     "ASTRYX_COG_SIGNUP": (_bool, False, False),
     "ASTRYX_COG_SIGNUP_DAILY": (_int(0, 100000), 20, False),

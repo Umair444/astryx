@@ -30,7 +30,9 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 HUB_DEFAULT = "http://127.0.0.1:8471/mcp"
 RESIDENT_HARNESS = "claude-resident"
 RESIDENT_TURN_S = 4 * 3600          # a resident's real turns run past 15 min (review R2: p99 20 min, max < 1 h)
-DEFAULT_MODEL = "opus"  # a resident whose charter names no Model: (arun's harness must offer it: claude-sonnet-5-5 needs a newer one)
+# a resident whose charter names no Model: runs on the org's ASTRYX_DEFAULT_MODEL (a cog sets it in each org's .env from
+# its super admin's setting, cogsettings), else this. arun's harness must offer it, or the agent never warms.
+DEFAULT_MODEL = "opus"
 
 # what arun holds as a resident's charter: the real one is CLAUDE.md in its home, read by the harness itself
 POINTER = ("You are {name}, a resident of this astryx org. Your charter, the org's law and your methods are CLAUDE.md in "
@@ -42,7 +44,8 @@ POINTER = ("You are {name}, a resident of this astryx org. Your charter, the org
 def resident_args(name: str, charter_path: Path, entry: dict) -> dict:
     """The hub `agent` arguments for a resident on arun: its home is its workspace, its own pool (one process, as a
     tmux body was), forever, the charter's Model: line. The session is never touched here: arun_move.py adopts it."""
-    model = DEFAULT_MODEL
+    from astryx import config
+    model = config.get("ASTRYX_DEFAULT_MODEL", "") or DEFAULT_MODEL
     for line in charter_path.read_text().splitlines():
         if line.startswith("Model:"):
             model = line.split(":", 1)[1].strip() or model

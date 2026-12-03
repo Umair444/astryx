@@ -88,6 +88,7 @@ type Field =
   | { key: string; label: string; kind: 'int'; help?: ReactNode; unit?: string }
   | { key: string; label: string; kind: 'text'; help?: ReactNode; placeholder?: string }
   | { key: string; label: string; kind: 'secret'; help?: ReactNode }
+  | { key: string; label: string; kind: 'choice'; help?: ReactNode; options: { value: string; label: string }[] }
 
 function SettingsForm({ view, fields, onSaved, title, intro }: {
   view: View; fields: Field[]; onSaved: (v: View) => void; title: string; intro?: ReactNode
@@ -138,6 +139,12 @@ function SettingsForm({ view, fields, onSaved, title, intro }: {
                     {f.unit && <span className="text-[13px] text-ink-mute">{f.unit}</span>}
                   </div>
                 )}
+                {f.kind === 'choice' && (
+                  <select id={`set-${f.key}`} className="cog-input w-full sm:w-64"
+                    value={String(val(f) ?? '')} onChange={(e) => set(f.key, e.currentTarget.value)}>
+                    {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                )}
                 {f.kind === 'text' && (
                   <input id={`set-${f.key}`} className="cog-input w-full" placeholder={f.placeholder} spellCheck={false}
                     value={String(val(f) ?? '')} onChange={(e) => set(f.key, e.currentTarget.value)} />
@@ -170,7 +177,7 @@ function SettingsForm({ view, fields, onSaved, title, intro }: {
 }
 
 function PlaygroundSection({ view, onSaved }: { view: View; onSaved: (v: View) => void }) {
-  return (
+  return (<>
     <SettingsForm view={view} onSaved={onSaved} title="Playground mode"
       intro="With playground mode on, a new account gets its own company straight away (no approval), idle companies are paused to save the server, and each account runs on a free token allowance."
       fields={[
@@ -181,7 +188,14 @@ function PlaygroundSection({ view, onSaved }: { view: View; onSaved: (v: View) =
         { key: 'ASTRYX_PLAYGROUND_SHUTDOWN_HOURS', label: 'Shut down after paused', kind: 'int', unit: 'hours', help: 'Frees its memory; waking then takes a little longer.' },
         { key: 'ASTRYX_PLAYGROUND_EXPIRE_DAYS', label: 'Remove after unvisited', kind: 'int', unit: 'days', help: '0: never. Super admins are never removed.' },
       ]} />
-  )
+    <div className="mt-10" />
+    <SettingsForm view={view} onSaved={onSaved} title="Agents"
+      intro="The model every company's agents run on, unless an agent's own charter names one. Changing it moves every company over, one at a time; each one's agents take about half a minute to wake on the new model."
+      fields={[
+        { key: 'ASTRYX_DEFAULT_MODEL', label: 'Default model', kind: 'choice', help: 'The newest model of that family the agents runtime knows.',
+          options: [{ value: 'opus', label: 'Opus' }, { value: 'sonnet', label: 'Sonnet' }, { value: 'haiku', label: 'Haiku' }] },
+      ]} />
+  </>)
 }
 
 function SignInSection({ view, onSaved }: { view: View; onSaved: (v: View) => void }) {

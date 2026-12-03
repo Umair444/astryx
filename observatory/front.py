@@ -1464,13 +1464,22 @@ async def cog_settings_put(request: Request):
     after = [st.would_be(k, j[k]) if k in j else st.get(k) for k in SIGNIN_KEYS]
     if not any(after):
         return _json({"errors": {"ASTRYX_SIGNIN_PASSWORD": "keep at least one way to sign in on"}}, 400)
+    model_was = st.get("ASTRYX_DEFAULT_MODEL")
     try:
         errors = await a.db(st.put, j, n)
     except Exception:  # noqa: BLE001
         return _nope(503, b'{"error":"the account store is unavailable"}')
     if errors:
         return _json({"errors": errors}, 400)
+    if "ASTRYX_DEFAULT_MODEL" in j:
+        model = cogsettings.SPEC["ASTRYX_DEFAULT_MODEL"][0](j["ASTRYX_DEFAULT_MODEL"])
+        if model != model_was:            # every company's agents move onto it, one company at a time
+            _MODEL_MOVES.add(t := asyncio.create_task(a.life.set_model(model)))
+            t.add_done_callback(_MODEL_MOVES.discard)
     return _json(_settings_view(a))
+
+
+_MODEL_MOVES: set = set()    # the default-model moves in flight (held, so a task is never collected mid-way)
 
 
 @app.post("/auth/cog/allowed")

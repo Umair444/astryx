@@ -34,6 +34,7 @@ die() { echo "astryx-org: $*" >&2; exit 2; }
 [ "$(id -u)" = 0 ] || die "run as root (sudo)"
 cmd=${1:-}; shift || true
 key=${1:-}
+valid_model() { [[ $1 =~ ^[a-z0-9][a-z0-9.-]{1,60}$ ]] || die "bad model"; }
 valid_key() { [[ $1 =~ ^u[0-9]{1,9}-[a-z0-9]{3,12}$ ]] || die "bad org key"; }
 as_astryx() { sudo -u astryx -H env PATH=/usr/local/bin:/usr/bin:/bin ARUN_HOME=/srv/arun "$@"; }
 arun_sql() { docker exec -i "$PG" psql -U "$PG_ROLE" -d arun -qAt -v ON_ERROR_STOP=1 "$@"; }
@@ -155,7 +156,8 @@ give_login() {  # the login on stdin: the org's .env (astryx's own gate) and aru
 
 case "$cmd" in
 create)
-  valid_key "$key"; email=${2:-}; budget=${3:-}; oname=${4:-}; mission=${5:-}
+  valid_key "$key"; email=${2:-}; budget=${3:-}; oname=${4:-}; mission=${5:-}; model=${6:-}
+  [ -z "$model" ] || valid_model "$model"
   [[ $oname =~ ^[a-z0-9][a-z0-9-]{1,40}$ ]] || die "bad org name"
   taken=$(cat "$ORGS"/*/.env 2>/dev/null | sed -n 's/^ASTRYX_ORG=//p'; echo hq)
   base=$oname; i=2; while grep -qxF "$oname" <<<"$taken"; do oname="$base-$i"; i=$((i + 1)); done
@@ -203,6 +205,7 @@ PY
   set_env "$h" ARUN_CLIENT_TOKEN "$(as_astryx arun client "$key" astryx 2>/dev/null)"
   set_env "$h" ARUN_EAR_TOKEN "$(as_astryx arun client "$key" astryx-ear 2>/dev/null)"
   set_env "$h" ARUN_HUB_URL http://127.0.0.1:8471/mcp
+  [ -z "$model" ] || set_env "$h" ASTRYX_DEFAULT_MODEL "$model"
   printf '{"seed": {"runtime": "arun", "resident": true}}\n' > "$h/runtime.json"; chown astryx:astryx "$h/runtime.json"
   default_staff "$h"
   printf %s "$login" | give_login "$key"
@@ -236,6 +239,14 @@ login)
   give_login "$key"
   systemctl restart "astryx-arun@$key"    # the bridge re-puts the agents; arun moves them onto the new login when idle
   echo "login $key"
+  ;;
+model)
+  # the model its agents run on unless a charter names one (the super admin's ASTRYX_DEFAULT_MODEL). A running bridge
+  # re-puts its agents with it (a stopped agent stays stopped); a shut-down company reads it when it next starts
+  valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"; valid_model "${2:-}"
+  set_env "$ORGS/$key" ASTRYX_DEFAULT_MODEL "$2"
+  systemctl try-restart "astryx-arun@$key"
+  echo "model $key $2"
   ;;
 pause)
   # the cheap stop: its agents are held down on arun (which drops their processes, as the hub's own stop does) and
@@ -306,5 +317,5 @@ running)
   systemctl list-units --no-legend --state=active 'astryx-observatory-org@*' | awk '{print $1}' \
     | sed -n 's/^astryx-observatory-org@\(.*\)\.service$/\1/p'
   ;;
-*) die "usage: create|login|start|pause|stop|delete <key> | running" ;;
+*) die "usage: create|login|model|start|pause|stop|delete <key> | running" ;;
 esac

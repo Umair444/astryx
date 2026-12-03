@@ -287,7 +287,8 @@ class Life:
                     f.write(mission[:2000] + "\n")
                     mfile = f.name
                 os.chmod(mfile, 0o644)
-            await tool("create", key, email, str(BUDGET), oname, *([mfile] if mfile else []), stdin=token)
+            model = str(self.st.get("ASTRYX_DEFAULT_MODEL") or "")
+            await tool("create", key, email, str(BUDGET), oname, mfile or "", model, stdin=token)
             await self.db(set_state, key, "running", None, {"boot_at": _now(), "boot_kind": "fresh", "login": used})
         except Exception as e:  # noqa: BLE001 — named on the row and in the journal; the person can try again
             print(f"cog_life: creating {key} failed: {e}", file=sys.stderr)
@@ -332,6 +333,18 @@ class Life:
         finally:
             self.busy.discard(key)
         return "ok"
+
+    async def set_model(self, model: str, gap_s: float = 10) -> None:
+        """The super admin's default model, onto every company in turn. Each running one restarts its arun bridge (its
+        agents re-warm on the model); `gap_s` apart, so arun never holds two sets of one company's processes at once."""
+        for r in await self.db(every):
+            if r["state"] in ("creating", "failed"):
+                continue
+            try:
+                await tool("model", r["key"], model, timeout=120)
+            except LifeError as e:
+                print(f"cog_life: model {r['key']}: {e}", file=sys.stderr)
+            await asyncio.sleep(gap_s)
 
     async def remove(self, key: str) -> None:
         self.busy.add(key)

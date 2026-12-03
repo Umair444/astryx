@@ -88,6 +88,15 @@ async def run(dsn: str):
     m = s.mail()
     check("FROM (.env) + SMTP (row): a mailbox, its password unsealed", m == {"MAIL_FROM": "a@x.test",
           "MAIL_SMTP": "smtp.x.test:465", "MAIL_PASSWORD": "fx-dummy-mail-pass"}, m and sorted(m))
+
+    print("S6 DEFAULT MODEL")
+    check("no row: opus", s.get("ASTRYX_DEFAULT_MODEL") == "opus")
+    errs = await s.put(conn, {"ASTRYX_DEFAULT_MODEL": "claude-sonnet-5-5"}, None)
+    check("a name the harness may not offer is refused (it would leave every agent asleep)",
+          bool(errs and "ASTRYX_DEFAULT_MODEL" in errs), errs)
+    await s.put(conn, {"ASTRYX_DEFAULT_MODEL": "Sonnet"}, None)
+    await s.refresh(conn, force=True)
+    check("an alias is kept, lower-cased", s.get("ASTRYX_DEFAULT_MODEL") == "sonnet", s.get("ASTRYX_DEFAULT_MODEL"))
     await conn.close()
 
 
