@@ -16,6 +16,8 @@ export default defineConfig({
       '/api': { target: process.env.OBS_API || 'http://127.0.0.1:8090', ws: true },
       // the canvas kit (fonts, chart libraries) a painted canvas loads inside its sandboxed frame (chat/canvas/)
       '/canvas/kit': { target: process.env.OBS_API || 'http://127.0.0.1:8090' },
+      // a cog's rooms (/o/<org>/api/...): the building reads each room through its own base
+      '/o/': { target: process.env.OBS_API || 'http://127.0.0.1:8090', ws: true },
     },
   },
 })
