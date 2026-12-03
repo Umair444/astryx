@@ -94,11 +94,11 @@ async def run(dsn: str):
     errs = await s.put(conn, {"ASTRYX_DEFAULT_MODEL": "claude-sonnet-5-5"}, None)
     check("a name the harness may not offer is refused (it would leave every agent asleep)",
           bool(errs and "ASTRYX_DEFAULT_MODEL" in errs), errs)
-    errs = await s.put(conn, {"ASTRYX_DEFAULT_MODEL": "sonnet"}, None)
-    check("'sonnet' too: the harness calls its Sonnet 'default'", bool(errs and "ASTRYX_DEFAULT_MODEL" in errs), errs)
-    await s.put(conn, {"ASTRYX_DEFAULT_MODEL": "Default"}, None)
+    errs = await s.put(conn, {"ASTRYX_DEFAULT_MODEL": "fable"}, None)
+    check("fable is refused (usage credits only)", bool(errs and "ASTRYX_DEFAULT_MODEL" in errs), errs)
+    await s.put(conn, {"ASTRYX_DEFAULT_MODEL": "Sonnet"}, None)
     await s.refresh(conn, force=True)
-    check("a harness option is kept, lower-cased", s.get("ASTRYX_DEFAULT_MODEL") == "default", s.get("ASTRYX_DEFAULT_MODEL"))
+    check("a harness option is kept, lower-cased", s.get("ASTRYX_DEFAULT_MODEL") == "sonnet", s.get("ASTRYX_DEFAULT_MODEL"))
     await conn.close()
 
 

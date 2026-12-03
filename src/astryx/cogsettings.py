@@ -35,10 +35,12 @@ def _int(lo: int, hi: int):
     return parse
 
 
-# the models a company's agents may default to: exactly the options arun's Claude harness offers (claude-agent-sdk's
-# supportedModels: "default" is its recommended model, Sonnet; each means the newest of its family that the installed
-# harness knows). Anything else, even "sonnet", matches none of them and leaves every agent unable to wake.
-MODELS = ("default", "opus", "haiku")
+# the models a company's agents may default to: exactly options arun's Claude harness offers (claude-agent-sdk's
+# supportedModels; each means the newest of its family the installed harness knows: with claude-agent-acp 0.114 /
+# sdk 0.3.333, Sonnet 5.5, Opus 5.5, Haiku 5.5; "default" is its recommended one, Sonnet). A name the harness doesn't
+# offer leaves every agent unable to wake, and arun's failed warms then fill its memory. Fable is offered by the
+# harness too, but only on usage credits, which the shared login has none of.
+MODELS = ("sonnet", "opus", "haiku", "default")
 
 
 def _model(v) -> str:
