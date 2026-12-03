@@ -192,8 +192,8 @@ function PlaygroundSection({ view, onSaved }: { view: View; onSaved: (v: View) =
     <SettingsForm view={view} onSaved={onSaved} title="Agents"
       intro="The model every company's agents run on, unless an agent's own charter names one. Changing it moves every company over, one at a time; each one's agents take about half a minute to wake on the new model."
       fields={[
-        { key: 'ASTRYX_DEFAULT_MODEL', label: 'Default model', kind: 'choice', help: 'The newest model of that family the agents runtime knows.',
-          options: [{ value: 'opus', label: 'Opus' }, { value: 'sonnet', label: 'Sonnet' }, { value: 'haiku', label: 'Haiku' }] },
+        { key: 'ASTRYX_DEFAULT_MODEL', label: 'Default model', kind: 'choice', help: 'The newest model of that family the agents runtime has installed.',
+          options: [{ value: 'default', label: 'Sonnet' }, { value: 'opus', label: 'Opus' }, { value: 'haiku', label: 'Haiku' }] },
       ]} />
   </>)
 }

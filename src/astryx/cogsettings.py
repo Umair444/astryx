@@ -35,9 +35,10 @@ def _int(lo: int, hi: int):
     return parse
 
 
-# the models a company's agents may default to: the harness's own aliases (each means that family's newest model the
-# installed harness knows), so a choice here can never name a model the harness refuses and leave every agent asleep
-MODELS = ("opus", "sonnet", "haiku")
+# the models a company's agents may default to: exactly the options arun's Claude harness offers (claude-agent-sdk's
+# supportedModels: "default" is its recommended model, Sonnet; each means the newest of its family that the installed
+# harness knows). Anything else, even "sonnet", matches none of them and leaves every agent unable to wake.
+MODELS = ("default", "opus", "haiku")
 
 
 def _model(v) -> str:
