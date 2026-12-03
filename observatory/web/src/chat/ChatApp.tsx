@@ -555,7 +555,7 @@ export default function ChatApp({ thread, go: nav }: { thread: string | null; go
     { key: 'newproject', label: 'New project', hint: 'instructions, a team, files, its own chats (g n)', run: () => setAsking('new') },
     { key: 'library', label: 'Library', hint: 'every file, every version (g l)', run: () => go('library') },
     { key: 'run', label: 'Run the project', hint: 'its agents start working it on their own', run: () => (activeProject ? void runProject(activeProject) : 'Open a project first (⌘K).') },
-    { key: 'workforce', label: 'Workforce', hint: 'show the agents at work', run: () => setWorkforce(true) },
+    ...(winW >= 1024 ? [{ key: 'workforce', label: 'Workforce', hint: 'show the agents at work', run: () => setWorkforce(true) }] : []),   // drawn only from lg
     { key: 'files', label: 'Files', hint: 'every file in this conversation (⌘⇧E)', run: () => setFilesOpen(true) },
     { key: 'voice', label: 'Dictate', hint: 'speak into the message box (⌘.)', run: () => void startDictation((t) => composer.current?.insert(t)) },
     { key: 'talk', label: 'Talk', hint: 'a voice conversation with the agent here (⌘⇧.)', run: () => openTalk() },
@@ -728,8 +728,12 @@ export default function ChatApp({ thread, go: nav }: { thread: string | null; go
     if (!page.startsWith('thread:') && scrollRef.current) scrollRef.current.scrollTop = 0
   }, [page])
   const layout: Layout = winW >= 1200 ? 'inline' : winW >= 768 ? 'sheet' : 'full'
-  const canvasHere = (!!current || view === 'library' || view === 'project') && canvasOpen !== null && !workforce
-  const showPanel = (!!current || view === 'library' || view === 'project') && panel.tabs.length > 0 && !workforce && !canvasHere
+  // the workforce is a desktop side panel (its aside and TopBar's button are max-lg:hidden, Tailwind's lg = 1024px): below
+  // that it is never drawn, so it must never hold the panel or the canvas shut either (goal 12823: a phone that ran a
+  // project, or chose Workforce, got no artifact panel and no reason)
+  const workforceUp = workforce && winW >= 1024
+  const canvasHere = (!!current || view === 'library' || view === 'project') && canvasOpen !== null && !workforceUp
+  const showPanel = (!!current || view === 'library' || view === 'project') && panel.tabs.length > 0 && !workforceUp && !canvasHere
   const threadCanvas = canvasIdOf(current)
   // ⌘K / the library: a canvas opens beside its own conversation when it has one listed, else right where you are
   const openCanvas = (id: number, toThread: boolean) => {
