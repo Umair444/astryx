@@ -148,10 +148,10 @@ def plan(a) -> dict:
     env = {orgs.ENV: a.registry} if a.registry else None
     reg_path = orgs.path(env)
     current = orgs.load(env)                      # the authority: a malformed registry RAISES (RegistryError)
-    raw = json.loads(reg_path.read_text())["orgs"] if current else {}
+    raw = json.loads(reg_path.read_text())["orgs"] if current is not None else {}   # {}: a cog with no orgs yet
     # the cog's sign-in block (plan-11859 U1+U2) rides through untouched; with one, the org is made with its OWNER
     # (D8, a2 I8: one writer of the first membership row, in the same act), so it never opens to nobody but the key
-    cog_block = json.loads(reg_path.read_text()).get("cog") if current else None
+    cog_block = json.loads(reg_path.read_text()).get("cog") if current is not None else None
     cog = orgs.cog(env) if cog_block is not None else None
     owner_sub = None
     if cog is not None:
@@ -167,7 +167,7 @@ def plan(a) -> dict:
     elif a.owner:
         raise Refused("--owner needs a cog with sign-in (the registry's `cog` block); this one has none")
     primary_dsn = config.dsn()                    # the primary's: the env first, else its estate's .env (never printed)
-    if not current:
+    if current is None:                          # no registry at all: the checkout becomes its primary
         units = json.loads((ROOT / "src" / "astryx" / "data" / "org_units.json").read_text())["units"]
         pports = {k: v["port"] for k, v in units.items() if v["scope"] == "org" and "port" in v}
         pports["astryx-observatory-org"] = a.primary_obs_port
@@ -208,7 +208,7 @@ def plan(a) -> dict:
         raise Refused(f"--name {a.name} is already the federation name of {', '.join(clash)} in this cog: two orgs under "
                       "one name are one address to every peer")
     return {"home": home, "db": db, "lab_dsn": lab_dsn, "primary_dsn": primary_dsn, "entry": entry, "merged": merged,
-            "reg_path": reg_path, "had_registry": bool(current), "cog": cog_block, "owner_sub": owner_sub}
+            "reg_path": reg_path, "had_registry": current is not None, "cog": cog_block, "owner_sub": owner_sub}
 
 
 def make_db(p: dict, a, dry: bool) -> None:
@@ -360,8 +360,9 @@ def write_registry(p: dict, a, dry: bool) -> None:
     try:                                          # judged BEFORE it is the registry: a refused one is never left behind
         got = orgs.load({orgs.ENV: str(tmp)})     # RAISES on anything the authority refuses
         prims = [o for o, e in got.items() if e["primary"]]
-        if a.key not in got or len(got) != len(p["merged"]) or len(prims) != 1 or a.key in prims:
-            raise RuntimeError(f"the registry does not read back as {sorted(p['merged'])} with one primary")
+        # at most one primary (none in a cog of equals: the playground has no headquarters), never the new org
+        if a.key not in got or len(got) != len(p["merged"]) or len(prims) > 1 or a.key in prims:
+            raise RuntimeError(f"the registry does not read back as {sorted(p['merged'])} with at most one primary")
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

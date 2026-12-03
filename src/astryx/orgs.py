@@ -82,7 +82,7 @@ def load(env=None) -> dict | None:
         raise RegistryError(f"org registry {p} unreadable: {type(e).__name__}") from None
     try:
         raw = json.loads(text)["orgs"]
-        assert isinstance(raw, dict) and raw
+        assert isinstance(raw, dict)            # empty: a cog with no orgs yet (the playground: no headquarters)
     except (ValueError, KeyError, TypeError, AssertionError):
         raise RegistryError(f"org registry {p}: expected {{\"orgs\": {{name: {{home, db}}}}}}") from None
     out, homes, dbs, ports, roles = {}, {}, {}, {}, {}
@@ -190,7 +190,9 @@ def _plain(o, env) -> bool:
 def multi(env=None) -> bool:
     """THE predicate: does this host run more than one org?"""
     reg = load(env)
-    return reg is not None and len(reg) > 1
+    # several orgs, or any org that isn't the checkout's own (a cog of equals has no primary: one org of it is still a
+    # cog, never the checkout)
+    return reg is not None and (len(reg) > 1 or any(not e["primary"] for e in reg.values()))
 
 
 def here(home, env=None, cwd=None) -> str | None:
