@@ -4,8 +4,9 @@ import '@fontsource/instrument-serif/400.css'
 import '@fontsource/instrument-serif/400-italic.css'
 import { Menu, Modal } from '@mantine/core'
 import MyChannels from './MyChannels'
-import { ACCEPT_WORDS, CODE_WORDS, ORG_KEY, SIGNUP_WORDS, WORDS, acceptLink, linkToken, nextHash, orgKey, readLink, readMe, roleWords, signIn, signInHref, signOut, signUp } from '../auth'
-import type { Accept, AuthOrg, LinkInfo, Me, MeState, OrgRequest } from '../auth'
+import GoogleMark from './GoogleMark'
+import { ACCEPT_WORDS, CODE_WORDS, ORG_KEY, SIGNUP_WORDS, WAY_WORDS, WORDS, acceptLink, codeSignIn, linkToken, nextHash, orgKey, readLink, readMe, readMethods, roleWords, sendCode, signIn, signInHref, signinReason, signOut, signUp } from '../auth'
+import type { Accept, AuthOrg, LinkInfo, Me, MeState, Methods, OrgRequest } from '../auth'
 import { agentColor, saveObsKey } from '../api'
 import { chooseOrg, chosenOrg, safeBase, setOrg, useCog } from '../cog'
 import type { Cog } from '../cog'
@@ -92,6 +93,16 @@ export function SignInScreen() {
   const emailRef = useRef<HTMLInputElement>(null)
   const pwRef = useRef<HTMLInputElement>(null)
   useEffect(() => { emailRef.current?.focus() }, [])
+  // THE WAYS IN the super admin turned on (a password, a code by email, Google), and what a Google round trip said
+  const [ways, setWays] = useState<Methods | null>(null)
+  const [mode, setMode] = useState<'password' | 'code' | null>(null)
+  useEffect(() => {
+    const why = signinReason()
+    if (why) setError(why)
+    readMethods().then(setWays)
+  }, [])
+  const w = ways ?? { password: true, code: false, google: false, signup: false }
+  const way = mode ?? (w.password ? 'password' : w.code ? 'code' : null)
   // THE ORG: the cog's rooms, public by ruling (plan-11859 I9), preselected to the one you are in, else the front's
   // default (its only org, else the door). One org (no cog): no card, as before
   const [rooms, setRooms] = useState<Rooms | null>(null)
@@ -155,9 +166,19 @@ export function SignInScreen() {
             <OrgPick rooms={rooms} value={org} onChange={(v) => { setOrgPick(v); setError(null) }} pulse={pulse} />
           )}
 
+          {w.google && !keyDoor && (<>
+            <a href="/auth/google" className="auth-google mt-7"><GoogleMark />Continue with Google</a>
+            {way && <div className="auth-or" role="separator"><span>or</span></div>}
+          </>)}
+
           {keyDoor ? (
             <KeyDoor org={rooms ? org : null} base={picked?.base ?? null} onBack={() => { setKeyDoor(false); requestAnimationFrame(() => emailRef.current?.focus()) }} />
-          ) : (<>
+          ) : way === 'code' ? (<>
+            <CodeDoor email={email} setEmail={setEmail} emailRef={emailRef} error={error} setError={setError}
+              onIn={async () => { if (rooms && org) setOrg(org); await afterSignIn(nextHash()) }} />
+            {w.password && <div className="mt-6 text-[13px]"><button type="button" className="auth-link auth-quiet"
+              onClick={() => { setMode('password'); setError(null) }}>Use a password instead</button></div>}
+          </>) : way === null ? null : (<>
             <form noValidate onSubmit={submit} className="mt-7 space-y-5">
               <Field id="auth-email" label="Email" type="email" auto="username" value={email} inputRef={emailRef}
                 onChange={(v) => { setEmail(v); setError(null) }} invalid={!!error} />
@@ -178,12 +199,17 @@ export function SignInScreen() {
               </button>
             </form>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-[13px]">
+              {w.code && <button type="button" className="auth-link auth-quiet" onClick={() => { setMode('code'); setError(null) }}>
+                Email me a code instead
+              </button>}
               <button type="button" className="auth-link auth-quiet" onClick={() => setKeyDoor(true)}>
                 Use an access key instead
               </button>
               <a href="#/" className="auth-link auth-quiet">Back to the floor</a>
             </div>
           </>)}
+
+          {way === null && error && <p role="alert" className="auth-error mt-5" data-shown=""><ErrIcon />{error}</p>}
 
           <p className="mt-10 pt-5 border-t border-line text-[13px] leading-relaxed text-ink-mute">
             {canSignUp && <>Want an org of your own?{' '}
@@ -455,6 +481,69 @@ function KeyDoor({ org, base, onBack }: { org: string | null; base: string | nul
       </button>
       <div className="text-[13px]">
         <button type="button" className="auth-link auth-quiet" onClick={onBack}>Use email and password</button>
+      </div>
+    </form>
+  )
+}
+
+/* A CODE BY EMAIL: the address, "Email me a code", then the six digits. It submits by itself at the sixth digit and
+   only ONCE (a click on top of the auto-submit sent the code twice, and the second came back "expired"). */
+function CodeDoor({ email, setEmail, emailRef, error, setError, onIn }: {
+  email: string; setEmail: (v: string) => void; emailRef: React.RefObject<HTMLInputElement | null>
+  error: string | null; setError: (v: string | null) => void; onIn: () => Promise<void>
+}) {
+  const [sentTo, setSentTo] = useState<string | null>(null)
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const codeRef = useRef<HTMLInputElement>(null)
+  const once = useRef(false)
+
+  async function send(e?: FormEvent) {
+    e?.preventDefault()
+    if (busy) return
+    const to = email.trim()
+    if (!to) { setError(WAY_WORDS.invalid); emailRef.current?.focus(); return }
+    setBusy(true); setError(null)
+    const out = await sendCode(to)
+    setBusy(false)
+    if (out !== 'sent') { setError(WAY_WORDS[out]); return }
+    setSentTo(to); setCode(''); once.current = false
+    requestAnimationFrame(() => codeRef.current?.focus())
+  }
+  async function enter(c: string) {
+    if (once.current || !sentTo || c.length !== 6) return
+    once.current = true
+    setBusy(true); setError(null)
+    const out = await codeSignIn(sentTo, c)
+    if (out === 'ok') { await onIn(); return }
+    once.current = false
+    setBusy(false); setCode(''); setError(WAY_WORDS[out] ?? WAY_WORDS.unreachable)
+    codeRef.current?.focus()
+  }
+
+  if (!sentTo) return (
+    <form noValidate onSubmit={send} className="mt-7 space-y-5">
+      <Field id="auth-email" label="Email" type="email" auto="username" value={email} inputRef={emailRef}
+        onChange={(v) => { setEmail(v); setError(null) }} invalid={!!error} />
+      <p id="auth-error" role="alert" aria-live="assertive" className="auth-error" data-shown={error ? '' : undefined}>
+        {error && <><ErrIcon />{error}</>}
+      </p>
+      <button type="submit" disabled={busy} className="auth-primary w-full">{busy ? 'Sending…' : 'Email me a code'}</button>
+    </form>
+  )
+  return (
+    <form noValidate onSubmit={(e) => { e.preventDefault(); enter(code) }} className="mt-7 space-y-5">
+      <CodeField sentTo={sentTo} value={code} inputRef={codeRef} invalid={!!error}
+        onChange={(v) => { setCode(v); setError(null); if (v.length === 6) enter(v) }} />
+      <p id="auth-error" role="alert" aria-live="assertive" className="auth-error" data-shown={error ? '' : undefined}>
+        {error && <><ErrIcon />{error}</>}
+      </p>
+      <button type="submit" disabled={busy || code.length !== 6} className="auth-primary w-full">
+        {busy ? 'Signing in…' : 'Sign in'}
+      </button>
+      <div className="flex justify-between gap-4 text-[13px]">
+        <button type="button" className="auth-link auth-quiet" onClick={() => { setSentTo(null); setError(null) }}>Use another email</button>
+        <button type="button" className="auth-link auth-quiet" disabled={busy} onClick={() => send()}>Send a new code</button>
       </div>
     </form>
   )

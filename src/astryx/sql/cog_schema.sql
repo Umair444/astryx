@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS users (
   pw       text NOT NULL,
   created  timestamptz NOT NULL DEFAULT now()
 );
+-- an account the super admin DISABLED signs in nowhere (its sessions stop answering); NULL: active
+ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled timestamptz;
 
 -- a session is a SERVER row, so signing out (or a password reset) revokes it for real (D7). The cookie carries a
 -- random token; only its sha256 is stored, so a read of this table can't sign anyone in

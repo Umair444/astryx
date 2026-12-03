@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""The cog's ways in besides a password (observatory/front.py: /auth/methods, /auth/google, /auth/code), on a REAL
+front (uvicorn front:app) with its own fixture store, a loopback SMTP sink for the codes and a stand-in for Google's
+token and userinfo endpoints (ASTRYX_GOOGLE_API). Settings are written as the super admin would (cogsettings).
+
+  W1 METHODS: all off but the password by default; each turns on by its setting (a code needs a mailbox, Google its
+     client id and secret); off, its routes are 404; password off makes /auth/login 404
+  W2 CODE, EXISTING: a code is mailed to an account that exists; the right one signs in (one session cookie); sent
+     twice at once (a double submit) the second still signs in; a wrong one is 400 {field: code}
+  W3 CODE, NEW: sign-up off → 202 and NO mail (the reply says nothing); on, allowlist on and the address not on it → 202,
+     no mail; on the list → mailed, and the code makes the account (a random password) and signs it in
+  W4 GOOGLE: the start sets a Lax state cookie and redirects to Google with this origin's callback; a callback without
+     the state is refused; a verified email of an account signs it in (Strict session cookie); an unverified one is
+     refused; a new address off the list is not_allowed and makes no account; on the list it is made
+  W5 DISABLED: an account with users.disabled set is refused by every way in, and its live session stops answering
+Exit 0 · 1 · 77 (no database, uvicorn or httpx).
+"""
+import asyncio
+import atexit
+import http.server
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "src"))
+
+from astryx.security.sqlguard.estate import gate  # noqa: E402
+gate('test_signin_ways', REPO, deps=('psycopg', 'fastapi', 'httpx', 'uvicorn', 'nacl'), env=False)
+from astryx.security.sqlguard import propagate  # noqa: E402
+from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from tests._smtp_sink import SmtpSink  # noqa: E402
+
+PY = sys.executable
+ORIGIN = "http://fx-ways.invalid"
+HOST = "fx-ways.invalid"
+SO = {"sec-fetch-site": "same-origin", "origin": ORIGIN}
+fails = []
+
+
+def check(name, ok, detail=""):
+    print(f"  {'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f"\n        {str(detail)[:300]}"))
+    if not ok:
+        fails.append(name)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+OPEN = urllib.request.build_opener(NoRedirect)
+
+
+def call(port, path, method="GET", body=None, headers=None):
+    data = json.dumps(body).encode() if body is not None else None
+    h = {"content-type": "application/json", "host": HOST} if body is not None else {"host": HOST}
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method=method, data=data, headers={**h, **(headers or {})})
+    try:
+        with OPEN.open(req, timeout=30) as r:
+            return r.status, r.headers, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read().decode()
+
+
+def cookies(hs, name):
+    return [v for v in hs.get_all("set-cookie") or [] if v.startswith(name + "=")]
+
+
+class FakeGoogle(http.server.BaseHTTPRequestHandler):
+    """POST /token: the code IS the token. GET /userinfo: the token names `verified|unverified:<email>`."""
+    def log_message(self, *a):
+        pass
+
+    def _send(self, obj, status=200):
+        b = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_POST(self):
+        q = urllib.parse.parse_qs(self.rfile.read(int(self.headers["content-length"])).decode())
+        ok = q.get("client_secret") == ["fx-dummy-google-secret"] and q.get("redirect_uri") == [f"{ORIGIN}/auth/google/callback"]
+        self._send({"access_token": q["code"][0]} if ok else {"error": "bad"}, 200 if ok else 400)
+
+    def do_GET(self):
+        kind, _, email = self.headers.get("authorization", "")[7:].partition(":")
+        self._send({"email": email, "email_verified": kind == "verified", "name": "Fx"})
+
+
+def main():
+    t = Path(tempfile.mkdtemp(prefix="astryx-ways-")).resolve()
+    atexit.register(shutil.rmtree, t, True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    procs = []
+    atexit.register(lambda: [p.kill() for p in procs if p.poll() is None])
+    cog_sql = (REPO / "src" / "astryx" / "sql" / "cog_schema.sql").read_text()
+    with fixture_db(extra=(cog_sql,)) as ds:
+        run(t, ds, procs)
+    print(f"\n{'ALL PASS' if not fails else f'FAILED ({len(fails)})'}: the ways in")
+    return 1 if fails else 0
+
+
+def run(t, ds, procs):
+    import psycopg
+    pid = os.getpid()
+    sink = SmtpSink()
+    g = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeGoogle)
+    threading.Thread(target=g.serve_forever, daemon=True).start()
+    home = t / "cog"
+    home.mkdir()
+    (home / ".env").write_text(f"ASTRYX_DSN={ds['url']}\nASTRYX_COG_ORIGINS={ORIGIN}\n"
+                               f"MAIL_FROM=codes@fx-ways.invalid\nMAIL_SMTP=127.0.0.1:{sink.port}\n")
+    regf = t / "cog.json"
+    regf.write_text(json.dumps({"orgs": {}}))
+    base = {k: os.environ[k] for k in ("PATH", "HOME", "ASTRYX_FIXTURE_ADMIN_DSN") if k in os.environ}
+    env = propagate.env_for_child({**base, "ASTRYX_SQLGUARD_ROOT": str(REPO), "ASTRYX_COG_REGISTRY": str(regf)})
+    r = subprocess.run([PY, str(REPO / "src" / "astryx" / "cogauth.py"), "init", "--home", str(home), "--id",
+                        f"fxways-{pid:08d}"], capture_output=True, text=True, env=env, timeout=120)
+    check("cogauth init", r.returncode == 0, r.stderr[-300:])
+    regf.write_text(json.dumps({"orgs": {}, "cog": {"id": f"fxways-{pid:08d}", "home": str(home)}}))
+    r = subprocess.run([PY, str(REPO / "src" / "astryx" / "cogauth.py"), "user", "add", "old@fx-ways.invalid"],
+                       input="fx-dummy-pass-old-0001\n", capture_output=True, text=True, env=env, timeout=120)
+    check("an existing account", r.returncode == 0, r.stderr[-300:])
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(64)
+    port = s.getsockname()[1]
+    procs.append(subprocess.Popen([PY, "-m", "uvicorn", "front:app", "--fd", str(s.fileno())], pass_fds=(s.fileno(),),
+                                  cwd=REPO / "observatory", stdout=subprocess.DEVNULL, stderr=(t / "front.err").open("w"),
+                                  env={**env, "ASTRYX_GOOGLE_API": f"http://127.0.0.1:{g.server_address[1]}"}))
+    s.close()
+    end = time.time() + 60
+    while time.time() < end:
+        try:
+            if call(port, "/auth/methods")[0] == 200:
+                break
+        except OSError:
+            time.sleep(0.3)
+    else:
+        check("the front starts", False, (t / "front.err").read_text()[-400:])
+        return
+
+    from nacl.signing import SigningKey  # noqa: F401
+    from astryx import cogsettings
+    from astryx.security import identity
+
+    def put(**kv):
+        async def go():
+            c = await psycopg.AsyncConnection.connect(ds["dsn"], autocommit=True)
+            st = cogsettings.Settings({}, cogsettings.seal_key(identity.load_signer(home)))
+            await st.refresh(c, force=True)
+            for k, v in kv.items():
+                if k == "allow":
+                    await st.allow(c, v, None)
+                else:
+                    assert not await st.put(c, {k: v}, None), k
+            await c.close()
+        asyncio.run(go())
+        time.sleep(cogsettings.TTL + 0.3)
+
+    def q(sql, *args):
+        with psycopg.connect(ds["dsn"], autocommit=True) as c:
+            cur = c.execute(sql, args)
+            return cur.fetchall() if cur.description else []
+
+    code_of = lambda email: ([re.findall(r"\b(\d{6})\b", m[1])[0] for m in sink.mails if m[0] == [email]] or [""])[-1]
+    mails_to = lambda email: len([m for m in sink.mails if m[0] == [email]])
+
+    print("W1 METHODS")
+    st, _, b = call(port, "/auth/methods")
+    check("default: password only", json.loads(b) == {"password": True, "code": False, "google": False, "signup": False}, b)
+    check("code off: 404", call(port, "/auth/code/send", "POST", {"email": "old@fx-ways.invalid"}, SO)[0] == 404)
+    check("google off: 404", call(port, "/auth/google")[0] == 404)
+    put(ASTRYX_SIGNIN_CODE=True, ASTRYX_SIGNIN_GOOGLE=True)
+    check("google on but no client: still off", json.loads(call(port, "/auth/methods")[2])["google"] is False)
+    put(GOOGLE_CLIENT_ID="fx-client.apps", GOOGLE_CLIENT_SECRET="fx-dummy-google-secret")
+    m = json.loads(call(port, "/auth/methods")[2])
+    check("code and google on", m["code"] and m["google"], m)
+
+    print("W2 CODE, EXISTING ACCOUNT")
+    st, _, b = call(port, "/auth/code/send", "POST", {"email": "Old@fx-ways.invalid"}, SO)
+    c1 = code_of("old@fx-ways.invalid")
+    check("mailed: 202 and six digits", st == 202 and len(c1) == 6, f"{st} {b}")
+    st, _, b = call(port, "/auth/code", "POST", {"email": "old@fx-ways.invalid", "code": "000000" if c1 != "000000" else "111111"}, SO)
+    check("a wrong code: 400 {field: code}", st == 400 and json.loads(b).get("field") == "code", f"{st} {b}")
+    st, hs, _ = call(port, "/auth/code", "POST", {"email": "old@fx-ways.invalid", "code": c1}, SO)
+    check("the right one: 200 + one session cookie", st == 200 and len(cookies(hs, "astryx_session")) == 1, st)
+    st2, hs2, _ = call(port, "/auth/code", "POST", {"email": "old@fx-ways.invalid", "code": c1}, SO)
+    check("the same code again at once (a double submit): signed in too", st2 == 200 and cookies(hs2, "astryx_session"), st2)
+    st, _, _ = call(port, "/auth/code", "POST", {"email": "old@fx-ways.invalid", "code": c1}, {"sec-fetch-site": "same-origin"})
+    check("no configured Origin: 403", st == 403, st)
+
+    print("W3 CODE, NEW ACCOUNT")
+    n = mails_to("new@fx-ways.invalid")
+    st, _, b = call(port, "/auth/code/send", "POST", {"email": "new@fx-ways.invalid"}, SO)
+    check("sign-up off: 202, nothing mailed", st == 202 and mails_to("new@fx-ways.invalid") == n, f"{st} {b}")
+    put(ASTRYX_COG_SIGNUP=True, ASTRYX_COG_ALLOWLIST=True)
+    st, _, b = call(port, "/auth/code/send", "POST", {"email": "new@fx-ways.invalid"}, SO)
+    check("on, but not on the list: 202, nothing mailed", st == 202 and mails_to("new@fx-ways.invalid") == n, f"{st} {b}")
+    put(allow="*@fx-ways.invalid")
+    st, _, _ = call(port, "/auth/code/send", "POST", {"email": "new@fx-ways.invalid"}, SO)
+    c2 = code_of("new@fx-ways.invalid")
+    check("on the list: mailed", st == 202 and len(c2) == 6, st)
+    st, hs, b = call(port, "/auth/code", "POST", {"email": "new@fx-ways.invalid", "code": c2}, SO)
+    row = q("SELECT pw LIKE '$argon2id$%%' FROM users WHERE email = 'new@fx-ways.invalid'")
+    check("the code made the account (a real hash) and signed it in", st == 200 and row == [(True,)]
+          and cookies(hs, "astryx_session"), f"{st} {b} {row}")
+
+    print("W4 GOOGLE")
+    st, hs, _ = call(port, "/auth/google")
+    loc = hs.get("location", "")
+    qs = urllib.parse.parse_qs(urllib.parse.urlparse(loc).query)
+    state_c = cookies(hs, "astryx_oauth")
+    check("start: 302 to Google, this origin's callback, a Lax state cookie", st == 302 and loc.startswith(
+          "https://accounts.google.com/") and qs.get("redirect_uri") == [f"{ORIGIN}/auth/google/callback"]
+          and state_c and "samesite=lax" in state_c[0].lower(), f"{st} {loc[:80]} {state_c}")
+    state = qs["state"][0]
+    jar = {"cookie": f"astryx_oauth={state}"}
+
+    def back(code, with_state=True):
+        return call(port, f"/auth/google/callback?code={urllib.parse.quote(code)}&state={state}",
+                    headers=jar if with_state else {})
+    st, hs, b = back("verified:old@fx-ways.invalid", with_state=False)
+    check("no state cookie: refused, no session", "google_failed" in b and not cookies(hs, "astryx_session"), b[:120])
+    st, hs, b = back("verified:Old@fx-ways.invalid")
+    sc = cookies(hs, "astryx_session")
+    check("an account's verified email: signed in (Strict cookie), sent on to /", st == 200 and sc
+          and "samesite=strict" in sc[0].lower() and 'replace("/")' in b, f"{st} {sc} {b[:120]}")
+    st, hs, b = back("unverified:old@fx-ways.invalid")
+    check("an unverified email: refused", "unverified" in b and not cookies(hs, "astryx_session"), b[:120])
+    st, hs, b = back("verified:out@elsewhere.invalid")
+    check("a new address off the list: not_allowed, no account", "not_allowed" in b and not q(
+          "SELECT 1 FROM users WHERE email = 'out@elsewhere.invalid'"), b[:120])
+    st, hs, b = back("verified:fresh@fx-ways.invalid")
+    check("a new address on the list: made and signed in", cookies(hs, "astryx_session") and q(
+          "SELECT 1 FROM users WHERE email = 'fresh@fx-ways.invalid'"), b[:120])
+
+    print("W5 DISABLED")
+    sess = cookies(hs, "astryx_session")[0].split(";")[0]
+    check("its session answers /auth/me", call(port, "/auth/me", headers={"cookie": sess, **SO})[0] == 200)
+    q("UPDATE users SET disabled = now() WHERE email = 'fresh@fx-ways.invalid'")
+    check("disabled: the live session stops answering", call(port, "/auth/me", headers={"cookie": sess, **SO})[0] == 401)
+    st, hs, b = back("verified:fresh@fx-ways.invalid")
+    check("disabled: Google refuses", "disabled" in b and not cookies(hs, "astryx_session"), b[:120])
+    call(port, "/auth/code/send", "POST", {"email": "fresh@fx-ways.invalid"}, SO)
+    check("disabled: no code is mailed", mails_to("fresh@fx-ways.invalid") == 0)
+    put(ASTRYX_SIGNIN_PASSWORD=False)
+    check("password off: /auth/login 404", call(port, "/auth/login", "POST", {"email": "old@fx-ways.invalid",
+          "password": "fx-dummy-pass-old-0001"}, SO)[0] == 404)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

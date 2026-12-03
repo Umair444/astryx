@@ -434,3 +434,12 @@ a.auth-chip { padding: 0 12px; }
 /* a surface whose controls size from their own utilities: Mantine's global `input, button { font: inherit }` (the chat
    loads it) is unlayered and beats every layered text-[…] size (the chat's own twin: gate.css .ws-gate) */
 .ax-controls :where(button, input, select, textarea) { font: revert-layer; }
+
+/* the other ways in (sign-in): Google's button and the "or" between it and the form */
+.auth-google { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 46px;
+  border-radius: 12px; border: 1px solid var(--t-line2); background: var(--t-panel); color: var(--t-fg);
+  font-size: 15px; font-weight: 500; text-decoration: none; transition: border-color .15s, background .15s; }
+.auth-google:hover { border-color: var(--t-dim); }
+.auth-google:focus-visible { outline: 2px solid var(--t-accent); outline-offset: 2px; }
+.auth-or { display: flex; align-items: center; gap: 12px; margin-top: 20px; color: var(--t-mute); font-size: 12px; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--t-line); }

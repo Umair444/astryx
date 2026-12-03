@@ -245,3 +245,71 @@ export const cogRequests = () => authCall<{ signup: boolean; requests: CogReques
 export const cogApprove = (id: number, budget: number) =>
   authCall<{ state: string; provision: string | null }>(`/auth/cog/requests/${id}/approve`, { allowance_tokens: budget })
 export const cogReject = (id: number, note: string) => authCall<{ state: string }>(`/auth/cog/requests/${id}/reject`, { note })
+
+/* THE WAYS IN the super admin turned on (front.py /auth/methods; src/astryx/cogsettings.py): a password, a code by
+   email, Google. A front without the endpoint is the password alone, as before. */
+export interface Methods { password: boolean; code: boolean; google: boolean; signup: boolean }
+export async function readMethods(): Promise<Methods> {
+  try {
+    const r = await fetch('/auth/methods', { credentials: 'same-origin' })
+    if (r.ok) {
+      const j = await r.json()
+      return { password: j.password !== false, code: j.code === true, google: j.google === true, signup: j.signup === true }
+    }
+  } catch { /* the password form, as before */ }
+  return { password: true, code: false, google: false, signup: false }
+}
+
+/* A CODE BY EMAIL: /auth/code/send says "sent" for any address (it never tells who has an account), then /auth/code
+   signs in, making the account when this cog lets that address join. */
+export type CodeSend = 'sent' | 'invalid' | 'slow-down' | 'origin' | 'unreachable'
+export async function sendCode(email: string): Promise<CodeSend> {
+  try {
+    const r = await fetch('/auth/code/send', { method: 'POST', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) })
+    return r.ok ? 'sent' : r.status === 400 ? 'invalid' : r.status === 429 ? 'slow-down' : r.status === 403 ? 'origin' : 'unreachable'
+  } catch { return 'unreachable' }
+}
+export type CodeIn = 'ok' | 'bad-code' | 'disabled' | 'closed' | 'not_allowed' | 'full' | 'slow-down' | 'origin' | 'unreachable'
+export async function codeSignIn(email: string, code: string): Promise<CodeIn> {
+  let r: Response
+  try {
+    r = await fetch('/auth/code', { method: 'POST', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code }) })
+  } catch { return 'unreachable' }
+  if (r.ok) return 'ok'
+  if (r.status === 400) return 'bad-code'
+  if (r.status === 429) return 'slow-down'
+  if (r.status === 403) {
+    const j = await r.json().catch(() => ({}))
+    return (['disabled', 'closed', 'not_allowed', 'full'] as const).find((w) => w === j.error) ?? 'origin'
+  }
+  return 'unreachable'
+}
+
+/* What the front's redirect back (Google, ?signin=<word>) or a refused code means, in the interface's voice. */
+export const WAY_WORDS: Record<string, string> = {
+  'bad-code': "That code isn't right, or it expired. Check the latest email, or send a new code.",
+  disabled: 'This account is turned off. Ask the person who runs this site.',
+  closed: "This site isn't taking new accounts right now.",
+  not_allowed: "This email isn't on the list for this site yet.",
+  full: 'This site has taken all the new accounts it takes today. Try again tomorrow.',
+  unverified: 'Google says that email is not verified, so it was not used.',
+  google_off: 'Google sign-in is turned off here.',
+  google_failed: "Google sign-in didn't finish. Try again.",
+  too_many: 'Too many attempts. Wait a few minutes, then try again.',
+  unavailable: "Sign-in isn't answering. Try again in a moment.",
+  'slow-down': 'Too many attempts. Wait a few minutes, then try again.',
+  origin: "Sign-in only works from this site's own address.",
+  unreachable: "Sign-in isn't answering. Check your connection, then try again.",
+  invalid: 'Enter your email.',
+}
+/* the ?signin=<word> the front's Google callback came back with, once (it is then removed from the address bar) */
+export function signinReason(): string | null {
+  const u = new URL(location.href)
+  const w = u.searchParams.get('signin')
+  if (!w) return null
+  u.searchParams.delete('signin')
+  history.replaceState(null, '', u.pathname + (u.search || '') + u.hash)
+  return WAY_WORDS[w] ?? WAY_WORDS.google_failed
+}

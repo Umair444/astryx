@@ -47,6 +47,7 @@ import asyncio
 import concurrent.futures
 import http.cookiejar
 import json
+import os
 import re
 import secrets
 import sys
@@ -335,6 +336,8 @@ async def login(request: Request):
     a = auth()
     if a is None:
         return _nope(404, b'{"error":"this cog has no sign-in"}')
+    if not a.settings.get("ASTRYX_SIGNIN_PASSWORD"):
+        return _nope(404, b'{"error":"password sign-in is off"}')
     o = _origin(request, a)
     if o is None:
         return _nope(403, b'{"error":"sign in from this cog\'s own page"}')
@@ -396,6 +399,238 @@ async def logout(request: Request):
     r = Response(b'{"ok":true}', media_type="application/json", headers={"cache-control": "no-store"})
     r.delete_cookie(SESSION, path="/", httponly=True, samesite="strict")
     return r
+
+
+# ---------------------------------------------------------------- more ways in: Google and an email code
+# The super admin turns each method on in the cog's settings (cogsettings: ASTRYX_SIGNIN_PASSWORD | _CODE | _GOOGLE).
+# Either one signs in an account that exists; it makes a NEW account only while sign-up is on (ASTRYX_COG_SIGNUP) and
+# the address may join (the allowlist), and the new account's password is a random one nobody knows (users.pw is a
+# PHC string, never NULL): it signs in by Google or a code, or sets one through a reset link.
+OAUTH = "astryx_oauth"
+GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
+# the token and userinfo endpoints; ASTRYX_GOOGLE_API names a stand-in for both (tests/test_signin_ways.py), else Google's
+_GAPI = os.environ.get("ASTRYX_GOOGLE_API", "").rstrip("/")
+GOOGLE_TOKEN = f"{_GAPI}/token" if _GAPI else "https://oauth2.googleapis.com/token"
+GOOGLE_USER = f"{_GAPI}/userinfo" if _GAPI else "https://openidconnect.googleapis.com/v1/userinfo"
+CODE_REPEAT = 60.0               # a right code sent twice (a double submit) still signs in, this long after its first
+_spent: dict[str, tuple[bytes, float]] = {}
+
+
+def methods(a: _Auth | None) -> dict:
+    """Which ways in the sign-in screen shows."""
+    if a is None or not a.dsn:
+        return {"password": False, "code": False, "google": False}
+    st = a.settings
+    return {"password": st.get("ASTRYX_SIGNIN_PASSWORD"),
+            "code": bool(st.get("ASTRYX_SIGNIN_CODE") and st.mail()),
+            "google": bool(st.get("ASTRYX_SIGNIN_GOOGLE") and st.get("GOOGLE_CLIENT_ID") and st.get("GOOGLE_CLIENT_SECRET"))}
+
+
+def _public_origin(request: Request, a: _Auth) -> str | None:
+    """The configured origin this request arrived on (its Host), never one built from a forwarded header."""
+    host = (request.headers.get("host") or "").lower()
+    for o in sorted(a.origins):
+        if o.partition("://")[2].lower() == host:
+            return o
+    return None
+
+
+async def _accounts_today(conn) -> int:
+    cur = await conn.execute("SELECT count(*) FROM users WHERE created > now() - interval '1 day'")
+    return (await cur.fetchone())[0]
+
+
+async def _make_account(conn, email: str, phc: str) -> int | None:
+    cur = await conn.execute("INSERT INTO users (email, pw) VALUES (%s, %s) ON CONFLICT (email) DO NOTHING RETURNING id",
+                             (email, phc))
+    row = await cur.fetchone()
+    return row[0] if row else None
+
+
+async def _account_any(conn, email: str):
+    """(id, disabled) of the account, disabled or not, or None."""
+    cur = await conn.execute("SELECT id, disabled IS NOT NULL FROM users WHERE email = %s", (email,))
+    return await cur.fetchone()
+
+
+async def joined(a: _Auth, uid: int, email: str, name: str | None = None) -> None:
+    """A NEW account was just made by Google or a code: what the cog does for it (playground mode: its company)."""
+
+
+async def _enter(a: _Auth, email: str, name: str | None = None) -> tuple[int, str] | str:
+    """(uid, a new session token) for this PROVEN email, making the account when it may; else the refusal's word:
+    'disabled', 'closed' (no sign-ups), 'not_allowed' (the allowlist), 'full' (today's cap)."""
+    acct = await a.db(_account_any, email)
+    new = False
+    if acct and acct[1]:
+        return "disabled"
+    if acct is None:
+        if not a.signup:
+            return "closed"
+        if not a.settings.may_join(email):
+            return "not_allowed"
+        if await a.db(_accounts_today) >= a.signup_daily:
+            return "full"
+        uid = await a.db(_make_account, email, await _check(cogauth.hash_password, secrets.token_urlsafe(24)))
+        if uid is None:                  # made by a racing request a moment ago
+            acct = await a.db(_account_any, email)
+            if not acct or acct[1]:
+                return "disabled"
+            uid = acct[0]
+        else:
+            new = True
+    else:
+        uid = acct[0]
+    tok = secrets.token_urlsafe(32)
+    await a.db(cogauth._open_session, uid, cogauth.digest(tok))
+    if new:
+        try:
+            await joined(a, uid, email, name)
+        except Exception as e:  # noqa: BLE001 — the account stands; the journal says what didn't
+            print(f"front: after a new account: {type(e).__name__}: {e}", file=sys.stderr)
+    return uid, tok
+
+
+def _landing(path: str, token: str | None = None, origin: str = "", clear_state: bool = False) -> Response:
+    """A page that moves the browser on by itself (so the next load is a same-origin navigation, which sends the
+    SameSite=Strict session cookie), carrying the new session when there is one."""
+    body = (f'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url={path}">'
+            f'<script>location.replace({json.dumps(path)})</script>').encode()
+    r = Response(body, media_type="text/html", headers={"cache-control": "no-store", "referrer-policy": "no-referrer"})
+    if token:
+        r.set_cookie(SESSION, token, max_age=cogauth.SESSION_DAYS * 86400, path="/", httponly=True,
+                     samesite="strict", secure=origin.startswith("https://"))
+    if clear_state:
+        r.delete_cookie(OAUTH, path="/auth/google")
+    return r
+
+
+@app.get("/auth/methods")
+async def signin_methods():
+    a = auth()
+    return {**methods(a), "signup": bool(a and a.signup and a.dsn)}
+
+
+@app.get("/auth/google")
+async def google_start(request: Request):
+    a = auth()
+    if not methods(a)["google"]:
+        return _nope(404, b'{"error":"Google sign-in is off"}')
+    o = _public_origin(request, a)
+    if o is None:
+        return _nope(403, b'{"error":"sign in from this cog\'s own page"}')
+    state = secrets.token_urlsafe(24)
+    from urllib.parse import urlencode
+    q = urlencode({"client_id": a.settings.get("GOOGLE_CLIENT_ID"), "redirect_uri": f"{o}/auth/google/callback",
+                   "response_type": "code", "scope": "openid email profile", "state": state, "prompt": "select_account"})
+    r = Response(status_code=302, headers={"location": f"{GOOGLE_AUTH}?{q}", "cache-control": "no-store"})
+    # Lax, not Strict: Google's redirect back is a cross-site navigation, and the state must ride on it
+    r.set_cookie(OAUTH, state, max_age=600, path="/auth/google", httponly=True, samesite="lax",
+                 secure=o.startswith("https://"))
+    return r
+
+
+@app.get("/auth/google/callback")
+async def google_back(request: Request, code: str = "", state: str = ""):
+    a = auth()
+    if not methods(a)["google"]:
+        return _landing("/?signin=google_off")
+    o = _public_origin(request, a)
+    want = request.cookies.get(OAUTH) or ""
+    if o is None or not (code and state and want and secrets.compare_digest(want, state)):
+        return _landing("/?signin=google_failed", clear_state=True)
+    ck = "c:" + (request.client.host if request.client else "?")
+    if _limited(ck, "g:" + ck):
+        return _landing("/?signin=too_many", clear_state=True)
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            t = await c.post(GOOGLE_TOKEN, data={
+                "code": code, "client_id": a.settings.get("GOOGLE_CLIENT_ID"),
+                "client_secret": a.settings.get("GOOGLE_CLIENT_SECRET"),
+                "redirect_uri": f"{o}/auth/google/callback", "grant_type": "authorization_code"})
+            t.raise_for_status()
+            u = await c.get(GOOGLE_USER, headers={"authorization": f"Bearer {t.json()['access_token']}"})
+            u.raise_for_status()
+            info = u.json()
+    except Exception as e:  # noqa: BLE001 — the reason to the journal, never to the page
+        _fails[ck].append(time.monotonic())
+        print(f"front: Google sign-in failed: {type(e).__name__}", file=sys.stderr)
+        return _landing("/?signin=google_failed", clear_state=True)
+    email = info.get("email")
+    if not (info.get("email_verified") is True and cogauth.one_address(email)):
+        return _landing("/?signin=unverified", clear_state=True)
+    try:
+        got = await _enter(a, cogauth.norm_email(email), info.get("name"))
+    except Exception:  # noqa: BLE001
+        return _landing("/?signin=unavailable", clear_state=True)
+    if isinstance(got, str):
+        return _landing(f"/?signin={got}", clear_state=True)
+    return _landing("/", got[1], o, clear_state=True)
+
+
+@app.post("/auth/code/send")
+async def code_send(request: Request):
+    """{email} → 202 {code: sent} whether or not that address may sign in here (the reply says nothing about the
+    account); a code is mailed only when it may."""
+    a = auth()
+    if not methods(a)["code"]:
+        return _nope(404, b'{"error":"email codes are off"}')
+    if _origin(request, a) is None:
+        return _nope(403, b'{"error":"sign in from this cog\'s own page"}')
+    j = await _body(request) or {}
+    email = j.get("email")
+    if not cogauth.one_address(email):
+        return _json({"error": "enter your email", "field": "email"}, 400)
+    email = cogauth.norm_email(email)
+    ck = "c:" + (request.client.host if request.client else "?")
+    if _limited(ck, "a:" + email):
+        return _nope(429, b'{"error":"too many tries"}')
+    try:
+        acct = await a.db(_account_any, email)
+        may = (acct is not None and not acct[1]) or (acct is None and a.signup and a.settings.may_join(email))
+    except Exception:  # noqa: BLE001
+        return _nope(503, b'{"error":"sign-in is unavailable"}')
+    if not may:
+        return _json(CODE_SENT, 202)
+    return await _prove_email(a, email, None, ck) or _json(CODE_SENT, 202)
+
+
+@app.post("/auth/code")
+async def code_signin(request: Request):
+    """{email, code} → 200 + the session cookie | 400 {field: code} | 403 {error: <reason>} | 429."""
+    a = auth()
+    if not methods(a)["code"]:
+        return _nope(404, b'{"error":"email codes are off"}')
+    o = _origin(request, a)
+    if o is None:
+        return _nope(403, b'{"error":"sign in from this cog\'s own page"}')
+    j = await _body(request) or {}
+    email, code = j.get("email"), j.get("code")
+    if not (cogauth.one_address(email) and isinstance(code, str) and code.strip()):
+        return _json({"error": "enter the code from your email", "field": "code"}, 400)
+    email, code = cogauth.norm_email(email), "".join(code.split())
+    ck = "c:" + (request.client.host if request.client else "?")
+    if _limited(ck, "a:" + email):
+        return _nope(429, b'{"error":"too many tries"}')
+    dig, now = cogauth._code_digest(email, code), time.monotonic()
+    for k in [k for k, (_, t) in _spent.items() if now - t > CODE_REPEAT]:
+        del _spent[k]
+    try:
+        ok = await a.db(cogauth.code_check, email, code)
+        if not ok:            # the same right code again (a double submit): it was spent a moment ago
+            prev = _spent.get(email)
+            ok = bool(prev and secrets.compare_digest(prev[0], dig))
+        if not ok:
+            _fails[ck].append(now)
+            _fails["a:" + email].append(now)
+            return _json({"error": "that code is wrong or has expired", "field": "code"}, 400)
+        _spent[email] = (dig, now)
+        got = await _enter(a, email)
+    except Exception:  # noqa: BLE001
+        return _nope(503, b'{"error":"sign-in is unavailable"}')
+    if isinstance(got, str):
+        return _json({"error": got}, 403)
+    return _signed_in(got[1], o)
 
 
 @app.get("/auth/me")
@@ -1150,7 +1385,7 @@ async def cog(request: Request):
     mine = [r for r, role in zip(rs, roles) if role]
     door = default()
     return {"cog": True, "home": None, "door": door if any(r["org"] == door for r in mine) else None,
-            "signup": bool(a and a.signup and a.dsn), "orgs": [{k: r[k] for k in ("org", "name", "base")} for r in mine]}
+            "signup": bool(a and a.signup and a.dsn), "signin": methods(a), "orgs": [{k: r[k] for k in ("org", "name", "base")} for r in mine]}
 
 
 def default() -> str | None:
