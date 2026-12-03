@@ -257,7 +257,14 @@ refresh)
     done
     grant "$k"
     systemctl try-restart "astryx-arun@$k"
-    echo "refreshed $k"
+    # a running agent's harness loaded its tools when its session started: hold the awake ones down (arun drops their
+    # processes, as pause does) and let exactly those up again, so they warm with the new list. A paused one stays down
+    up=$(arun_sql -c "UPDATE rt.agent SET stopped_at = now(), warm_by = NULL WHERE tenant = '$k' AND stopped_at IS NULL RETURNING name" | grep -E '^[a-z0-9_-]+$' | paste -sd, -)
+    if [ -n "$up" ]; then
+      sleep 8
+      arun_sql -c "UPDATE rt.agent SET stopped_at = NULL WHERE tenant = '$k' AND name = ANY(string_to_array('$up', ','))" >/dev/null
+    fi
+    echo "refreshed $k${up:+ (re-warmed: $up)}"
   done
   ;;
 model)
