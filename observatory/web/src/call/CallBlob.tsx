@@ -57,10 +57,12 @@ export function place(vw: number, vh: number, vegaUp: boolean): Spot {
     const g = phone ? GAP_PHONE : GAP
     return { x: (main?.right ?? vw) - size - g, y: vh - size - g - safeBottom(), size }
   }
-  // an observatory page: the corner; a phone's tab bar (54px) is under it; Vega's button holds the very corner
-  const vega = vegaUp ? (phone ? 62 : 68) : 0
-  const spot = phone
-    ? { x: vw - size - GAP_PHONE - vega, y: vh - 54 - safeBottom() - 14 - size, size }
+  // an observatory page: the corner; the shell's tab bar is under it wherever it shows (App.tsx: below md, a tablet held
+  // upright too, so it is read off the page, never guessed from a width); Vega's button holds the very corner
+  const bar = document.querySelector('footer')?.getBoundingClientRect().height ?? 0
+  const vega = vegaUp ? (bar ? 62 : 68) : 0
+  const spot = bar
+    ? { x: vw - size - GAP_PHONE - vega, y: vh - bar - 14 - size, size }
     : { x: vw - size - GAP - vega, y: vh - size - GAP, size }
   return clearOf(spot, phone)
 }

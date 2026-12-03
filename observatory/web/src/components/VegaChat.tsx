@@ -58,7 +58,7 @@ export default function VegaChat() {
   if (!who.vega || dead) return null
 
   return (
-    <div className="fixed right-4 bottom-[calc(54px+env(safe-area-inset-bottom)+12px)] sm:bottom-4 z-50 flex flex-col items-end">
+    <div className="fixed right-4 bottom-[calc(54px+env(safe-area-inset-bottom)+12px)] min-[62em]:bottom-4 z-50 flex flex-col items-end">
       <AnimatePresence>
         {open && (
           <motion.div

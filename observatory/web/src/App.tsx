@@ -264,7 +264,7 @@ function Shell() {
       localStorage.setItem('nav_hidden', v ? '1' : '0')
       return !v
     })
-  const isDesktop = useMediaQuery('(min-width: 48em)', true)
+  const isDesktop = useMediaQuery('(min-width: 62em)', true)   // md: a tablet held upright gets the phone shell (goal 12823)
   const { overview, who, whoChecked } = useStore()
   const me = useMe()             // signed in: your name and the org's in place of 'local' (owner 11-13)
   const cog = useCog()
@@ -308,18 +308,18 @@ function Shell() {
     <>
     <AppShell
       header={{ height: 48 }}
-      navbar={{ width: 264, breakpoint: 'sm', collapsed: { mobile: !navOpened, desktop: !deskNav } }}
+      navbar={{ width: 264, breakpoint: 'md', collapsed: { mobile: !navOpened, desktop: !deskNav } }}
       footer={{ height: 54, collapsed: !!isDesktop }}
       padding={0}
       className="h-full"
     >
       <AppShell.Header className="!bg-deck/80 !border-line backdrop-blur-xl">
         <Group h="100%" px="md" gap="sm">
-          <Burger opened={navOpened} onClick={toggle} hiddenFrom="sm" size="sm" />
+          <Burger opened={navOpened} onClick={toggle} hiddenFrom="md" size="sm" />
           <Tooltip label={deskNav ? 'Hide sidebar' : 'Show sidebar'} openDelay={400}>
-            <Burger opened={false} onClick={toggleDeskNav} visibleFrom="sm" size="sm" aria-label="toggle sidebar" />
+            <Burger opened={false} onClick={toggleDeskNav} visibleFrom="md" size="sm" aria-label="toggle sidebar" />
           </Tooltip>
-          <a href="#/" className="flex items-center gap-2 no-underline sm:hidden"><Orb size={20} /><span className="text-[14px] font-semibold text-ink">astryx</span></a>
+          <a href="#/" className="flex items-center gap-2 no-underline min-[62em]:hidden"><Orb size={20} /><span className="text-[14px] font-semibold text-ink">astryx</span></a>
           <div className="flex-1 min-w-0 flex justify-center"><PulseStrip /></div>
           <span className="flex items-center gap-2 text-[11px] text-ink-mute shrink-0">
             {/* a cog: every org as a room chip (its own live count, the open one marked) and the building. One org: its
@@ -372,7 +372,7 @@ function Shell() {
       </AppShell.Main>
 
       {/* mobile bottom nav */}
-      <AppShell.Footer hiddenFrom="sm" className="!bg-deck-2 !border-line">
+      <AppShell.Footer hiddenFrom="md" className="!bg-deck-2 !border-line">
         {/* 10 tabs never fit 390px as flex-1 — the labels smear into each other.
             Scrollable rail with fixed-width cells; the active tab keeps itself in view. */}
         <div className="flex h-full pb-[env(safe-area-inset-bottom)] overflow-x-auto [scrollbar-width:none]">

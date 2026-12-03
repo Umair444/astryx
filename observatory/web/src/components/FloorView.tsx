@@ -367,7 +367,7 @@ export default function FloorView({ onOpenAgent, talking = null }: { onOpenAgent
           </>}
         </div>
       )}
-      <div ref={box} className="relative flex-1 min-h-0 overflow-hidden floor-bg select-none touch-none cursor-grab active:cursor-grabbing"
+      <div ref={box} data-pan className="relative flex-1 min-h-0 overflow-hidden floor-bg select-none touch-none cursor-grab active:cursor-grabbing"
         {...camBind} onDoubleClick={(e) => { if (e.target === e.currentTarget) fit() }}
         onClick={(e) => { if (open && (e.target === e.currentTarget || e.target === plane.current)) setOpen(null) }}>
        <div ref={plane} className="absolute left-0 top-0 origin-top-left" style={{ width: room.w, height: room.h, transform: `translate3d(${camRef.current.x}px, ${camRef.current.y}px, 0) scale(${camRef.current.k})`,
