@@ -897,6 +897,18 @@ async function holdBody(first) {
   c.on('error', rearm)
   c.on('end', rearm)
 }
+// ear=arun, ONCE (ASTRYX_EAR_ONCE=1): a RESTING resident's mail. Its idle process was let go (the cog's agent rest,
+// arun keep), and this ear with it, so nothing rings its doorbell; the arun bridge runs this for it (rest_watch).
+// Every pending row is rendered and sent exactly as the live ear would, under the same key (a row the live ear sends
+// too is one rt message), and the send itself wakes the agent on arun. No body lock, no MCP: deliver, then exit.
+if (process.env.ASTRYX_EAR_ONCE === '1') {
+  if (EAR !== 'arun') { console.error('[channel] ASTRYX_EAR_ONCE needs ASTRYX_EAR=arun'); process.exit(2) }
+  const q = `SELECT id FROM messages WHERE to_agent=$1 AND to_org='local' AND status='pending' ORDER BY id`
+  for (const row of (await pool.query(q, [AGENT])).rows) await deliverViaArun(row.id)
+  const left = (await pool.query(q, [AGENT])).rows.length
+  await pool.end()
+  process.exit(left ? 1 : 0)
+}
 if (ONE_BODY) await holdBody(true)
 
 await mcp.connect(new StdioServerTransport())

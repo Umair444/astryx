@@ -12,9 +12,11 @@ only place astryx speaks to it, through the hub's MCP alone (src/astryx/core/aru
             the first time this bridge sends from it) -> a wire row (rt_id unique: at-least-once becomes exactly-once
             here), reply_to mapped back to the astryx row it answers -> the cursor (arun_cursor) moves past it
 
-  residents an entry with "resident": true is a RESIDENT whose body is arun (keep=forever, its own pool, its home as
-            its workspace, the claude-resident harness): its EAR is its own channel server (ASTRYX_EAR=arun), so this
-            bridge never delivers its rows (one deliverer per row). It still carries arun's own mail back, and watches
+  residents an entry with "resident": true is a RESIDENT whose body is arun (its own pool, its home as its workspace,
+            the claude-resident harness, kept forever unless ASTRYX_RESIDENT_KEEP lets it rest): its EAR is its own
+            channel server (ASTRYX_EAR=arun), so this bridge never delivers its rows (one deliverer per row). A RESTING
+            resident has no process and so no ear: rest_watch runs its ear once (ASTRYX_EAR_ONCE) for rows the live
+            ear left pending, which renders and keys them as the live ear does and wakes it. It still carries arun's own mail back, and watches
             for a deaf ear: rows to a resident pending past DEAF_MIN minutes alarm the seed (the owner when the seed is
             the deaf one), re-nagged on a cadence, keyed on the set (review pass 17, R6). Moves go through
             scripts/arun_move.py only.
@@ -28,6 +30,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 
 import asyncpg
@@ -166,6 +169,60 @@ async def inbound(h=None, cursor="client", to_seed=False):
             await asyncio.sleep(5)                 # the hub is down: back off, never spin
 
 
+REST_AFTER_S, REST_GAP_S = 4, 20      # a live ear takes a row at once (LISTEN); one pending this long has none
+
+
+def _ear_cmd(name: str):
+    """The resident's own ear as its harness starts it (its home's .mcp.json `astryx` server), run once."""
+    home = ESTATE / "homes" / name
+    try:
+        srv = json.loads((home / ".mcp.json").read_text())["mcpServers"]["astryx"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    env_ = {"PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"), **(srv.get("env") or {}),
+            "ASTRYX_EAR": "arun", "ASTRYX_EAR_ONCE": "1"}
+    return [srv["command"], *srv.get("args", [])], env_, home
+
+
+async def rest_watch(tick_s: float = 2):
+    """A resting resident's mail (see the module's residents): rows to it pending past REST_AFTER_S go out through its
+    ear run once, at most every REST_GAP_S per agent. Never while the company is paused (var/paused): its mail waits."""
+    last: dict[str, float] = {}
+    keep = config.get("ASTRYX_RESIDENT_KEEP", "") or "forever"
+    rs = sorted(RESIDENTS) if keep != "forever" else []      # a resident kept forever never rests: its ear is live
+    while rs:
+        await asyncio.sleep(tick_s)
+        if (ESTATE / "var" / "paused").exists():
+            continue
+        try:
+            due = [r["to_agent"] for r in await pool.fetch(
+                "SELECT DISTINCT to_agent FROM messages WHERE status='pending' AND to_org='local' "
+                "AND to_agent = ANY($1::text[]) AND ts < now() - make_interval(secs => $2)", rs, REST_AFTER_S)]
+        except Exception as ex:  # noqa: BLE001 — the database blinked: next tick
+            log.warning("arun: rest_watch: %s", ex)
+            continue
+        for name in due:
+            now = asyncio.get_running_loop().time()
+            if now - last.get(name, -REST_GAP_S) < REST_GAP_S:
+                continue
+            last[name] = now
+            spec = _ear_cmd(name)
+            if spec is None:
+                log.warning("arun: %s rests with mail pending, but its home has no astryx ear to run", name)
+                continue
+            cmd, env_, home = spec
+            try:
+                p = await asyncio.create_subprocess_exec(*cmd, cwd=str(home), env=env_, stdin=asyncio.subprocess.DEVNULL,
+                                                         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+                _, err = await asyncio.wait_for(p.communicate(), 60)
+                if p.returncode:
+                    log.warning("arun: %s's ear (once) exit %s: %s", name, p.returncode, err.decode()[-300:])
+                else:
+                    log.info("arun: %s was resting: its mail went out through its ear (once)", name)
+            except Exception as ex:  # noqa: BLE001
+                log.warning("arun: %s's ear (once) failed: %s", name, ex)
+
+
 async def deaf_watch():
     """A resident whose rows sit pending past DEAF_MIN minutes is deaf (its ear crashed, was refused the one-body lock,
     or holds a bad token), whatever its session looks like. Said to the seed (the owner if the seed is deaf), again
@@ -238,7 +295,7 @@ async def lifespan(_):
     except Exception as ex:
         state["error"] = f"agent sync: {str(ex)[:300]}"
         log.warning("arun: %s", state["error"])
-    tasks = [asyncio.create_task(inbound()), asyncio.create_task(deaf_watch())]
+    tasks = [asyncio.create_task(inbound()), asyncio.create_task(deaf_watch()), asyncio.create_task(rest_watch())]
     if env("ARUN_EAR_TOKEN"):
         global ear_hub
         ear_hub = arun.Hub(env("ARUN_HUB_URL", arun.HUB_DEFAULT), env("ARUN_EAR_TOKEN"))
