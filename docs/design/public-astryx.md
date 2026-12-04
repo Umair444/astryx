@@ -39,17 +39,28 @@ It never slows down a clean one.
    CPU and process count. A harness's shell and file writes happen inside the loan, so "MCP tools only" is a wall,
    not a setting the agent could edit. `harness/cell` already proves containment and egress.
 2. **The tool gateway (arun).** The sandbox's only way out is one Unix socket to the gateway. The gateway asks
-   the kernel who is calling (`SO_PEERCRED`: the loan's user, which maps to the org) and never takes the agent's
-   word for it. A tool name is looked up only in that org's own registry. MCP servers that users write run in
+   the kernel who is calling and never takes the agent's word for it. The identity is keyed on something that
+   never repeats across loans (the sandbox's own cgroup, read on every request), not on a Unix user that the
+   next loan reuses. A returned sandbox is destroyed and a fresh one warmed, so nothing a turn left running can
+   speak for the next org. What gVisor actually reports to the host must be measured before this leans on it. A tool name is looked up only in that org's own registry. MCP servers that users write run in
    their own pooled sandboxes, reachable only through the gateway. Publishing a tool is a gateway call that
    writes under that org's path.
 3. **The database.** No agent, MCP server or browser holds a database connection. The gateway and the backend
-   share one pool, under a role that cannot bypass row-level security, has no DDL rights and owns nothing. Every
-   transaction runs `SET LOCAL astryx.tenant` with the org taken from the kernel or the signed session, and the
-   row-level security in [cog-tenancy.md](cog-tenancy.md) does the rest. An agent that needs a table of its own
-   asks the gateway for one (`create_table`). The gateway checks the request, charges the org's quota, and
-   creates the table under the org's name prefix. Each org also has its own statement timeout, row and byte
-   quotas, and request rate. Point-in-time recovery and soft deletes are the floor.
+   share one pool, under a role that cannot bypass row-level security, has no DDL rights and owns nothing. A bare
+   session setting can't name the tenant: any SQL can set any setting, so `SET LOCAL astryx.tenant = '<victim>'`
+   would be an escape in one statement ([cog-tenancy.md](cog-tenancy.md) §2). Instead every transaction carries a
+   **signed tenant token** (the tenant, a nonce, an expiry, a MAC). The gateway mints it after it has verified the
+   caller (the kernel's word for an agent, the signed session for a person). The policy reads
+   `tenant = (SELECT cog.tenant())`, where `cog.tenant()` is a security-definer function that checks the MAC with
+   a key the pool role cannot read. Raw SQL can read its own token back but cannot mint another org's, and a
+   missing or invalid token sees nothing. The initplan form means one check per statement, not one per row. The
+   surfaces row-level security doesn't cover (NOTIFY/LISTEN, advisory locks, other sessions' query text, table
+   ownership) are each closed by the gateway or a security-definer verb, since one pooled role no longer
+   separates orgs by ownership. An agent that needs a table of its own asks the gateway for one
+   (`create_table`). The gateway checks the request, charges the org's quota, and creates the table under the
+   org's name prefix. Each org also has its own statement timeout, row and byte quotas, and request rate, all
+   kept in the gateway and keyed by the verified tenant. The only thing that grows with orgs is rows.
+   Point-in-time recovery and soft deletes are the floor.
 4. **The front.** Pages that agents make (canvases, artifacts) are served from a separate origin per org,
    sandboxed and under a content security policy. Such a page can never read the cog's session cookie or call
    the API as the person viewing it.
