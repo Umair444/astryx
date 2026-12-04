@@ -2,8 +2,8 @@
 """cog-rls slice 2 (homes/seed/cog-rebuild/RLS.md §2/§4, DESIGN.md CORRECTIONS 11-13, owner ruling 11-13 on the store):
 the roles switch, RLS still OFF. devtools/cog_roles.py run on a fixture database with a per-run role set.
 
-  R1 roles      the five kinds carry their declared attributes (schema/org NOLOGIN NOBYPASSRLS, test CREATEDB
-                CREATEROLE BYPASSRLS, monitor IN pg_monitor where the provisioner is a superuser)
+  R1 roles      the six kinds carry their declared attributes (schema/org NOLOGIN NOBYPASSRLS, test CREATEDB
+                CREATEROLE BYPASSRLS, monitor IN pg_monitor where the provisioner is a superuser, pool LOGIN NOBYPASSRLS)
   R2 sweep      every relation and routine in public/library/cog, and the store schema, is OWNED by the schema role;
                 no core object is owned by an org role; the store guard's event trigger exists, enabled ALWAYS
   R3 org role   NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS LOGIN, a member of the org group ONLY;
@@ -68,8 +68,8 @@ def r1_roles(c, names, sup):
         "WHERE rolname = ANY(%s)", (names.all(),)).fetchall()}
     want = {names.schema: [False, False, False, False, False], names.org: [False, False, False, False, False],
             names.cog: [False, True, False, False, False], names.test: [False, True, True, True, True],
-            names.monitor: [False, True, False, False, False]}
-    check("R1 the five roles carry their declared attributes", attrs == want, str(attrs))
+            names.monitor: [False, True, False, False, False], names.pool: [False, True, False, False, False]}
+    check("R1 the six roles carry their declared attributes", attrs == want, str(attrs))
     if sup:
         m = c.execute("SELECT pg_has_role(%s, 'pg_monitor', 'MEMBER')", (names.monitor,)).fetchone()[0]
         check("R1 the monitor role is IN pg_monitor", m)

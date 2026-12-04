@@ -14,6 +14,9 @@ that creates roles, owns objects, or writes a password.
   astryx_cog       LOGIN                                                   cog store, relay_*, leases, usage
   astryx_test      LOGIN CREATEDB CREATEROLE BYPASSRLS                     the fixtures (ASTRYX_TEST_DSN)
   astryx_monitor   LOGIN, IN ROLE pg_monitor                               pg_stat_activity across roles
+  astryx_pool      LOGIN NOBYPASSRLS, in no group                          the public cog's pooled sessions: rows as
+                                                                           the org a signed ticket names (schema.sql
+                                                                           cog.ticket_tenant), no store CREATE
 
 Object ownership and the core-table grants are schema.sql's own last statement (`CALL cog.adopt()`), driven by the
 names this tool writes into `cog.roles`; so EVERY apply path (init.sh, devtools/org_apply.py, a fixture) leaves the
@@ -68,6 +71,8 @@ KINDS = {   # kind -> (base name, attributes). ALTERed back to these on every ap
     "cog": ("astryx_cog", f"LOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"),
     "test": ("astryx_test", f"LOGIN {_NOT} CREATEDB CREATEROLE BYPASSRLS"),
     "monitor": ("astryx_monitor", f"LOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"),
+    # the public cog's one pooled login role: every row-only org's sessions, each as the org its ticket names
+    "pool": ("astryx_pool", f"LOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"),
 }
 ORG_ATTRS = f"LOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"
 BOOTSTRAP = "astryx"                       # OID 10 on the live cluster: never a runtime user
@@ -119,7 +124,7 @@ def _own_set(conn, role: str) -> None:
 
 
 def ensure_roles(admin, names: Names) -> list[str]:
-    """The five group/service roles, created or put back to their declared attributes. Returns those created."""
+    """The six group/service roles, created or put back to their declared attributes. Returns those created."""
     sql = _sql()
     made = []
     for kind, (_, attrs) in KINDS.items():
@@ -150,14 +155,43 @@ def provision_db(conn, names: Names, schema_text: str | None = None) -> None:
     sql = _sql()
     if schema_text is not None:
         conn.execute(schema_text)
-    conn.execute("INSERT INTO cog.roles (owner, org, cog, monitor) VALUES (%s, %s, %s, %s) ON CONFLICT (one) DO "
-                 "UPDATE SET owner = EXCLUDED.owner, org = EXCLUDED.org, cog = EXCLUDED.cog, monitor = EXCLUDED.monitor",
-                 (names.schema, names.org, names.cog, names.monitor))
+    conn.execute("INSERT INTO cog.roles (owner, org, cog, monitor, pool) VALUES (%s, %s, %s, %s, %s) ON CONFLICT (one) "
+                 "DO UPDATE SET owner = EXCLUDED.owner, org = EXCLUDED.org, cog = EXCLUDED.cog, monitor = EXCLUDED.monitor, "
+                 "pool = EXCLUDED.pool", (names.schema, names.org, names.cog, names.monitor, names.pool))
     conn.execute("CALL cog.adopt()")
     db = sql.Identifier(conn.execute("SELECT current_database()").fetchone()[0])
     conn.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(db))
-    conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}, {}").format(db, sql.Identifier(names.org),
-                                                                         sql.Identifier(names.monitor)))
+    conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}, {}, {}").format(
+        db, sql.Identifier(names.org), sql.Identifier(names.monitor), sql.Identifier(names.pool)))
+
+
+def ticket_key(conn, key_hex: str | None = None) -> str:
+    """The database's ticket key (cog.ticket_key, read only by the schema owner's verifier): set to `key_hex`, else
+    kept, else made. Returns it, hex, for the cog's .env (ASTRYX_TICKET_KEY): the gateway mints with the same key."""
+    if key_hex is None:
+        row = conn.execute("SELECT encode(key, 'hex') FROM cog.ticket_key").fetchone()
+        key_hex = row[0] if row else secrets.token_hex(32)
+    if not re.fullmatch(r"[0-9a-f]{64,}", key_hex):
+        raise ValueError("a ticket key is at least 32 bytes of hex")
+    conn.execute("INSERT INTO cog.ticket_key (key) VALUES (decode(%s, 'hex')) ON CONFLICT (one) DO UPDATE "
+                 "SET key = EXCLUDED.key", (key_hex,))
+    return key_hex
+
+
+def ensure_tenant(conn, key: str, parent: str | None = None) -> None:
+    """One ROW-ONLY org (the public cog's shape: owner ruling 12-04, an org is a row): its cog.orgs row with no login
+    role; its sessions come through the pool with a ticket. Idempotent; its seed rows as ensure_org's."""
+    _slug(key)
+    ppath = None
+    if parent is not None:
+        row = conn.execute("SELECT path FROM cog.orgs WHERE key = %s", (parent,)).fetchone()
+        if row is None:
+            raise LookupError(f"parent org {parent!r} is not in cog.orgs")
+        ppath = row[0]
+    conn.execute("INSERT INTO cog.orgs (key, parent, path, role) VALUES (%s, %s, %s, NULL) ON CONFLICT (key) DO UPDATE "
+                 "SET parent = EXCLUDED.parent, path = EXCLUDED.path", (key, parent, f"{ppath}.{key}" if ppath else key))
+    if conn.execute("SELECT to_regprocedure('cog.seed(text)')").fetchone()[0]:
+        conn.execute("CALL cog.seed(%s)", (key,))
 
 
 def ensure_org(conn, names: Names, key: str, parent: str | None = None, pw: str | None = None) -> str:

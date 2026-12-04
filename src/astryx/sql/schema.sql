@@ -77,15 +77,50 @@ CREATE UNIQUE INDEX IF NOT EXISTS orgs_role ON cog.orgs (role);
 -- schema owner (cog.orgs is ENABLEd, not FORCEd: its owner reads every row), search_path pinned.
 CREATE OR REPLACE FUNCTION cog.provisioned() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ SELECT EXISTS (SELECT 1 FROM cog.orgs) $$;
+-- THE POOLED TENANT (public cog, plan-12849; docs/design/public-astryx.md, wall 3). An org of the public cog is a ROW
+-- with no login role of its own (role NULL): its sessions arrive on the one pooled role (cog.roles.pool) and carry a
+-- TICKET, `<tenant>.<backend pid>.<expiry epoch s>.<hmac-sha256 hex>`, set per transaction as the setting
+-- astryx.ticket (by bind parameter, so its value never shows in pg_stat_activity). A bare setting naming the tenant
+-- would be escapable by one SET; a ticket can be read back but not minted, since the key is in cog.ticket_key, which
+-- only the schema owner reads, through the SECURITY DEFINER verifier below. It binds the backend pid (a ticket copied
+-- into another session is void there), expires, and must name an org that exists. Any failure: NULL, which every
+-- tenant policy reads as "sees nothing" (fail closed). An org's own login role still maps by role, first.
+ALTER TABLE cog.orgs ALTER COLUMN role DROP NOT NULL;
+DO $$ BEGIN CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA cog; EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'pgcrypto unavailable: pooled tickets verify nothing (fail closed)'; END $$;
+CREATE TABLE IF NOT EXISTS cog.ticket_key (
+  one  boolean PRIMARY KEY DEFAULT true CHECK (one),
+  key  bytea NOT NULL CHECK (length(key) >= 32)
+);
+ALTER TABLE cog.ticket_key ENABLE ROW LEVEL SECURITY;          -- no policy: nobody but its owner reads a row
+REVOKE ALL ON cog.ticket_key FROM PUBLIC;
+CREATE OR REPLACE FUNCTION cog.ticket_tenant() RETURNS text
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t text := current_setting('astryx.ticket', true); p text[]; k bytea;
+BEGIN
+  IF t IS NULL OR t = '' OR to_regprocedure('cog.hmac(bytea,bytea,text)') IS NULL THEN RETURN NULL; END IF;
+  p := string_to_array(t, '.');
+  IF array_length(p, 1) <> 4 OR p[2] <> pg_backend_pid()::text OR p[3] !~ '^[0-9]{1,12}$'
+     OR p[3]::bigint < extract(epoch FROM now())::bigint THEN
+    RETURN NULL;
+  END IF;
+  SELECT key INTO k FROM cog.ticket_key;
+  IF k IS NULL OR encode(cog.hmac(convert_to(p[1] || '.' || p[2] || '.' || p[3], 'UTF8'), k, 'sha256'), 'hex') <> p[4]
+     OR NOT EXISTS (SELECT 1 FROM cog.orgs WHERE key = p[1]) THEN
+    RETURN NULL;
+  END IF;
+  RETURN p[1];
+END $$;
 CREATE OR REPLACE FUNCTION cog.tenant() RETURNS text
 LANGUAGE sql STABLE PARALLEL SAFE AS $$
-  SELECT CASE WHEN cog.provisioned() THEN (SELECT key FROM cog.orgs WHERE role = current_user) ELSE 'astryx' END $$;
+  SELECT CASE WHEN cog.provisioned()
+              THEN coalesce((SELECT key FROM cog.orgs WHERE role = current_user), cog.ticket_tenant())
+              ELSE 'astryx' END $$;
 -- the NOTIFY channel `ax<chan>_<suffix>` of the session's org: listeners ask for their names with this, so SQL, Python
 -- and node can't drift. cog.chan_of is the senders' form, for a row's tenant. An org cog.orgs doesn't know (or an
 -- unmapped session) is `ax0_<suffix>`: a doorbell never fails an insert, and ax0 is no registered org's.
 CREATE OR REPLACE FUNCTION cog.chan(suffix text) RETURNS text
 LANGUAGE sql STABLE PARALLEL SAFE AS $$
-  SELECT 'ax' || coalesce((SELECT chan FROM cog.orgs WHERE role = current_user), '0') || '_' || suffix $$;
+  SELECT 'ax' || coalesce((SELECT chan FROM cog.orgs WHERE key = cog.tenant()), '0') || '_' || suffix $$;
 CREATE OR REPLACE FUNCTION cog.chan_of(t text, suffix text) RETURNS text
 LANGUAGE sql STABLE PARALLEL SAFE AS $$
   SELECT 'ax' || coalesce((SELECT chan FROM cog.orgs WHERE key = t), '0') || '_' || suffix $$;
@@ -1687,7 +1722,7 @@ END $$;
 -- orgs and their roles is nobody else's business). ENABLE without FORCE: its owner and the provisioner write it.
 ALTER TABLE cog.orgs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS self ON cog.orgs;
-CREATE POLICY self ON cog.orgs FOR SELECT USING (role = current_user);
+CREATE POLICY self ON cog.orgs FOR SELECT USING (role = current_user OR key = cog.ticket_tenant());
 
 -- ── PER-ORG SEED ROWS (cog-rls slice 3). With tenant DEFAULT cog.tenant(), a row this file inserts must NAME its org:
 -- the applier is a superuser or the schema owner, both unmapped (NULL). So each seed is cog.seed(key), run for every
@@ -1734,6 +1769,9 @@ CREATE TABLE IF NOT EXISTS cog.roles (
   cog     name,                                      -- the cog's role (astryx_cog): the cog-level tables
   monitor name                                       -- astryx_monitor: CONNECT + read (pg_monitor is cluster-level)
 );
+-- the public cog's ONE pooled login role (astryx_pool): the core tables' rows, as the org its ticket names; never a
+-- member of the org group, so it gets no CREATE in the shared store (an agent's own table is a gateway verb)
+ALTER TABLE cog.roles ADD COLUMN IF NOT EXISTS pool name;
 CREATE OR REPLACE PROCEDURE cog.adopt() LANGUAGE plpgsql AS $$
 DECLARE
   r  cog.roles;
@@ -1820,6 +1858,16 @@ BEGIN
   END IF;
   IF r.monitor IS NOT NULL THEN
     EXECUTE format('GRANT USAGE ON SCHEMA public, library, cog TO %I', r.monitor);
+  END IF;
+  IF r.pool IS NOT NULL THEN
+    EXECUTE format('GRANT USAGE ON SCHEMA public, library, cog TO %I', r.pool);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public, library TO %I', r.pool);
+    EXECUTE format('GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public, library TO %I', r.pool);
+    EXECUTE format('GRANT SELECT ON cog.orgs TO %I', r.pool);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public, library GRANT SELECT, INSERT, UPDATE, DELETE '
+                   'ON TABLES TO %I', r.owner, r.pool);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public, library GRANT USAGE, SELECT, UPDATE '
+                   'ON SEQUENCES TO %I', r.owner, r.pool);
   END IF;
 END $$;
 CALL cog.adopt();

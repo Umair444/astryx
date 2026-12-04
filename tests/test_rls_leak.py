@@ -47,7 +47,8 @@ from devtools import cog_roles as cr  # noqa: E402
 from astryx.security.sqlguard.fixture import FixtureUnavailable, fixture_db, live_dsn  # noqa: E402
 
 fails, unverified = [], []
-DEFINER_OK = {"cog.ear_day(timestamp with time zone)", "cog.ear_drop(text)", "cog.provisioned()"}
+DEFINER_OK = {"cog.ear_day(timestamp with time zone)", "cog.ear_drop(text)", "cog.provisioned()",
+              "cog.ticket_tenant()"}   # the pooled ticket's verifier: reads cog.ticket_key, which only its owner may
 
 
 def check(name, ok, detail=""):
