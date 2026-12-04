@@ -37,6 +37,22 @@ row. Restart the gateway after the wizard writes `.env`. For scripts and CI:
 `src/astryx/federation/federate.py --relay [URL] | --public-url URL | --skip`, plus
 `--introduce/--no-introduce` and `--unlisted`.
 
+## On a server: https
+
+An org on a VM with a public address should be on https, for its people and its peers alike:
+
+```
+./init.sh https                 # a public IP and no domain: <ip>.sslip.io, a real Let's Encrypt certificate
+./init.sh https org.example.com # your domain (its DNS pointing here, ports 80 and 443 open)
+```
+
+One Caddy container (pinned, restarted by docker) takes ports 80 and 443. Federation paths (`/astryx/*`,
+`/.well-known/agent-card.json` and their `/o/<org>/` forms) go to the gateway, everything else to the observatory.
+Both then listen on 127.0.0.1 only, so plain http never leaves the machine. `ASTRYX_URL` becomes `https://<domain>`,
+the address peers store. On a machine with no public address (a laptop, NAT), the same command serves Caddy's own
+local certificate: encrypted, but browsers warn until they trust it. Such an org federates through the relay.
+`./init.sh doctor` starts the container again if it was stopped.
+
 ## The relay: home orgs reaching home orgs
 
 *Ayesha runs an org on a laptop at home; Bilal runs one on a Raspberry Pi behind his

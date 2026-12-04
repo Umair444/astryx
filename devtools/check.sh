@@ -852,6 +852,7 @@ run "cog CLI: the one writer of accounts and memberships; the cog store's backup
 # with it, every ON CONFLICT target a real unique index, tree-scoped members; main's shape migrates in place, a re-apply
 # is a no-op. RLS stays off.
 run "cog-rls slice 1: tenant column, widened keys, ON CONFLICT targets, tree-scoped members; re-apply idempotent" "$PY" tests/test_tenant_slice1.py
+run "https: the Caddyfile sends every gateway route to the gateway and the observatory's own paths to it" "$PY" tests/test_https_routes.py
 run "cog-rls slice 2: roles (schema owner, org group, org_<key>), ownership sweep, org DML only, prefixed shared store + its guard, ear helpers, DSN census, registry role" "$PY" tests/test_cog_roles.py
 run "cog-rls slice 3: RLS on (ENABLE+FORCE, tenant policy, default cog.tenant()), security_invoker views, secret per-org NOTIFY tokens, tenant-keyed lock, no cross-org read/write/escape, census" "$PY" tests/test_rls_leak.py
 run "plan-12849 wall 3: the pooled role reads only its signed ticket's org (none, forged, copied, expired, unknown: nothing); org a can't forge p's" "$PY" tests/test_pool_ticket.py

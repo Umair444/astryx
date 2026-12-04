@@ -102,6 +102,10 @@ units() {  # GENERATE systemd units from the org's declared sources of truth.
   # doctor reconciles the enabled set against this same derivation, bidirectionally.
   local UD=${UNITS_DIR:-units}
   mkdir -p "$UD"
+  # the observatory and the gateway listen on every interface, unless HTTPS fronts them (scripts/https.sh sets
+  # ASTRYX_BIND=127.0.0.1): then plain http is reachable from this machine only, and the world gets https
+  local UBIND; UBIND=$(grep '^ASTRYX_BIND=' .env 2>/dev/null | cut -d= -f2- || true); UBIND=${UBIND:-0.0.0.0}
+  [[ $UBIND =~ ^[0-9.:]+$ ]] || die "units: ASTRYX_BIND=$UBIND is not an address"
   # plan-11324 S3a: ORGH is the org these units serve (its HOME), UEXEC the built-environment prefix. One org (no host
   # registry): ORGH=$PWD and UEXEC is empty, so every unit is byte-identical. Several orgs: ORGH is the HOME the ONE
   # resolver gives (ASTRYX_HOME naming a registered org), and every ExecStart runs through astryx.orgenv, so the
@@ -173,7 +177,7 @@ Description=astryx observatory — the cog's front on :8090: every org's room, e
 After=network.target
 [Service]
 WorkingDirectory=$PWD/observatory
-ExecStart=$PWD/venv/bin/uvicorn front:app --host 0.0.0.0 --port 8090 --proxy-headers --forwarded-allow-ips 127.0.0.1
+ExecStart=$PWD/venv/bin/uvicorn front:app --host $UBIND --port 8090 --proxy-headers --forwarded-allow-ips 127.0.0.1
 Restart=always
 RestartSec=5
 User=$USER
@@ -202,7 +206,7 @@ Description=astryx observatory — public live view on :8090
 After=network.target
 [Service]
 WorkingDirectory=$PWD/observatory/api
-ExecStart=${UEXEC}$PWD/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8090 --proxy-headers --forwarded-allow-ips 127.0.0.1
+ExecStart=${UEXEC}$PWD/venv/bin/uvicorn main:app --host $UBIND --port 8090 --proxy-headers --forwarded-allow-ips 127.0.0.1
 Restart=always
 RestartSec=5
 User=$USER
@@ -268,7 +272,7 @@ Description=astryx gateway — the org's one door to other orgs (:8845)
 After=network.target
 [Service]
 WorkingDirectory=$PWD/bridges
-ExecStart=${UEXEC}$PWD/venv/bin/uvicorn gateway:app --host 0.0.0.0 --port 8845 --proxy-headers --forwarded-allow-ips 127.0.0.1
+ExecStart=${UEXEC}$PWD/venv/bin/uvicorn gateway:app --host $UBIND --port 8845 --proxy-headers --forwarded-allow-ips 127.0.0.1
 Restart=always
 RestartSec=5
 User=$USER
@@ -817,6 +821,13 @@ _act_obs() { say "building the observatory (the public portal on :8090) and canv
 _chk_obskey() { grep -q '^OBS_KEY=' .env 2>/dev/null; }
 _act_obskey() { echo "OBS_KEY=$(head -c 24 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 20)" | env_add; }
 
+# https (scripts/https.sh): once an org is on https its plain ports are loopback-only, so a stopped Caddy is an org nobody
+# reaches. Doctor starts the container again (docker's own restart policy covers crashes and reboots; this covers a stop)
+_https_on() { [ "$(grep '^ASTRYX_BIND=' .env 2>/dev/null | cut -d= -f2-)" = 127.0.0.1 ] && [ -f var/https/Caddyfile ]; }
+_chk_https() { ! _https_on || [ "$(docker inspect -f '{{.State.Running}}' astryx-caddy 2>/dev/null)" = true ]; }
+_act_https() { say "https: starting astryx-caddy again (the org's https front)"
+  docker start astryx-caddy >/dev/null 2>&1 || scripts/https.sh; }
+
 _chk_ident() { grep -q '^ASTRYX_ORG=' .env 2>/dev/null && grep -q '^ASTRYX_SECRET_KEY=' .env 2>/dev/null \
   && grep -q '^ASTRYX_URL=' .env 2>/dev/null; }
 _act_ident() { org_identity; }
@@ -1078,7 +1089,7 @@ _act_latefail() {
 # the precondition DAG, in dependency order (top depends on nothing).  name|class
 RECONCILE_NODES=(
   "runtime|interior" "pg|interior" "pgready|wait" "schema|interior" "harden|interior" "hardencut|halt" "venv|interior" "deps|interior" "cli|interior"
-  "peoplegate|interior" "derivedgraphs|interior" "geoschema|interior" "model|interior" "chan|interior" "obs|interior" "obskey|interior" "ident|interior"
+  "peoplegate|interior" "derivedgraphs|interior" "geoschema|interior" "model|interior" "chan|interior" "obs|interior" "obskey|interior" "https|interior" "ident|interior"
   "aruninit|interior" "aruntok|interior"
   "units|interior" "law|interior" "prehook|interior" "ccompact|interior" "prreview|interior" "androidlic|halt"
   "android|interior" "phonesweep|interior" "winidle|interior" "agentheal|interior" "orgbackup|interior" "influence|interior" "usageidle|interior" "connsweep|interior" "latefail|interior" "upstreamprs|interior" "login|halt"
@@ -1240,7 +1251,14 @@ setup() {
   if   command -v wl-copy >/dev/null 2>&1; then printf '%s' "$key" | wl-copy 2>/dev/null && copied=1
   elif command -v xclip   >/dev/null 2>&1; then printf '%s' "$key" | xclip -selection clipboard 2>/dev/null && copied=1
   elif command -v pbcopy  >/dev/null 2>&1; then printf '%s' "$key" | pbcopy 2>/dev/null && copied=1; fi
-  say "  3. the observatory: http://localhost:8090/?key=<OBS_KEY>   (OBS_KEY in .env is a credential${copied:+; copied to your clipboard})"
+  local web dom; dom=$(grep '^ASTRYX_DOMAIN=' .env 2>/dev/null | cut -d= -f2-)
+  if [ -n "$dom" ]; then web="https://$dom"; elif _https_on 2>/dev/null; then web="https://localhost"; fi
+  if [ -n "$web" ]; then
+    say "  3. the observatory: $web/?key=<OBS_KEY>   (OBS_KEY in .env is a credential${copied:+; copied to your clipboard})"
+  else
+    say "  3. the observatory: http://localhost:8090/?key=<OBS_KEY>   (OBS_KEY in .env is a credential${copied:+; copied to your clipboard})"
+    say "     on a server: ./init.sh https [domain] puts it, and federation, on https"
+  fi
   # <<< obs key
   local ax=astryx; command -v astryx >/dev/null 2>&1 || ax=./astryx      # no ~/.local/bin on PATH: the repo's link
   say "  any time: $ax doctor (a fix for every ✗) · $ax status · $ax wall (watch the org think) · $ax --help"
@@ -1695,9 +1713,11 @@ case "${1:-setup}" in
   # send-keys — read-only preserves that invariant while you watch it think.
   connect)  a=${2:?usage: ./init.sh connect <agent>}; exec tmux attach -r -t "=ax-$a" ;;
   join)     u=${2:?usage: ./init.sh join <peer-url>}; exec venv/bin/python src/astryx/federation/introduce.py "$u" ;;
+  # https puts the org on https: a Caddy container in front of the observatory and the gateway (scripts/https.sh)
+  https)    shift; exec scripts/https.sh "$@" ;;
   # units writes this org's systemd unit FILES into units/ (or UNITS_DIR) and nothing else: no install, no start.
   # In a cog it serves the org ASTRYX_HOME names (none carried: the cog's own units), S3f S2.
   units)    units; say "units: wrote ${UNITS_DIR:-units}/ ($(ls "${UNITS_DIR:-units}" | wc -l) files); installing them is a sudo step" ;;
   --reinstall|reinstall) reinstall_trigger "${2:?usage: ./init.sh --reinstall <trigger>}" ;;
-  *) die "unknown command '$1' — ./init.sh [setup|doctor|wall|connect <agent>|channels|join <url>|units|--reinstall <trigger>]; day to day: astryx --help" ;;
+  *) die "unknown command '$1' — ./init.sh [setup|doctor|wall|connect <agent>|channels|join <url>|https [domain]|units|--reinstall <trigger>]; day to day: astryx --help" ;;
 esac
