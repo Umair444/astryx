@@ -352,6 +352,26 @@ TENANT_TABLES_SQL = ("SELECT quote_ident(n.nspname) || '.' || quote_ident(c.reln
                      "AND c.relkind IN ('r', 'p') AND NOT c.relispartition ORDER BY 1")
 
 
+def drop_org(conn, names: Names, key: str) -> dict:
+    """The inverse of ensure_org / ensure_tenant in a SHARED database (one database for a cog): every row the org
+    holds in every tenant table, the tables its role made in the shared store, its cog.orgs row and its login role.
+    One transaction for the rows; the role goes last. Returns {table: rows deleted}. Run as the provisioner."""
+    sql = _sql()
+    _slug(key)
+    role = conn.execute("SELECT role FROM cog.orgs WHERE key = %s", (key,)).fetchone()
+    gone = {}
+    with conn.transaction():
+        for (t,) in conn.execute(TENANT_TABLES_SQL).fetchall():
+            n = conn.execute(sql.SQL("DELETE FROM {} WHERE tenant = %s").format(sql.SQL(t)), (key,)).rowcount
+            if n:
+                gone[t] = n
+        conn.execute("DELETE FROM cog.orgs WHERE key = %s", (key,))
+    if role and role[0] and _exists(conn, role[0]):
+        conn.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role[0])))      # its store tables, its grants
+        conn.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role[0])))
+    return gone
+
+
 def counts(super_conn, org_conn, key: str) -> list[str]:
     """The cutover check (DESIGN.md CORRECTIONS 11-13): for every tenant table, the rows the ORG role sees equal the
     rows of its tenant as the provisioner counts them (bypassing RLS), and it sees no other tenant's. Sentences."""
@@ -515,8 +535,20 @@ def main(argv=None) -> int:
     p = sub.add_parser("counts")
     p.add_argument("--env", required=True)
     p.set_defaults(fn=cmd_counts)
+    p = sub.add_parser("drop-org", help="an org's rows, store tables, row and role, from the shared database")
+    p.add_argument("key")
+    p.add_argument("--db", required=True, help="the shared org database")
+    p.set_defaults(fn=cmd_drop_org)
     a = ap.parse_args(argv)
     return a.fn(a)
+
+
+def cmd_drop_org(a) -> int:
+    import psycopg
+    with psycopg.connect(_with_db(super_dsn(a.super_file), a.db), autocommit=True) as c:
+        gone = drop_org(c, Names(a.prefix), a.key)
+    print(f"drop-org: {a.key} removed ({sum(gone.values())} rows across {len(gone)} tables)")
+    return 0
 
 
 if __name__ == "__main__":

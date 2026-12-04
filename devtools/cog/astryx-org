@@ -11,7 +11,7 @@
 #   astryx-org start  <key> | pause <key> | stop <key> | delete <key>   (start also wakes a paused org)
 #   astryx-org running                                                       the keys whose services are up
 #
-# An org is astryx's own shape (devtools/cog_add_org.py): a database, a HOME under /srv/orgs, a registry entry, its
+# An org is astryx's own shape (devtools/cog_add_org.py): a role and a row in the cog's one database (SHARED_DB), a HOME under /srv/orgs, a registry entry, its
 # units (observatory-org, canvas, arun bridge, pulse). Its agents run on arun as tenant <key>, on the login given here
 # (arun credential `login`, the tenant's default), as the org's own Linux user ax-<key> (arun's harness `run_as`).
 # The org's folders carry ACLs for that user and for astryx (its services), so both work there. Secrets are never printed.
@@ -26,6 +26,8 @@ DRAFT=/srv/cog/registry.draft.json
 PORT_BASE=20000          # org n gets 20000+10n (observatory-org), +1 (canvas), +2 (arun bridge)
 PG=playground-pg         # the docker Postgres server holding arun's database and every org's
 PG_ROLE=playground       # its superuser role there
+SHARED_DB=astryx_cog     # the cog's ONE org database (plan-12849, owner 12-04): an org is a login role and a row there,
+                         # provisioned once by devtools/cog_roles.py apply --db; empty = the old database-per-org shape
 [ ! -f /etc/astryx/astryx-org.env ] || . /etc/astryx/astryx-org.env
 SHARE=$ENGINE/devtools/cog   # agents/ (every org's default staff) and tools/ (the astryx tools agents use)
 TOOLS=/opt/astryx-tools  # where agents run them from (a root-owned copy: no org can change another's tools)
@@ -193,7 +195,7 @@ PY
   p_obs=$((PORT_BASE + 10 * n)); p_can=$((p_obs + 1)); p_arun=$((p_obs + 2))
   # 3. astryx's own provisioner: database, HOME, .env, triggers, the registry (to the draft; installed below)
   ( cd "$ENGINE" && as_astryx venv/bin/python devtools/cog_add_org.py "$key" --home "$h" --name "$oname" \
-      --owner "$email" --primary-key hq --registry "$REG" --out "$DRAFT" \
+      --owner "$email" --primary-key hq --registry "$REG" --out "$DRAFT" ${SHARED_DB:+--shared "$SHARED_DB"} \
       --ports "astryx-observatory-org=$p_obs,astryx-canvas=$p_can" >/dev/null ) || die "cog_add_org failed"
   install -m 644 "$DRAFT" "$REG"
   host_setup
@@ -326,7 +328,11 @@ import json, sys
 p, k = sys.argv[1:]; d = json.load(open(p)); d["orgs"].pop(k, None); json.dump(d, open(p, "w"), indent=1)
 PY
   cp "$REG" "$DRAFT"; chown astryx:astryx "$DRAFT"
-  docker exec "$PG" psql -U "$PG_ROLE" -d postgres -qc "DROP DATABASE IF EXISTS astryx_${key//-/_} WITH (FORCE)" >/dev/null
+  if [ -n "$SHARED_DB" ]; then      # its rows, store tables, row and role in the one database; never another org's
+    ( cd "$ENGINE" && venv/bin/python devtools/cog_roles.py drop-org "$key" --db "$SHARED_DB" >/dev/null ) || die "drop-org failed"
+  else
+    docker exec "$PG" psql -U "$PG_ROLE" -d postgres -qc "DROP DATABASE IF EXISTS astryx_${key//-/_} WITH (FORCE)" >/dev/null
+  fi
   # everything arun holds for the tenant (its turns too: a new company never inherits an old one's history)
   arun_sql <<SQL >/dev/null
 BEGIN;

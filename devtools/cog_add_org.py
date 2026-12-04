@@ -6,6 +6,12 @@ never calls this checkout's init.sh, whose one-org resolver would re-initialise 
         [--db NAME] [--dsn DSN] [--ports stem=port,...] [--registry PATH] [--out PATH]
         [--primary-key astryx] [--primary-obs-port 8190]
     venv/bin/python devtools/cog_add_org.py --reconcile <key> [--registry PATH] [--dry-run]
+    venv/bin/python devtools/cog_add_org.py <key> --home DIR --name FED --shared DB ...   the public cog's shape
+
+--shared DB (plan-12849 phase 1, owner 12-04: one database for a cog): no CREATE DATABASE. The org is ONE login role
+and ONE cog.orgs row in the cog's shared, provisioned database (devtools/cog_roles.py ensure_org; row-level security
+keeps the orgs apart), its .env's ASTRYX_DSN is that role's, its registry entry names the role, and its owner row is
+granted AS that role (members' tenant is the role's org). The connection that makes the role is the provisioner's.
 
 It makes, in order (--dry-run prints each step and does NONE of them):
   1. the org's DATABASE on the primary's server, as the primary's role (R1: one owner, one superuser): CREATE DATABASE
@@ -56,6 +62,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(1, str(ROOT))                 # devtools.cog_roles, for --shared
 
 from astryx import config, orgs  # noqa: E402
 from astryx.core import orgname  # noqa: E402
@@ -175,18 +182,30 @@ def plan(a) -> dict:
                                "ports": pports}}
     if a.key in raw:
         raise Refused(f"'{a.key}' is already registered in {reg_path}")
-    db = a.db or "astryx_" + a.key.replace("-", "_")
+    db = a.shared or a.db or "astryx_" + a.key.replace("-", "_")
     ports = parse_ports(a.ports)
     for stem, p in ports.items():               # another org's port is the AUTHORITY's to refuse (below), never re-ruled here
         if answering(p):
             raise Refused(f"port {p} ({stem}): something already answers on 127.0.0.1:{p}")
     lab_dsn = a.dsn or with_db(primary_dsn, db)
-    if not a.dsn:
+    if a.shared:
+        from devtools import cog_roles as cr
+        import psycopg
+        with psycopg.connect(lab_dsn, autocommit=True) as c:
+            if c.execute("SELECT to_regclass('cog.roles')").fetchone()[0] is None or \
+                    c.execute("SELECT 1 FROM cog.roles").fetchone() is None:
+                raise Refused(f"--shared {db}: that database isn't provisioned (devtools/cog_roles.py apply first)")
+            if c.execute("SELECT 1 FROM cog.orgs WHERE key = %s", (a.key,)).fetchone():
+                raise Refused(f"--shared {db}: org {a.key} already has a row there")
+    elif not a.dsn:
         import psycopg
         with psycopg.connect(primary_dsn, autocommit=True) as c:
             if c.execute("SELECT 1 FROM pg_database WHERE datname = %s", (db,)).fetchone():
                 raise Refused(f"database {db} already exists: pass --dsn to bring it, or choose --db")
     entry = {"home": str(home), "db": db, "ports": ports}
+    if a.shared:
+        from devtools import cog_roles as cr
+        entry["role"] = cr.Names(a.role_prefix).org_role(a.key)
     merged = {**raw, a.key: entry}
     # the REGISTRY is a precondition too (a2 #60860 R-1): the authority judges the merged file here, before any database,
     # HOME or key exists, so a refused one leaves nothing to hand-clean (write_registry judges it again, as defence)
@@ -211,9 +230,31 @@ def plan(a) -> dict:
             "reg_path": reg_path, "had_registry": current is not None, "cog": cog_block, "owner_sub": owner_sub}
 
 
+def make_shared(p: dict, a, dry: bool) -> None:
+    """--shared: the org's role and row in the cog's one database; its .env DSN becomes that role's."""
+    import psycopg
+    from devtools import cog_roles as cr
+    names = cr.Names(a.role_prefix)
+    say(dry, f"in the shared database {shown(p['lab_dsn'])}: role {names.org_role(a.key)} and its cog.orgs row")
+    if p["owner_sub"]:
+        say(dry, f"make {p['owner_sub']} its owner (members), as its own role")
+    if dry:
+        return
+    pw = secrets.token_urlsafe(24)
+    with psycopg.connect(p["lab_dsn"], autocommit=True) as c:
+        role = cr.ensure_org(c, names, a.key, pw=pw)
+    p["lab_dsn"] = cr.role_dsn(p["lab_dsn"], role, pw)
+    if p["owner_sub"]:
+        from astryx import cogauth
+        with psycopg.connect(p["lab_dsn"], autocommit=True) as c:
+            cogauth.grant(c, p["owner_sub"], "owner")
+
+
 def make_db(p: dict, a, dry: bool) -> None:
     import psycopg
     from psycopg import sql
+    if a.shared:
+        return make_shared(p, a, dry)
     if not a.dsn:
         say(dry, f"CREATE DATABASE {p['db']} on {shown(p['primary_dsn'])} (the primary's role)")
         if not dry:
@@ -387,6 +428,8 @@ def main(argv=None) -> int:
     ap.add_argument("--reconcile", metavar="KEY", help="bring an EXISTING org's shipped triggers to the set (no add)")
     ap.add_argument("--db")
     ap.add_argument("--dsn", help="an EXISTING database to bring (no CREATE)")
+    ap.add_argument("--role-prefix", default="", help=argparse.SUPPRESS)   # the oracles' per-run role set (cog_roles.Names)
+    ap.add_argument("--shared", metavar="DB", help="the cog's ONE provisioned database: the org is a role and a row there")
     ap.add_argument("--ports")
     ap.add_argument("--registry", help="the current registry (default: the host's, orgs.path)")
     ap.add_argument("--out", default=None, help="where the new registry is written (default: <home>.cog.json)")
