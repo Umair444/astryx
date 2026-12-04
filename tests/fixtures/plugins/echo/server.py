@@ -23,6 +23,27 @@ def record(path, body):
         f.write(json.dumps({"path": path, "body": body}) + "\n")
 
 
+def post_unix(sock, path, body, token):
+    import http.client
+    import socket as so
+
+    class C(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = so.socket(so.AF_UNIX, so.SOCK_STREAM)
+            self.sock.settimeout(20)
+            self.sock.connect(sock)
+
+    c = C("core")
+    c.request("POST", path, body=json.dumps(body), headers={"content-type": "application/json",
+                                                           "authorization": f"Bearer {token}"})
+    r = c.getresponse()
+    raw = r.read()
+    try:
+        return r.status, json.loads(raw or b"{}")
+    except ValueError:
+        return r.status, {"ok": False, "error": raw.decode(errors="replace")[:300]}
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -67,9 +88,13 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/test/inbound":           # the test's hand: no token (it is the "platform")
             ev = self.body()
+            tok = ev.pop("_token", TOKEN)
+            if STATE["inbound"].startswith("unix:"):  # core's socket (every real runtime)
+                code, got = post_unix(STATE["inbound"][5:], "/v1/inbound", ev, tok)
+                return self.reply(code, got)
             req = urllib.request.Request(STATE["inbound"], data=json.dumps(ev).encode(), method="POST",
                                          headers={"content-type": "application/json",
-                                                  "authorization": f"Bearer {ev.pop('_token', TOKEN)}"})
+                                                  "authorization": f"Bearer {tok}"})
             try:
                 with urllib.request.urlopen(req, timeout=20) as r:
                     return self.reply(r.status, json.loads(r.read() or b"{}"))
@@ -78,7 +103,7 @@ class H(BaseHTTPRequestHandler):
         if not self.authed():
             return
         b = self.body()
-        record(self.path, b)
+        record(self.path, {**b, "env_keys": sorted(os.environ)} if self.path == "/v1/configure" else b)
         if self.path == "/v1/configure":
             STATE["settings"], STATE["inbound"] = b.get("settings") or {}, b.get("inbound") or STATE["inbound"]
             return self.reply(200, {"ok": True})
@@ -112,6 +137,11 @@ if __name__ == "__main__":
         if os.path.exists(sock):
             os.unlink(sock)
         srv = UnixServer(sock, H)
+        ctl = os.path.join(DATA, "test-port")      # the test's hand: a loopback port, written where the test reads it
+        hand = TcpServer(("127.0.0.1", 0), H)
+        with open(ctl, "w") as f:
+            f.write(str(hand.server_address[1]))
+        threading.Thread(target=hand.serve_forever, daemon=True).start()
     else:
         srv = TcpServer(("127.0.0.1", int(os.environ.get("ECHO_PORT", "0"))), H)
         print(f"echo: listening on {srv.server_address[1]}", flush=True)

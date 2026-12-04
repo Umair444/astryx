@@ -10,6 +10,7 @@
   "astryx-whatsapp":    {"scope": "org", "port": 8477},
   "astryx-telegram":    {"scope": "org", "port": 8478},
   "astryx-arun":        {"scope": "org", "port": 8487},
+  "astryx-channels":    {"scope": "org", "port": 8486},
   "astryx-discord":     {"scope": "org", "port": 8479},
   "astryx-senses":      {"scope": "org", "port": 8460},
   "astryx-geoloc":      {"scope": "org", "port": 8766},

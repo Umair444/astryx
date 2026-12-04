@@ -113,10 +113,12 @@ def installed() -> dict[str, PluginProvider]:
     try:
         from astryx.core import channels
         from astryx.plugins import store
+        from astryx.plugins import runtime
         for e in store.read():
             c = channels.BY_NAME.get(e["id"])
-            if e.get("enabled") and e.get("endpoint") and c is not None and c.plugin:
-                out[c.name] = PluginProvider(c.name, Client(c.name, e["endpoint"], store.token_of(e["id"])), c.caps)
+            if e.get("enabled") and c is not None and c.plugin:
+                out[c.name] = PluginProvider(c.name, Client(c.name, runtime.endpoint_of(e), store.token_of(e["id"])),
+                                             c.caps)
     except Exception as ex:  # noqa: BLE001 — a broken plugin store never breaks the built-in channels
         print(f"providers: plugins not read ({type(ex).__name__}: {str(ex)[:120]})", flush=True)
     return out

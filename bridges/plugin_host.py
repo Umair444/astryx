@@ -46,7 +46,7 @@ from .providers import registry
 from .providers.plugin import Client, PluginError, PluginProvider, file_part
 
 from astryx.core import address, channels  # noqa: E402
-from astryx.plugins import manifest as M, store  # noqa: E402
+from astryx.plugins import manifest as M, runtime, store  # noqa: E402
 
 DSN = env("ASTRYX_DSN")
 PORT = int(env("ASTRYX_CHANNELS_PORT", "8486") or 8486)
@@ -73,7 +73,10 @@ class Lane:
     def __init__(self, entry: dict, ch: channels.Channel):
         self.entry, self.ch, self.name = entry, ch, ch.name
         self.token = store.token_of(ch.name)
-        self.client = Client(ch.name, entry["endpoint"], self.token)
+        self.endpoint = runtime.endpoint_of(entry)
+        self.kind = (entry["manifest"].get("runtime") or {}).get("type")
+        self.client = Client(ch.name, self.endpoint, self.token)
+        self.proc = None                           # a process plugin the host started
         self.caps = set(ch.caps)
         self.bold = M.MARKUPS.get(ch.markup, "")
         self.book = Book(ch.name)
@@ -99,8 +102,9 @@ class Lane:
     async def configure(self) -> None:
         """Hand the plugin every setting (secrets included) and where to post inbound: on start and after the owner
         configures it."""
-        await self.client.post("/v1/configure", settings=store.config_of(self.name),
-                               inbound=f"http://127.0.0.1:{PORT}/v1/inbound")
+        inbound = (f"http://127.0.0.1:{PORT}/v1/inbound" if self.endpoint.startswith("http")
+                   else runtime.inbound_of(self.entry))
+        await self.client.post("/v1/configure", settings=store.config_of(self.name), inbound=inbound)
 
     # ------------------------------------------------------------- progress
     async def _post(self, agent, chat, line):
@@ -360,7 +364,8 @@ def lanes_from_store() -> dict[str, Lane]:
     out = {}
     for e in store.read():
         c = channels.BY_NAME.get(e["id"])
-        if not (e.get("enabled") and e.get("endpoint") and c is not None and c.plugin):
+        rt = (e["manifest"].get("runtime") or {}).get("type")
+        if not (e.get("enabled") and (e.get("endpoint") or rt in M.RUNTIMES) and c is not None and c.plugin):
             continue
         out[c.name] = Lane(e, c)
     return out
@@ -399,6 +404,54 @@ async def watch_store(every: float = 2.0) -> None:
             return
 
 
+async def supervise(lane: Lane) -> None:
+    """A process plugin the host runs: started in its code folder, restarted with a backoff when it exits (a plugin
+    that keeps crashing is retried every 60 s at most, and its lane says error)."""
+    delay = 1.0
+    logf = runtime.data_dir(lane.name) / "plugin.log"
+    while True:
+        started = time.time()
+        try:
+            with open(logf, "ab") as log:
+                lane.proc = runtime.start_process(lane.entry, log=log)
+            print(f"channels: {lane.name} started (pid {lane.proc.pid})", flush=True)
+            while lane.proc.poll() is None:
+                await asyncio.sleep(1)
+            rc = lane.proc.returncode
+            lane.state = {"state": "error", "detail": f"the plugin exited ({rc})"}
+            print(f"channels: {lane.name} exited ({rc})", flush=True)
+        except Exception as e:  # noqa: BLE001
+            lane.state = {"state": "error", "detail": f"the plugin did not start ({type(e).__name__}: {str(e)[:160]})"}
+            print(f"channels: {lane.name} did not start: {e}", flush=True)
+        delay = 1.0 if time.time() - started > 60 else min(delay * 2, 60)
+        await asyncio.sleep(delay)
+
+
+def stop_process(lane: Lane) -> None:
+    p = lane.proc
+    if p is None or p.poll() is not None:
+        return
+    try:
+        os.killpg(p.pid, signal.SIGTERM)
+        p.wait(5)
+    except Exception:  # noqa: BLE001
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+async def serve_core_socket() -> None:
+    """The plugins' door to core on a unix socket (<plugins>/.core/core.sock): the same app, no network port."""
+    import uvicorn
+    sock = runtime.core_sock()
+    sock.parent.mkdir(parents=True, exist_ok=True)
+    sock.unlink(missing_ok=True)
+    server = uvicorn.Server(uvicorn.Config(app, uds=str(sock), lifespan="off", log_level="warning"))
+    server.install_signal_handlers = lambda: None   # the main server owns the signals
+    await server.serve()
+
+
 async def keep_configured(lane: Lane) -> None:
     """Configure the plugin until it takes it (a container may still be starting), then poll its setup state."""
     delay = 1.0
@@ -425,10 +478,12 @@ async def lifespan(_):
     LANES.clear()
     LANES.update(lanes_from_store())
     host_token()
-    tasks = [asyncio.create_task(watch_store())]
+    tasks = [asyncio.create_task(watch_store()), asyncio.create_task(serve_core_socket())]
     for lane in LANES.values():
         registry.providers()[lane.name] = PluginProvider(lane.name, lane.client, tuple(lane.caps))   # link replies
         await lane.book.refresh(pool)
+        if lane.kind == "process" and not lane.entry.get("endpoint"):
+            tasks.append(asyncio.create_task(supervise(lane)))
         tasks += [asyncio.create_task(lane.book.follow(pool)),
                   asyncio.create_task(listen(DSN, lane.claim, lane.deliver, lane.on_step)),
                   asyncio.create_task(keep_configured(lane))]
@@ -437,6 +492,7 @@ async def lifespan(_):
     for t in tasks:
         t.cancel()
     for lane in LANES.values():
+        stop_process(lane)
         await lane.client.aclose()
     await pool.close()
 
@@ -534,6 +590,7 @@ async def admin_configure(pid: str, req: Request):
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "lanes": {n: {"routes": len(l.routes()), "state": l.state.get("state"),
+    return {"ok": True, "lanes": {n: {"routes": len(l.routes()), "state": l.state.get("state"), "kind": l.kind,
+                                      "pid": l.proc.pid if l.proc is not None and l.proc.poll() is None else None,
                                       "jobs": sorted({a for a, _c in l.progress.jobs}) if l.progress else []}
                                   for n, l in LANES.items()}}

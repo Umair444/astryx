@@ -20,6 +20,7 @@ Exit 0 · 1 · 77 (no fixture database: P4 is not run)."""
 import json
 import os
 import shutil
+from types import SimpleNamespace as SimpleNS
 import socket
 import stat
 import subprocess
@@ -339,6 +340,78 @@ print(json.dumps({"row": r and [r.name, r.person, r.thread, r.plugin, list(r.cap
             arm("an install change restarts the host (systemd brings it back with the new table)", gone,
                 (tmp / "host.log").read_text()[-800:])
             db.close()
+
+            # ── P5 the process runtime: the host starts the plugin, both sides on unix sockets ─────────────────
+            print("P5 PROCESS RUNTIME")
+            from astryx.plugins import runtime as RT
+            b5 = tmp / "p5"
+            e5 = S.install(MAN, source="sideload", base=b5)
+            RT.unpack("echo", ECHO, b5)
+            S.configure("echo", {"greeting": "on a socket"}, b5)
+            S.set_enabled("echo", True, b5)
+            arm("the endpoint is the plugin's own socket, core's is the plugins' door",
+                RT.endpoint_of(e5, b5) == f"unix:{b5}/echo/run/plugin.sock"
+                and RT.inbound_of(e5, b5) == f"unix:{b5}/.core/core.sock")
+            data5 = b5 / "echo" / "data"
+            calls5 = data5 / "calls.jsonl"
+            hport5 = free_port()
+            env5 = {**env, "ASTRYX_PLUGINS_DIR": str(b5), "ASTRYX_CHANNELS_PORT": str(hport5)}
+            hlog5 = open(tmp / "host5.log", "w")
+            host5 = subprocess.Popen([sys.executable, "-m", "uvicorn", "bridges.plugin_host:app", "--host", "127.0.0.1",
+                                      "--port", str(hport5)], cwd=REPO, env=env5, stdout=hlog5, stderr=subprocess.STDOUT)
+            procs.append(host5)
+            H5 = f"http://127.0.0.1:{hport5}"
+
+            def calls5_of(path):
+                try:
+                    return [json.loads(l)["body"] for l in calls5.read_text().splitlines() if json.loads(l)["path"] == path]
+                except OSError:
+                    return []
+
+            conf5 = until(lambda: calls5_of("/v1/configure"), 30)
+            arm("the host started the plugin, and configured it over its socket with core's socket to post to",
+                bool(conf5) and conf5[-1]["inbound"] == f"unix:{b5}/.core/core.sock"
+                and conf5[-1]["settings"] == {"greeting": "on a socket"}, ((tmp / "host5.log").read_text()[-1500:], conf5))
+            keys = set(conf5[-1].get("env_keys", [])) if conf5 else {"?"}
+            arm("the plugin's environment is built from nothing: no DSN, no org key, no path into the engine",
+                not keys & {"ASTRYX_DSN", "ASTRYX_HOME", "PYTHONPATH", "ASTRYX_PLUGINS_DIR", "ASTRYX_TEST_DSN"}
+                and {"ASTRYX_PLUGIN_TOKEN", "ASTRYX_PLUGIN_SOCKET", "ASTRYX_INBOUND"} <= keys, sorted(keys))
+            port5 = until(lambda: (data5 / "test-port").is_file() and (data5 / "test-port").read_text().strip(), 10)
+            P5u = f"http://127.0.0.1:{port5}"
+            db = psycopg.connect(dsn, autocommit=True)
+            db.execute("UPDATE route SET agent='seed' WHERE channel='echo'")   # the same routes serve this host
+            time.sleep(4)
+            st, got = http("POST", f"{P5u}/test/inbound", {"event": "message", "chat": "g-team",
+                                                           "sender": {"id": "u9", "name": "Sam"}, "text": "over the socket"})
+            row = until(lambda: db.execute("SELECT from_agent FROM messages WHERE body LIKE 'Sam: over the socket%'")
+                        .fetchone(), 10)
+            arm("inbound through core's socket is a wire row", st == 200 and row is not None and row[0] == "ec-u9",
+                (st, got, row))
+            mid5 = db.execute("INSERT INTO messages (from_agent, from_org, to_agent, to_org, thread, intent, body, status) "
+                              "VALUES ('seed', 'local', 'owner', 'local', 'ec:g-team', 'chat', 'socket reply', 'pending') "
+                              "RETURNING id").fetchone()[0]
+            got5 = until(lambda: [c for c in calls5_of("/v1/send") if "socket reply" in (c.get("text") or "")], 15)
+            arm("an outbound row reaches the plugin over its socket", bool(got5), calls5_of("/v1/send"))
+            pid5 = http("GET", f"{H5}/health")[1].get("lanes", {}).get("echo", {}).get("pid")
+            if pid5:
+                os.kill(pid5, 9)
+            back = until(lambda: (http("GET", f"{H5}/health")[1].get("lanes", {}).get("echo", {}).get("pid") or pid5)
+                         != pid5, 20)
+            arm("a plugin that dies is started again", bool(pid5) and back, pid5)
+            last = http("GET", f"{H5}/health")[1].get("lanes", {}).get("echo", {}).get("pid")
+            host5.terminate()
+            host5.wait(10)
+
+            def dead(pid):
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    return True
+                return Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z"   # a zombie of a gone parent
+
+            arm("the host's stop stops its plugins", bool(last) and until(lambda: dead(last), 10), last)
+            db.close()
+            del mid5
         finally:
             for p in procs:
                 if p.poll() is None:
@@ -353,5 +426,84 @@ finally:
         print("host log:\n" + (tmp / "host.log").read_text()[-3000:])
     shutil.rmtree(tmp, ignore_errors=True)
 
-print(f"{'PASS' if not fails else 'FAIL'}: channel plugins phase 1 ({len(fails)} failing)")
+# ── P6 the container runtime's command (no docker run here: the argv and its env file) ─────────────────────────
+print("P6 CONTAINER COMMAND")
+from astryx.plugins import runtime as RT  # noqa: E402
+cm = variant(runtime={"type": "container", "image": "ghcr.io/acme/echo:1.2", "digest": "sha256:" + "a" * 64, "port": 8080,
+                      "memory": "128m", "cpus": 0.25})
+b6 = Path(tempfile.mkdtemp(prefix="plugins6."))
+try:
+    e6 = S.install(cm, base=b6)
+    argv = RT.docker_argv("u1-abc", e6, b6, uid="1000:1000", env_file="/run/x.env")
+    joined = " ".join(argv)
+    tok6 = S.token_of("echo", b6)
+    arm("pinned by digest, the tag dropped", argv[-1] == "ghcr.io/acme/echo@sha256:" + "a" * 64, argv[-1])
+    arm("read-only, every capability dropped, no new privileges", "--read-only" in argv and "--cap-drop ALL" in joined
+        and "--security-opt no-new-privileges" in joined)
+    arm("its caps: the manifest's memory and cpus, a pids limit", "--memory 128m" in joined and "--cpus 0.25" in joined
+        and "--pids-limit 256" in joined)
+    vols = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
+    arm("its only mounts: its data folder and core's socket folder",
+        vols == [f"{b6}/echo/data:/data", f"{b6}/.core:/run/astryx"], vols)
+    arm("one network per company, named for it; labelled for pause and delete",
+        "--network ax-u1-abc-net" in joined and "--label astryx.org=u1-abc" in joined and "--name ax-u1-abc-echo" in joined)
+    arm("the token is never on the command line (it goes in the env file)", tok6 not in joined
+        and f"ASTRYX_PLUGIN_TOKEN={tok6}" in RT.docker_env(e6, b6))
+    arm("a registry's port survives the tag drop", RT.image_name("reg.local:5000/a/b:9") == "reg.local:5000/a/b")
+    rel = S.install(MAN, base=b6)
+    try:
+        RT.docker_argv("u1-abc", rel, b6)
+        arm("a process plugin has no container command", False, "built one")
+    except S.Invalid:
+        arm("a process plugin has no container command", True)
+    # the root tool judges the same manifest again, with the system python (its heredoc, run here as is)
+    tool = (REPO / "devtools" / "cog" / "astryx-org").read_text()
+    judge = tool.split('spec=$(python3 - "$base" "$pid" "$envf" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+
+    def root_judge(base, pid):
+        envf = Path(tempfile.mkstemp()[1])
+        r = subprocess.run(["python3", "-c", judge, str(base), pid, str(envf)], capture_output=True, text=True, timeout=30)
+        got = envf.read_text()
+        envf.unlink()
+        return r.returncode, r.stdout.strip(), r.stderr.strip(), got
+
+    S.set_enabled("echo", True, b6)
+    rc, out, err, envtxt = root_judge(b6, "echo")
+    arm("the root tool refuses a process plugin as a container", rc == 2 and "not a container" in err, (rc, out, err))
+    S.install(cm, base=b6)
+    rc, out, err, envtxt = root_judge(b6, "echo")
+    arm("the root tool's judgment: the same pinned reference and caps as docker_argv",
+        rc == 0 and out == f"ghcr.io/acme/echo@sha256:{'a' * 64} 128m 0.25", (rc, out, err))
+    arm("…and the token only in its env file", f"ASTRYX_PLUGIN_TOKEN={S.token_of('echo', b6)}" in envtxt
+        and S.token_of("echo", b6) not in out)
+    raw6 = json.loads((b6 / "installed.json").read_text())
+    raw6["plugins"][0]["manifest"]["runtime"]["image"] = "evil; rm -rf /"
+    (b6 / "installed.json").write_text(json.dumps(raw6))
+    rc, out, err, _ = root_judge(b6, "echo")
+    arm("…a hand-edited image is refused there too", rc == 2 and "bad image" in err, (rc, err))
+    S.install(cm, base=b6)
+    shutil.rmtree(b6 / "echo" / "data")
+    os.symlink("/etc", b6 / "echo" / "data")
+    rc, out, err, _ = root_judge(b6, "echo")
+    arm("…and a data folder that is a link is refused (no mount points elsewhere)", rc == 2 and "a link" in err, (rc, err))
+    os.unlink(b6 / "echo" / "data")
+    os.environ["ASTRYX_ORG_TOOL"] = "echo"
+    import asyncio
+    import importlib
+    import astryx.cog_life as life
+    importlib.reload(life)
+    said = asyncio.run(life.Life.plugin(SimpleNS(), "up", "u1-abc", "echo")) if hasattr(life, "Life") else ""
+    arm("cog_life asks the root tool: plugin up <key> <id>", said.strip() == "plugin up u1-abc echo", said)
+    evil = tempfile.mkdtemp(prefix="plugsrc.")
+    os.symlink("/etc/passwd", os.path.join(evil, "passwd"))
+    try:
+        RT.unpack("echo", Path(evil), b6)
+        arm("unpack refuses a link out of the plugin", False, "copied")
+    except S.Invalid:
+        arm("unpack refuses a link out of the plugin", True)
+    shutil.rmtree(evil, ignore_errors=True)
+finally:
+    shutil.rmtree(b6, ignore_errors=True)
+
+print(f"{'PASS' if not fails else 'FAIL'}: channel plugins ({len(fails)} failing)")
 sys.exit(1 if fails else 0)

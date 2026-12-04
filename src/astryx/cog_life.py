@@ -359,6 +359,13 @@ class Life:
                 print(f"cog_life: {cmd} {r['key']}: {e}", file=sys.stderr)
             await asyncio.sleep(gap_s)
 
+    async def plugin(self, sub: str, key: str, pid: str = "") -> str:
+        """A company's channel plugin through the root tool: `up` (its container, judged again by the tool), `down`,
+        `logs`, or `host` (its astryx-channels unit, made if absent: a process plugin needs only that)."""
+        if sub not in ("up", "down", "logs", "host"):
+            raise LifeError(f"plugin {sub}: up, down, logs or host")
+        return await tool("plugin", sub, key, *([pid] if pid else []), timeout=600)
+
     async def remove(self, key: str) -> None:
         self.busy.add(key)
         try:

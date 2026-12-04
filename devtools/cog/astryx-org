@@ -10,6 +10,9 @@
 #   astryx-org login  <key>                                                  replace its Claude login (stdin)
 #   astryx-org start  <key> | pause <key> | stop <key> | delete <key>   (start also wakes a paused org)
 #   astryx-org running                                                       the keys whose services are up
+#   astryx-org plugin up|down|logs <key> <id> | plugin host <key>          a channel plugin's container (its
+#                                                    manifest read from the org's plugins/installed.json, judged
+#                                                    again here); host: the org's astryx-channels unit, made if absent
 #
 # An org is astryx's own shape (devtools/cog_add_org.py): a role and a row in the cog's one database (SHARED_DB), a HOME under /srv/orgs, a registry entry, its
 # units (observatory-org, canvas, arun bridge, pulse). Its agents run on arun as tenant <key>, on the login given here
@@ -44,7 +47,92 @@ as_astryx() { sudo -u astryx -H env PATH=/usr/local/bin:/usr/bin:/bin ARUN_HOME=
 arun_sql() { docker exec -i "$PG" psql -U "$PG_ROLE" -d arun -qAt -v ON_ERROR_STOP=1 "$@"; }
 org_user() { echo "ax-$1"; }
 org_dirs() { echo "$ORGS/$1 $ARUN_SRV/workspaces/$1 $ARUN_SRV/homes/$1"; }
-units_of() { echo "astryx-observatory-org@$1 astryx-canvas@$1 astryx-arun@$1 astryx-pulse@$1.timer"; }
+units_of() {   # astryx-channels@ only once made (orgs from before the plugin host have none until `plugin host`)
+  echo "astryx-observatory-org@$1 astryx-canvas@$1 astryx-arun@$1 astryx-pulse@$1.timer"
+  [ ! -f "/etc/systemd/system/astryx-channels@$1.service" ] || echo "astryx-channels@$1"
+}
+valid_plugin() { [[ $1 =~ ^[a-z][a-z0-9-]{1,30}[a-z0-9]$ ]] || die "bad plugin id"; }   # plugins/manifest.py ID
+containers_of() { docker ps -aq --filter "label=astryx.org=$1" 2>/dev/null || true; }
+
+plugin_container() {  # plugin_container <key> <id>: (re)start its container, everything judged here, not trusted
+  local key=$1 pid=$2 base="$ORGS/$1/plugins" envf
+  envf=$(mktemp); trap 'rm -f "$envf"' RETURN
+  # the manifest and the token from files the org's services write: read by the system python, every value checked
+  # again, every path resolved and required to be the plugin's own (no link may point a mount elsewhere)
+  local spec; spec=$(python3 - "$base" "$pid" "$envf" <<'PY'
+import json, os, re, sys
+base, pid, envf = sys.argv[1:]
+def die(m): print(m, file=sys.stderr); sys.exit(2)
+rows = json.load(open(os.path.join(base, "installed.json"))).get("plugins", [])
+e = next((r for r in rows if r.get("id") == pid), None) or die("not installed")
+if not e.get("enabled"): die("not enabled")
+m = e.get("manifest") or {}
+rt = m.get("runtime") or {}
+if m.get("id") != pid or rt.get("type") != "container": die("not a container plugin")
+img, dig = str(rt.get("image", "")), str(rt.get("digest", ""))
+if not re.fullmatch(r"[a-z0-9][a-z0-9._/-]{0,200}(?::[A-Za-z0-9._-]{1,128})?", img): die("bad image")
+if not re.fullmatch(r"sha256:[0-9a-f]{64}", dig): die("bad digest")
+head, _, last = img.rpartition("/")
+ref = (head + "/" if head else "") + last.split(":")[0] + "@" + dig
+mem = str(rt.get("memory") or "256m")
+if not re.fullmatch(r"[1-9][0-9]{0,5}[mg]", mem): die("bad memory")
+cpus = rt.get("cpus") or 0.5
+if not isinstance(cpus, (int, float)) or not 0 < cpus <= 4: die("bad cpus")
+for d in (os.path.join(base, pid, "data"), os.path.join(base, ".core")):
+    os.makedirs(d, exist_ok=True)
+    if os.path.realpath(d) != os.path.abspath(d): die(f"{d}: a link")
+tok = json.load(open(os.path.join(base, pid, "secrets.json"))).get("token", "")
+if not re.fullmatch(r"[A-Za-z0-9_-]{20,100}", tok): die("bad token")
+with open(envf, "w") as f:
+    f.write(f"ASTRYX_PLUGIN_ID={pid}\nASTRYX_PLUGIN_TOKEN={tok}\nASTRYX_PLUGIN_DATA=/data\n"
+            "ASTRYX_PLUGIN_SOCKET=/data/plugin.sock\nASTRYX_INBOUND=unix:/run/astryx/core.sock\n")
+print(ref, mem, cpus)
+PY
+) || die "plugin $pid: refused"
+  local ref mem cpus; read -r ref mem cpus <<<"$spec"
+  local uid; uid=$(stat -c %u:%g "$base/$pid/data")       # the services' user: the sockets are theirs to open
+  docker network inspect "ax-$key-net" >/dev/null 2>&1 || docker network create --label "astryx.org=$key" "ax-$key-net" >/dev/null
+  docker rm -f "ax-$key-$pid" >/dev/null 2>&1 || true
+  docker run -d --name "ax-$key-$pid" --label "astryx.org=$key" --label "astryx.plugin=$pid" \
+    --restart unless-stopped --network "ax-$key-net" --user "$uid" \
+    --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges \
+    --memory "$mem" --cpus "$cpus" --pids-limit 256 \
+    -v "$base/$pid/data:/data" -v "$base/.core:/run/astryx" --env-file "$envf" "$ref" >/dev/null
+}
+
+channels_unit() {  # channels_unit <key>: the org's astryx-channels@ unit, made once (a port from its block) and running
+  local key=$1 h="$ORGS/$1"
+  if [ ! -f "/etc/systemd/system/astryx-channels@$key.service" ]; then
+    local p; p=$(python3 - "$REG" "$key" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); o = d["orgs"][sys.argv[2]]; pp = o.setdefault("ports", {})
+if "astryx-channels" not in pp:
+    pp["astryx-channels"] = pp["astryx-observatory-org"] + 3     # the org's block: obs, canvas, arun, channels
+    json.dump(d, open(sys.argv[1], "w"), indent=1)
+print(pp["astryx-channels"])
+PY
+)
+    cp "$REG" "$DRAFT"; chown astryx:astryx "$DRAFT"
+    render_units "$key"
+    [ -f "$ENGINE/units/astryx-channels@$key.service" ] || die "no astryx-channels unit rendered for $key"
+    ( cd "$ENGINE" && ASTRYX_HOME="$h" scripts/deploy.sh units >/dev/null ) || die "unit install failed"
+    systemctl daemon-reload
+    echo "channels unit for $key on port $p"
+  fi
+  systemctl enable --now "astryx-channels@$key" >/dev/null 2>&1
+}
+
+render_units() {  # render_units <key>: init.sh units from a copy of the registry that carries the arun bridge's port
+  local key=$1 h="$ORGS/$1"
+  local p_arun; p_arun=$(python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['orgs'][sys.argv[2]]['ports']; print(o['astryx-observatory-org'] + 2)" "$REG" "$key")
+  python3 - "$REG" "$key" "$p_arun" > /srv/cog/registry.render.json <<'PY'
+import json, sys
+p, k, port = sys.argv[1:]; d = json.load(open(p)); d["orgs"][k].setdefault("ports", {})["astryx-arun"] = int(port)
+print(json.dumps(d, indent=1))
+PY
+  chown astryx:astryx /srv/cog/registry.render.json
+  ( cd "$ENGINE" && as_astryx env ASTRYX_COG_REGISTRY=/srv/cog/registry.render.json ASTRYX_HOME="$h" ./init.sh units >/dev/null 2>&1 ) || die "units failed"
+}
 
 stop_units() {
   # an observatory waits for every open browser connection to close (systemd allows it 90 s); a visitor's tab is one,
@@ -193,15 +281,15 @@ c = cogauth.cog_or_refuse(); conn = psycopg.connect(cogauth.store_dsn(c['home'])
 import json, sys
 used = {p for o in json.load(open(sys.argv[1]))["orgs"].values() for p in o.get("ports", {}).values()}
 base, n = int(sys.argv[2]), 1
-while any(base + 10 * n + i in used for i in range(3)): n += 1
+while any(base + 10 * n + i in used for i in range(4)): n += 1
 print(n)
 PY
 )
-  p_obs=$((PORT_BASE + 10 * n)); p_can=$((p_obs + 1)); p_arun=$((p_obs + 2))
+  p_obs=$((PORT_BASE + 10 * n)); p_can=$((p_obs + 1)); p_arun=$((p_obs + 2)); p_ch=$((p_obs + 3))
   # 3. astryx's own provisioner: database, HOME, .env, triggers, the registry (to the draft; installed below)
   ( cd "$ENGINE" && as_astryx venv/bin/python devtools/cog_add_org.py "$key" --home "$h" --name "$oname" \
       --owner "$email" --primary-key hq --registry "$REG" --out "$DRAFT" ${SHARED_DB:+--shared "$SHARED_DB"} \
-      --ports "astryx-observatory-org=$p_obs,astryx-canvas=$p_can" >/dev/null ) || die "cog_add_org failed"
+      --ports "astryx-observatory-org=$p_obs,astryx-canvas=$p_can,astryx-channels=$p_ch" >/dev/null ) || die "cog_add_org failed"
   install -m 644 "$DRAFT" "$REG"
   host_setup
   # 3b. its Linux user: no login, no home of its own (HOME is the harness's), only the shared group besides its own
@@ -230,13 +318,7 @@ PY
   # 6. its units. astryx main disagrees with itself on the arun bridge's port: init.sh's units() requires it in the
   # registry, channel/home.mjs refuses a registry that has it. So units are rendered from a copy that has it (org units
   # don't bake the registry path), and the live registry never carries it.
-  python3 - "$REG" "$key" "$p_arun" > /srv/cog/registry.render.json <<'PY'
-import json, sys
-p, k, port = sys.argv[1:]; d = json.load(open(p)); d["orgs"][k].setdefault("ports", {})["astryx-arun"] = int(port)
-print(json.dumps(d, indent=1))
-PY
-  chown astryx:astryx /srv/cog/registry.render.json
-  ( cd "$ENGINE" && as_astryx env ASTRYX_COG_REGISTRY=/srv/cog/registry.render.json ASTRYX_HOME="$h" ./init.sh units >/dev/null 2>&1 ) || die "units failed"
+  render_units "$key"
   grep -q -- "--port $p_arun" "$ENGINE/units/astryx-arun@$key.service" || die "arun bridge unit has no port $p_arun"
   ( cd "$ENGINE" && ASTRYX_HOME="$h" scripts/deploy.sh units >/dev/null ) || die "unit install failed"
   systemctl daemon-reload
@@ -309,12 +391,14 @@ stop)
   valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"
   arun_sql -c "UPDATE rt.agent SET stopped_at = now() WHERE tenant = '$key' AND stopped_at IS NULL" >/dev/null
   stop_units $(units_of "$key")
+  c=$(containers_of "$key"); [ -z "$c" ] || docker stop $c >/dev/null 2>&1 || true   # its plugins' containers
   pkill -KILL -u "$(org_user "$key")" 2>/dev/null || true   # its agents' processes (arun opens new ones on wake)
   echo "stopped $key"
   ;;
 start)
   valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"
   systemctl start $(units_of "$key")
+  c=$(containers_of "$key"); [ -z "$c" ] || docker start $c >/dev/null 2>&1 || true
   arun_sql -c "UPDATE rt.agent SET stopped_at = NULL WHERE tenant = '$key'" >/dev/null
   rm -f "$ORGS/$key/var/paused"
   echo "started $key"
@@ -325,6 +409,8 @@ delete)
   systemctl disable --now "astryx-arun-sync@$key.path" >/dev/null 2>&1 || true
   systemctl disable $(units_of "$key") >/dev/null 2>&1 || true
   stop_units $(units_of "$key")
+  c=$(containers_of "$key"); [ -z "$c" ] || docker rm -f $c >/dev/null 2>&1 || true
+  docker network rm "ax-$key-net" >/dev/null 2>&1 || true
   sleep 3
   rm -f /etc/systemd/system/astryx-*@"$key".* "$ENGINE"/units/astryx-*@"$key".*
   systemctl daemon-reload
@@ -371,5 +457,16 @@ running)
   systemctl list-units --no-legend --state=active 'astryx-observatory-org@*' | awk '{print $1}' \
     | sed -n 's/^astryx-observatory-org@\(.*\)\.service$/\1/p'
   ;;
-*) die "usage: create|login|model|start|pause|stop|delete <key> | refresh | running" ;;
+plugin)
+  sub=$key; key=${2:-}; pid=${3:-}
+  valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"
+  case "$sub" in
+    host) channels_unit "$key"; echo "channels $key" ;;
+    up) valid_plugin "$pid"; channels_unit "$key"; plugin_container "$key" "$pid"; echo "plugin up $key $pid" ;;
+    down) valid_plugin "$pid"; docker rm -f "ax-$key-$pid" >/dev/null 2>&1 || true; echo "plugin down $key $pid" ;;
+    logs) valid_plugin "$pid"; docker logs --tail 200 "ax-$key-$pid" 2>&1 | tail -c 65536 ;;
+    *) die "usage: plugin up|down|logs <key> <id> | plugin host <key>" ;;
+  esac
+  ;;
+*) die "usage: create|login|model|start|pause|stop|delete <key> | plugin … | refresh | running" ;;
 esac

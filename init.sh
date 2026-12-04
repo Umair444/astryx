@@ -366,6 +366,23 @@ Environment=ASTRYX_HOME=$ORGH
 WantedBy=multi-user.target
 EOF
 
+  # the channel plugins' one host (bridges/plugin_host.py): every org has it; with no plugin installed it serves none
+  _uw astryx-channels service && cat > "$_UF" <<EOF
+[Unit]
+Description=astryx channels — the company's channel plugins on the wire
+After=network.target docker.service
+[Service]
+WorkingDirectory=$PWD
+ExecStart=${UEXEC}$PWD/venv/bin/uvicorn bridges.plugin_host:app --host 127.0.0.1 --port ${_UP:-8486}
+Restart=always
+RestartSec=2
+User=$USER
+Environment=ASTRYX_HOME=$ORGH
+Environment=ASTRYX_CHANNELS_PORT=${_UP:-8486}
+[Install]
+WantedBy=multi-user.target
+EOF
+
   # ── 3. senses — one service per present sense (module + a grant) ─────────────
   # A sense is inbound PERCEPTION → org STATE, not the wire. Its presence signal is
   # its MODULE + a charter GRANT (NOT a routes file — a sense never routes to the

@@ -23,7 +23,7 @@ const real = p => { try { return realpathSync(p) } catch { return resolvePath(p)
 // and the COG-scoped ports no org may take are src/astryx/data/org_units.json's; they are LITERALS here because this
 // file also runs from the plugin's cache with no src/ beside it. tests/test_org_registry_parity.py pins both to the
 // data file, so the two readers can't drift.
-export const ORG_PORT_STEMS = ['astryx-whatsapp', 'astryx-telegram', 'astryx-discord', 'astryx-senses', 'astryx-geoloc',
+export const ORG_PORT_STEMS = ['astryx-whatsapp', 'astryx-channels', 'astryx-telegram', 'astryx-discord', 'astryx-senses', 'astryx-geoloc',
   'astryx-ear', 'astryx-growbot', 'astryx-observatory-org', 'astryx-canvas']
 export const COG_PORTS = [8090, 8845]
 
