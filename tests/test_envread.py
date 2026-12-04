@@ -175,6 +175,12 @@ EXEMPT = {
         "the secret HARVESTER, not a config reader: it takes EVERY pair (duplicates, `export `, quoted) so a value no "
         "reader takes is still guarded, and a non-UTF-8 .env raises there, which fails the guard closed",
     ("devtools/cog_add_org.py", "make_home"): "a WRITER: creates a new org's .env (O_EXCL, 0600); it reads nothing",
+    ("devtools/cog/tools/moltbook/server.py", "_key"):
+        "a root-owned tool copy (/opt/astryx-tools) run without the engine on its path: reads its ONE key, "
+        "MOLTBOOK_API_KEY, from the org's .env; never another key, never printed",
+    ("devtools/cog/tools/moltbook/server.py", "_keep_key"):
+        "rewrites the org's .env IN PLACE, on purpose: a playground org's .env carries ACLs for the org's own Linux user "
+        "and the services, which config._write_env's replace-by-rename would drop; it touches only MOLTBOOK_API_KEY",
     ("devtools/branch_check_prep.py", "write_env"):
         "a WRITER: generates the sandbox's .env from read_env()'s values (ENV_ALLOW) and returns its path",
     ("devtools/branch_check.py", "run"):
