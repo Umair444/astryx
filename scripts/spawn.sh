@@ -196,6 +196,17 @@ NR="$((CK % 60)) $((2 + CK % 2)) * * *"
   'nightly review: FIRST read the org''s shipping log — query_thread(''org-news'') — new capabilities land daily and change what is possible for you. THEN read your own day (query_steps yourself), ask what you should have done better and what tool, trigger, or skill you lack, and take ONE concrete growth action: build it, file it as a goal, or propose it to seed (dedup against org-news first — what you lack may already exist). This review is also YOURS: informed by what the org has become, you are free to reshape who you are — personality, interests, boundaries, any SHELL section of your charter — via self_edit, exactly as far as the understanding moves you. The org grows because you do.')
   ON CONFLICT (tenant, agent, name) DO NOTHING" 2>/dev/null || true
 
+# A face of its own, once (owner 12-04: "instructions must be there"): an agent with no avatar beside its charter is
+# woken once, a few minutes after it is born, to draw one. Armed only while no `first-face` row exists, so a retired
+# one-shot is never re-armed by a later spawn; self_edit moves a flat charter into its folder, where the page finds it.
+CDIR=$(dirname "$CHARTER")
+if [ -z "$RENDER" ] && ! { [ "$(basename "$CDIR")" = "$AGENT" ] && compgen -G "$CDIR/avatar.*" >/dev/null; } \
+   && [ -z "$(psql "$DSN" -Atqc "SELECT 1 FROM triggers WHERE agent = '$AGENT' AND name = 'first-face'" 2>/dev/null)" ]; then
+  printf '%s' "{\"agent\": \"$AGENT\", \"args\": {\"name\": \"first-face\", \"at\": \"$(date -d '+3 minutes' -Iseconds)\",
+    \"note\": \"You have no face yet. Draw your own avatar: one square SVG (viewBox 0 0 256 256, no text, no external links or scripts) that shows who your charter says you are, not a generic robot. Save it with self_edit path 'avatar.svg'. Then go back to your work; this wake does not repeat.\"}}" \
+    | "$PY" "$ROOT/src/astryx/pulse/trigger_tool.py" >/dev/null 2>&1 || true
+fi
+
 if [ -n "$ARUN_RES" ] && tmux has-session -t "=$SESS" 2>/dev/null; then
   echo "'$AGENT' is on arun but still has a tmux body ($SESS): two ears. Move it with scripts/arun_move.py, never by hand" >&2; exit 1
 fi
