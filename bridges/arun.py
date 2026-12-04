@@ -185,9 +185,11 @@ def _ear_cmd(name: str):
 
 
 async def rest_watch(tick_s: float = 2):
-    """A resting resident's mail (see the module's residents): rows to it pending past REST_AFTER_S go out through its
-    ear run once, at most every REST_GAP_S per agent. Never while the company is paused (var/paused): its mail waits."""
+    """A resting resident's mail (see the module's residents): rows to it pending past REST_AFTER_S, and steps of the
+    agents it watches (subscriptions), go out through its ear run once, at most every REST_GAP_S per agent. Never while
+    the company is paused (var/paused): its mail waits."""
     last: dict[str, float] = {}
+    step_seen: dict[str, int] = {}
     keep = config.get("ASTRYX_RESIDENT_KEEP", "") or "forever"
     rs = sorted(RESIDENTS) if keep != "forever" else []      # a resident kept forever never rests: its ear is live
     while rs:
@@ -198,14 +200,27 @@ async def rest_watch(tick_s: float = 2):
             due = [r["to_agent"] for r in await pool.fetch(
                 "SELECT DISTINCT to_agent FROM messages WHERE status='pending' AND to_org='local' "
                 "AND to_agent = ANY($1::text[]) AND ts < now() - make_interval(secs => $2)", rs, REST_AFTER_S)]
+            # a watcher whose watched agent made a matching step since its last run (its ear, if resting, heard none;
+            # a live ear's copy and the run's are the same rt message: one key). The first look only sets the mark.
+            top = await pool.fetchval("SELECT coalesce(max(id), 0) FROM steps")
+            for r in await pool.fetch(
+                    "SELECT s.watcher, max(t.id) AS hi FROM subscriptions s JOIN steps t ON t.agent = s.target "
+                    "WHERE s.active AND s.watcher = ANY($1::text[]) AND t.id > $2 AND t.agent <> s.watcher "
+                    "AND (s.filter = 'all' OR t.kind = ANY(string_to_array(s.filter, ','))) GROUP BY 1",
+                    rs, min(step_seen.values(), default=top)):
+                if r["hi"] > step_seen.get(r["watcher"], top):
+                    due.append(r["watcher"])
+            for name in rs:
+                step_seen.setdefault(name, top)
         except Exception as ex:  # noqa: BLE001 — the database blinked: next tick
             log.warning("arun: rest_watch: %s", ex)
             continue
-        for name in due:
+        for name in dict.fromkeys(due):
             now = asyncio.get_running_loop().time()
             if now - last.get(name, -REST_GAP_S) < REST_GAP_S:
                 continue
             last[name] = now
+            step_seen[name] = await pool.fetchval("SELECT coalesce(max(id), 0) FROM steps")
             spec = _ear_cmd(name)
             if spec is None:
                 log.warning("arun: %s rests with mail pending, but its home has no astryx ear to run", name)

@@ -724,6 +724,10 @@ async function maybePushStep(payload) {
   // step's content under a subscription to someone else (defense in depth, a4 #22117).
   const r = await pool.query(`SELECT * FROM steps WHERE id=$1 AND agent=$2`, [id, agent])
   const s = r.rows[0]; if (!s) return
+  await pushStep(s)
+}
+
+async function pushStep(s) {
   const params = { content: s.content.slice(0, 1500), meta: { kind: 'step', agent: s.agent, step_kind: s.kind, step_id: String(s.id) } }
   if (EAR === 'arun') {
     await hubSend(AGENT, params, `axs-${AGENT}-${s.id}`, null).catch(e => console.error(`[channel] ear=arun: step ${s.id} not sent: ${e.message}`))
@@ -731,6 +735,7 @@ async function maybePushStep(payload) {
   }
   await mcp.notification({ method: 'notifications/claude/channel', params })
 }
+const watched = (s) => subs.some(x => x.target === s.agent && (x.filter === 'all' || x.filter.split(',').includes(s.kind)))
 
 // ── a wake delivered into a void is lost FOREVER, so recover it at spawn ────────────
 // `delivered` is set by the EAR, not by the body: deliverMessage() flips the row the
@@ -905,6 +910,15 @@ if (process.env.ASTRYX_EAR_ONCE === '1') {
   if (EAR !== 'arun') { console.error('[channel] ASTRYX_EAR_ONCE needs ASTRYX_EAR=arun'); process.exit(2) }
   const q = `SELECT id FROM messages WHERE to_agent=$1 AND to_org='local' AND status='pending' ORDER BY id`
   for (const row of (await pool.query(q, [AGENT])).rows) await deliverViaArun(row.id)
+  // the watched agents' recent steps too (a resting watcher's ear heard none of them): keyed as the live ear keys them
+  // (axs-<agent>-<step>), so a step the live ear already sent is the same rt message, never a second one
+  await refreshSubs()
+  const win = Number(process.env.ASTRYX_EAR_ONCE_STEPS_S) || 120
+  if (subs.length) {
+    const st = await pool.query(`SELECT * FROM steps WHERE agent = ANY($1::text[]) AND agent <> $2
+                                  AND ts > now() - make_interval(secs => $3) ORDER BY id`, [subs.map(x => x.target), AGENT, win])
+    for (const s of st.rows) if (watched(s)) await pushStep(s)
+  }
   const left = (await pool.query(q, [AGENT])).rows.length
   await pool.end()
   process.exit(left ? 1 : 0)
