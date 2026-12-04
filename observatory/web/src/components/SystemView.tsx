@@ -16,9 +16,10 @@ export default function SystemView() {
     const kept = localStorage.getItem('sys_sqlHidden')
     return kept === null ? matchMedia(PHONE_SHELL).matches : kept === '1'
   })
+  // stored on a tap only: a default written back would read as the reader's choice on every later visit
+  const foldSql = (v: boolean) => { setSqlHidden(v); localStorage.setItem('sys_sqlHidden', v ? '1' : '0') }
   const [monHidden, setMonHidden] = useState(() => localStorage.getItem('sys_monHidden') === '1')
   useEffect(() => { localStorage.setItem('sys_monH', String(topH)) }, [topH])
-  useEffect(() => { localStorage.setItem('sys_sqlHidden', sqlHidden ? '1' : '0') }, [sqlHidden])
   useEffect(() => { localStorage.setItem('sys_monHidden', monHidden ? '1' : '0') }, [monHidden])
 
   // pointer events, so a finger drags the split too (mouse events alone left a touch screen with a fixed split)
@@ -71,7 +72,7 @@ export default function SystemView() {
             <button onClick={() => setMonHidden(true)} title="hide monitor" aria-label="hide the monitor" className="w-8 h-7 pointer-coarse:w-10 pointer-coarse:h-10 grid place-items-center text-[11px] text-ink-mute hover:text-ink">
               ▲
             </button>
-            <button onClick={() => setSqlHidden(true)} title="hide SQL workbench" aria-label="hide the SQL workbench" className="w-8 h-7 pointer-coarse:w-10 pointer-coarse:h-10 grid place-items-center text-[11px] text-ink-mute hover:text-ink">
+            <button onClick={() => foldSql(true)} title="hide SQL workbench" aria-label="hide the SQL workbench" className="w-8 h-7 pointer-coarse:w-10 pointer-coarse:h-10 grid place-items-center text-[11px] text-ink-mute hover:text-ink">
               ▼
             </button>
           </div>
@@ -80,13 +81,13 @@ export default function SystemView() {
 
       {sqlHidden ? (
         <button
-          onClick={() => setSqlHidden(false)}
+          onClick={() => foldSql(false)}
           className="shrink-0 h-8 pointer-coarse:h-11 border-t border-line text-[10.5px] uppercase tracking-[0.2em] text-ink-mute hover:text-ink hover:bg-deck-3/40 transition-colors max-[62em]:text-left max-[62em]:pl-4"
         >
           ▴ show the SQL workbench
         </button>
       ) : (
-        // below the shell breakpoint the Ask Vega pill floats over the bottom right: the workbench's Run row sits above it
+        // below the shell breakpoint (62em = ui/shell.ts SHELL_PX; a class can't interpolate it) the Ask Vega pill floats over the bottom right: the workbench's Run row sits above it
         <div className="flex-1 min-h-0 bg-deck-2/60 backdrop-blur-xl max-[62em]:pb-16">
           <SqlView />
         </div>

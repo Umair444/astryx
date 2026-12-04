@@ -39,7 +39,7 @@ function safeBottom(): number {                        // env(safe-area-inset-bo
 export function place(vw: number, vh: number, vegaUp: boolean): Spot {
   const phone = vw < SHELL_PX
   const size = phone ? 48 : 56
-  const comp = [...document.querySelectorAll<HTMLElement>('main .ws-composer, main [data-composer]')]
+  const comp = [...document.querySelectorAll<HTMLElement>('main .ws-composer, main [data-wire-composer]')]
     .map((el) => ({ el, r: el.getBoundingClientRect() }))
     .find(({ r }) => r.width > 0 && r.bottom > vh - 240 && r.top < vh)
   if (comp) {
@@ -64,7 +64,7 @@ export function place(vw: number, vh: number, vegaUp: boolean): Spot {
   // blob rests by the button's MEASURED box (a fixed 62/68 fit an icon; the button says "Ask Vega"): left of it on a
   // desk, above it where the tab bar shows (beside a pill that wide, a phone's blob would sit mid-screen)
   const bar = document.querySelector('footer')?.getBoundingClientRect().height ?? 0
-  const pill = vegaUp ? document.querySelector('[data-vega]')?.getBoundingClientRect() : undefined
+  const pill = document.querySelector('[data-vega]')?.getBoundingClientRect()   // what renders decides; vegaUp only guesses before it mounts
   const g = bar ? GAP_PHONE : GAP
   const spot = pill?.width
     ? bar ? { x: vw - size - g, y: pill.top - size - 10, size } : { x: pill.left - size - 12, y: pill.bottom - size, size }
