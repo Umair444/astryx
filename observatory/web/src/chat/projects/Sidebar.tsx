@@ -6,7 +6,7 @@ import { I } from '../icons'
 import { ProjectMark } from './parts'
 
 /* The conversation list's project pieces (shell/ConversationList.tsx places them):
-   - NAV: Library, the place that gathers every file across conversations (claude.ai's sidebar shape).
+   - NAV: Observatory (the way back to the rest of it), and Library, the place that gathers every file across conversations (claude.ai's sidebar shape).
    - PROJECTS: ONE section (iteration 12: it was a "Projects" nav row right above a "Projects" heading): the heading
      row carries "See all" (the projects page) and + (a new one); then one row per project (its mark, name, how many
      conversations); a click opens its home; its funnel focuses the list below on its conversations.
@@ -19,6 +19,10 @@ export function Nav({ view, onLibrary }: { view: View; onLibrary: () => void }) 
   const row = 'ws-row w-full flex items-center gap-2.5 rounded-[10px] px-2.5 py-[6px] text-left text-[13.5px] text-ink'
   return (
     <div className="px-2 pb-1">
+      {/* the way back, named: the rail's house glyph alone went unfound, and a phone's drawer had no way back at all */}
+      <a href="#/" className={row} title="The floor, the network, the goals: the rest of the observatory">
+        <span className="w-6 grid place-items-center text-ink-dim">{I.home()}</span>Observatory
+      </a>
       <button onClick={onLibrary} aria-current={view === 'library'} className={row} title="Every file, every version (g then l)">
         <span className="w-6 grid place-items-center text-ink-dim"><Shelf /></span>Library
       </button>

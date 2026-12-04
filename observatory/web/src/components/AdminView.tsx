@@ -9,6 +9,7 @@ import {
 import type { AdminInvite, AdminUser, AdminUsers, CogRequest } from '../auth'
 import { safeBase } from '../cog'
 import { canAdmin, hereOrg, useMe } from '../me'
+import { useStore } from '../store'
 import { Action, Empty, Panel, SectionHead, ViewHeader } from '../ui/kit'
 
 /* THE ADMIN PANE (cog-rebuild, owner 11-13: "an option to create new user … whoever is the owner of org can decide the
@@ -88,6 +89,7 @@ const until = (iso: string) => {
 
 export default function AdminView() {
   const me = useMe()
+  const { who } = useStore()
   const here = hereOrg(me)
   const org = here?.org ?? ''
   const base = `/o/${org}/`
@@ -120,7 +122,10 @@ export default function AdminView() {
 
   if (!me) return (
     <div className="h-full grid place-items-center px-4">
-      <Empty title="People and roles live here" hint={<>Sign in as this org's owner or an admin to manage them. <a className="text-cyan-soft hover:underline" href={signInHref()}>Sign in</a></>} />
+      {/* in by the owner KEY, the header already says "owner": asking them to sign in as the owner reads as a fault */}
+      <Empty title="People and roles live here" hint={who.owner
+        ? <>You're in with the owner key, and people belong to accounts. Sign in with your account to manage them. <a className="text-cyan-soft hover:underline" href={signInHref()}>Sign in</a></>
+        : <>Sign in as this org's owner or an admin to manage them. <a className="text-cyan-soft hover:underline" href={signInHref()}>Sign in</a></>} />
     </div>
   )
   if (!canAdmin(me)) return (

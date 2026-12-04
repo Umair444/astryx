@@ -629,13 +629,14 @@ export default function FloorView({ onOpenAgent, talking = null }: { onOpenAgent
        </div>
        {who.owner && <ChannelRail />}
        <RouteToast />
-       <div className="absolute left-3 bottom-3 flex flex-col rounded-xl border border-line bg-deck-2/90 backdrop-blur overflow-hidden z-30 cursor-default"
+       {/* a phone's channel rail is a strip along the bottom (ChannelRail max-sm): the zoom sits above it, not under it */}
+       <div className={`absolute left-3 bottom-3 ${who.owner ? 'max-sm:bottom-[68px]' : ''} flex flex-col rounded-xl border border-line bg-deck-2/90 backdrop-blur overflow-hidden z-30 cursor-default`}
          onPointerDown={(e) => { e.stopPropagation(); forgetDrag() }}>
          {([['+', 'zoom in', () => zoomBy(1.25)],
             ['−', 'zoom out', () => zoomBy(1 / 1.25)],
             ['⤢', 'fit the whole floor', () => fit(0, true)]] as const).map(([g, t, f]) => (
            <button key={t} title={t} aria-label={t} onClick={f}
-             className="w-8 h-8 grid place-items-center text-ink-dim hover:text-ink hover:bg-deck text-[15px] border-b border-line last:border-b-0">{g}</button>
+             className="w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 grid place-items-center text-ink-dim hover:text-ink hover:bg-deck text-[15px] border-b border-line last:border-b-0">{g}</button>
          ))}
        </div>
       </div>

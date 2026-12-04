@@ -34,11 +34,12 @@ function safeBottom(): number {                        // env(safe-area-inset-bo
   return parseFloat(getComputedStyle(safeProbe).paddingBottom) || 0
 }
 
-/** Where the blob rests: beside / above the chat composer that sits at the bottom, else the page's lower-right corner. */
+/** Where the blob rests: beside / above a composer that sits at the bottom (the chat's, the wire's), else the page's
+    lower-right corner. */
 export function place(vw: number, vh: number, vegaUp: boolean): Spot {
   const phone = vw < SHELL_PX
   const size = phone ? 48 : 56
-  const comp = [...document.querySelectorAll<HTMLElement>('main .ws-composer')]
+  const comp = [...document.querySelectorAll<HTMLElement>('main .ws-composer, main [data-composer]')]
     .map((el) => ({ el, r: el.getBoundingClientRect() }))
     .find(({ r }) => r.width > 0 && r.bottom > vh - 240 && r.top < vh)
   if (comp) {
@@ -59,12 +60,15 @@ export function place(vw: number, vh: number, vegaUp: boolean): Spot {
     return { x: (main?.right ?? vw) - size - g, y: vh - size - g - safeBottom(), size }
   }
   // an observatory page: the corner; the shell's tab bar is under it wherever it shows (App.tsx: below md, a tablet held
-  // upright too, so it is read off the page, never guessed from a width); Vega's button holds the very corner
+  // upright too, so it is read off the page, never guessed from a width); Vega's button holds the very corner and the
+  // blob rests by the button's MEASURED box (a fixed 62/68 fit an icon; the button says "Ask Vega"): left of it on a
+  // desk, above it where the tab bar shows (beside a pill that wide, a phone's blob would sit mid-screen)
   const bar = document.querySelector('footer')?.getBoundingClientRect().height ?? 0
-  const vega = vegaUp ? (bar ? 62 : 68) : 0
-  const spot = bar
-    ? { x: vw - size - GAP_PHONE - vega, y: vh - bar - 14 - size, size }
-    : { x: vw - size - GAP - vega, y: vh - size - GAP, size }
+  const pill = vegaUp ? document.querySelector('[data-vega]')?.getBoundingClientRect() : undefined
+  const g = bar ? GAP_PHONE : GAP
+  const spot = pill?.width
+    ? bar ? { x: vw - size - g, y: pill.top - size - 10, size } : { x: pill.left - size - 12, y: pill.bottom - size, size }
+    : { x: vw - size - g - (vegaUp ? (bar ? 62 : 68) : 0), y: bar ? vh - bar - 14 - size : vh - size - GAP, size }
   return clearOf(spot, phone)
 }
 

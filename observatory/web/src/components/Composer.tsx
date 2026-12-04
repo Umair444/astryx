@@ -39,7 +39,7 @@ export default function Composer({ thread }: { thread?: string }) {
 
   return (
     <div className="shrink-0 px-3 sm:px-4 pb-3 pt-2">
-      <div className="ax-panel rounded-2xl flex items-end gap-1.5 p-1.5 focus-within:border-cyan/50 transition-colors">
+      <div data-composer className="ax-panel rounded-2xl flex items-end gap-1.5 p-1.5 focus-within:border-cyan/50 transition-colors">
         <Select
           value={to}
           onChange={(v) => v && setTo(v)}

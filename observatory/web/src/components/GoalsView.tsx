@@ -147,7 +147,7 @@ function GoalCard({ g, now, onOpen }: { g: Goal; now: number; onOpen: (id: numbe
 
 function Board({ cols, byState, now, onOpen }: { cols: Col[]; byState: Map<string, Goal[]>; now: number; onOpen: (id: number) => void }) {
   return (
-    <div className="-mx-5 sm:-mx-8 px-5 sm:px-8 overflow-x-auto pb-2 snap-x snap-mandatory md:snap-none">
+    <div className="-mx-5 sm:-mx-8 px-5 sm:px-8 scroll-px-5 sm:scroll-px-8 overflow-x-auto pb-2 snap-x snap-mandatory md:snap-none">
       <div className="grid gap-4 items-start" style={{ gridTemplateColumns: `repeat(${cols.length}, minmax(264px, 1fr))` }}>
         {cols.map((col) => {
           const items = byState.get(col.key) ?? []

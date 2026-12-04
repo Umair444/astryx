@@ -143,7 +143,7 @@ export default function VegaChat() {
       </AnimatePresence>
       {!open && (
         <motion.button
-          onClick={() => setOpen(true)}
+          onClick={() => setOpen(true)} data-vega
           initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
           className="ax-panel ax-panel-hover flex items-center gap-2 pl-2 pr-4 py-2 rounded-full text-[13px] font-medium text-ink"
         >
