@@ -33,18 +33,17 @@ SHARE=$ENGINE/devtools/cog   # agents/ (every org's default staff) and tools/ (t
 TOOLS=/opt/astryx-tools  # where agents run them from (a root-owned copy: no org can change another's tools)
 DEFAULT_STAFF="memory abstractor-1 abstractor-2 scout"
 ORG_GROUP=astryx-orgs    # every org user: may pass through the shared folders to its own, and read the harness
+ARUN_SRV=/srv/arun       # arun's tree: each org's workspace and harness home under it
+SVC=astryx               # the user the services run as: it works in every org's folders
 
 die() { echo "astryx-org: $*" >&2; exit 2; }
-[ "$(id -u)" = 0 ] || die "run as root (sudo)"
-cmd=${1:-}; shift || true
-key=${1:-}
 valid_model() { [[ $1 =~ ^[a-z0-9][a-z0-9.-]{1,60}$ ]] || die "bad model"; }
 valid_keep() { [[ $1 =~ ^(forever|default|[1-9][0-9]{1,6})$ ]] || die "bad keep"; }   # arun.py RESIDENT_KEEP
 valid_key() { [[ $1 =~ ^u[0-9]{1,9}-[a-z0-9]{3,12}$ ]] || die "bad org key"; }
 as_astryx() { sudo -u astryx -H env PATH=/usr/local/bin:/usr/bin:/bin ARUN_HOME=/srv/arun "$@"; }
 arun_sql() { docker exec -i "$PG" psql -U "$PG_ROLE" -d arun -qAt -v ON_ERROR_STOP=1 "$@"; }
 org_user() { echo "ax-$1"; }
-org_dirs() { echo "$ORGS/$1 /srv/arun/workspaces/$1 /srv/arun/homes/$1"; }
+org_dirs() { echo "$ORGS/$1 $ARUN_SRV/workspaces/$1 $ARUN_SRV/homes/$1"; }
 units_of() { echo "astryx-observatory-org@$1 astryx-canvas@$1 astryx-arun@$1 astryx-pulse@$1.timer"; }
 
 stop_units() {
@@ -153,8 +152,8 @@ PY2
 grant() {  # the org's folders: rwx for its user and for astryx, now and for whatever is made there later
   local u d; u=$(org_user "$1")
   for d in $(org_dirs "$1"); do
-    setfacl -R -P -m "u:$u:rwX,u:astryx:rwX,m::rwX,o::-" "$d"     # no other org's user sees in
-    find -P "$d" -type d -exec setfacl -d -m "u:$u:rwX,u:astryx:rwX,m::rwx,o::-" {} +
+    setfacl -R -P -m "u:$u:rwX,u:$SVC:rwX,m::rwX,o::-" "$d"     # no other org's user sees in
+    find -P "$d" -type d -exec setfacl -d -m "u:$u:rwX,u:$SVC:rwX,m::rwx,o::-" {} +
   done
 }
 
@@ -164,6 +163,12 @@ give_login() {  # the login on stdin: the org's .env (astryx's own gate) and aru
   set_env "$h" CLAUDE_CODE_OAUTH_TOKEN "$t"
   printf %s "$t" | as_astryx arun credential "$k" login login - shared >/dev/null 2>&1 || die "arun credential failed"
 }
+
+# sourced (tests/test_org_folders.py drives grant() on a scratch tree): the functions only, nothing runs
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+[ "$(id -u)" = 0 ] || die "run as root (sudo)"
+cmd=${1:-}; shift || true
+key=${1:-}
 
 case "$cmd" in
 create)

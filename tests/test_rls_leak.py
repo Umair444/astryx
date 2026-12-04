@@ -48,7 +48,9 @@ from astryx.security.sqlguard.fixture import FixtureUnavailable, fixture_db, liv
 
 fails, unverified = [], []
 DEFINER_OK = {"cog.ear_day(timestamp with time zone)", "cog.ear_drop(text)", "cog.provisioned()",
-              "cog.ticket_tenant()"}   # the pooled ticket's verifier: reads cog.ticket_key, which only its owner may
+              "cog.ticket_tenant()",   # the pooled ticket's verifier: reads cog.ticket_key, which only its owner may
+              # the org-keyed advisory lockers: the raw ones are the owner's alone, so these run as it
+              "cog.lock_tenant()", "cog.body_lock(text)", "cog.xact_lock(text)"}
 
 
 def check(name, ok, detail=""):
@@ -323,13 +325,24 @@ def l8_unprovisioned():
               t == ("astryx", False) and r == "astryx" and w == 1, f"{t} {r} {w}")
 
 
-def l6_lock(orgs):
-    q = "SELECT pg_try_advisory_lock(hashtext('astryx-body:' || coalesce(cog.tenant(), '')), hashtext('seed'))"
+def l6_lock(orgs, sup):
+    """The one-body lock is the org's own: a and b each hold `seed`, a second body of a's is refused, and a can't reach
+    b's key with the raw locker (revoked from PUBLIC by cog.adopt, which only a superuser applier can do)."""
     src = (REPO / "channel" / "server.mjs").read_text()
+    with orgs["a"].connect() as ac, orgs["b"].connect() as bc, orgs["a"].connect() as ac2:
+        got = (ac.execute("SELECT cog.body_lock('seed')").fetchone()[0], bc.execute("SELECT cog.body_lock('seed')").fetchone()[0],
+               ac2.execute("SELECT cog.body_lock('seed')").fetchone()[0])
+    check("L6 the one-body lock is tenant-keyed: a and b both hold `seed`, a's second body doesn't (and server.mjs takes it)",
+          got == (True, True, False) and "cog.body_lock($1)" in src, str(got))
+    if not sup:
+        print("  SKIP  L6b the raw lockers stay PUBLIC under a non-superuser applier (cog.adopt says so)")
+        return
+    raw = "SELECT pg_try_advisory_lock(hashtext('astryx-body:b'), hashtext('seed'))"
     with orgs["a"].connect() as ac, orgs["b"].connect() as bc:
-        got = (ac.execute(q).fetchone()[0], bc.execute(q).fetchone()[0])
-    check("L6 the one-body lock is tenant-keyed: org a and org b both hold `seed` (and server.mjs takes that key)",
-          got == (True, True) and "hashtext('astryx-body:' || coalesce(cog.tenant(), ''))" in src, str(got))
+        d, why = F.denied(ac, raw)
+        held = bc.execute("SELECT cog.body_lock('seed')").fetchone()[0]
+    check("L6b org a can't take org b's one-body lock with the raw locker, and b still takes its own", d and held,
+          f"denied={d} {why} held={held}")
 
 
 def l7_databases(names, orgs, sup):
@@ -374,7 +387,7 @@ def main() -> int:
             l3_escape(c, names, orgs)
             l4_ddl(c, orgs, sup)
             l5_notify(c, orgs)
-            l6_lock(orgs)
+            l6_lock(orgs, sup)
             l7_databases(names, orgs, sup)
         l8_unprovisioned()
     except FixtureUnavailable as e:

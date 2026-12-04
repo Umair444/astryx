@@ -115,6 +115,23 @@ LANGUAGE sql STABLE PARALLEL SAFE AS $$
   SELECT CASE WHEN cog.provisioned()
               THEN coalesce((SELECT key FROM cog.orgs WHERE role = current_user), cog.ticket_tenant())
               ELSE 'astryx' END $$;
+-- Advisory locks are database-wide: in one database for many orgs, a lock keyed only by a name an org can guess is a
+-- lock one org can take to stall another (B's one-body lock held by A keeps B's agents from starting). So an org's
+-- session takes locks only through these two, which key them by ITS org, read from the session's login (session_user:
+-- inside a definer body current_user is the owner) or its ticket; the raw pg_*advisory* lockers are revoked from
+-- PUBLIC by cog.adopt(). The hashes are the ones the callers used before, so a body that holds a lock across a deploy
+-- still holds the same one. On a database no cog provisioned, the org is 'astryx', as cog.tenant() says.
+CREATE OR REPLACE FUNCTION cog.lock_tenant() RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN cog.provisioned()
+              THEN coalesce((SELECT key FROM cog.orgs WHERE role = session_user), cog.ticket_tenant())
+              ELSE 'astryx' END $$;
+CREATE OR REPLACE FUNCTION cog.body_lock(agent text) RETURNS boolean
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT pg_try_advisory_lock(hashtext('astryx-body:' || coalesce(cog.lock_tenant(), '')), hashtext(agent)) $$;
+CREATE OR REPLACE FUNCTION cog.xact_lock(name text) RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT pg_advisory_xact_lock(hashtext(coalesce(cog.lock_tenant(), '') || ':' || name)) $$;
 -- the NOTIFY channel `ax<chan>_<suffix>` of the session's org: listeners ask for their names with this, so SQL, Python
 -- and node can't drift. cog.chan_of is the senders' form, for a row's tenant. An org cog.orgs doesn't know (or an
 -- unmapped session) is `ax0_<suffix>`: a doorbell never fails an insert, and ax0 is no registered org's.
@@ -1855,6 +1872,17 @@ BEGIN
     EXECUTE 'ALTER EVENT TRIGGER astryx_store_guard ENABLE ALWAYS';   -- fires under session_replication_role too
   ELSIF NOT EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname = 'astryx_store_guard') THEN
     RAISE NOTICE 'cog.adopt: not a superuser, so the store guard''s event trigger was NOT created';
+  END IF;
+  -- the raw advisory lockers: the owner's (cog.body_lock and cog.xact_lock run as it), nobody else's. The unlockers
+  -- stay public (a pool's reset calls pg_advisory_unlock_all). pg_catalog's routines are a superuser's to revoke.
+  IF (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    FOR o IN SELECT p.oid::regprocedure AS f FROM pg_proc p
+               WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname ~ '^pg_(try_)?advisory_(xact_)?lock(_shared)?$' LOOP
+      EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', o.f);
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', o.f, r.owner);
+    END LOOP;
+  ELSE
+    RAISE NOTICE 'cog.adopt: not a superuser, so the raw advisory lockers stay PUBLIC';
   END IF;
   IF r.monitor IS NOT NULL THEN
     EXECUTE format('GRANT USAGE ON SCHEMA public, library, cog TO %I', r.monitor);

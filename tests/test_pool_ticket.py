@@ -13,6 +13,9 @@ whose text says `leak_<org>`; then, connected AS THE POOL:
   T7 the key            the pool can't read cog.ticket_key, can't SET ROLE to an org group, can't CREATE in store
   T8 org roles          an org's own login role (a, b) is untouched: still maps by role, and a ticket it sets for p
                         changes nothing (the role wins)
+  T9 A forges B's       the launch switch's hostile arm (public-astryx.md): org a's own role can't read cog.ticket_key,
+                        and a ticket for p that a signs under any key it can make (a guess, a's own password) reads
+                        nothing on the pool. Red here = the public cog launches in approval mode
 Exit 0 · 1 · 77 (no database, or a provisioner that can't make roles).
 """
 import os
@@ -124,6 +127,14 @@ def main() -> int:
                 ca.execute("SELECT set_config('astryx.ticket', %s, true)", (ticket.mint(key, "p", ca.info.backend_pid),))
                 got = sorted(r[0] for r in ca.execute("SELECT DISTINCT content FROM steps WHERE content LIKE 'leak_%'"))
         check("org a's role still reads only a's rows, a ticket for p changes nothing", got == ["leak_a"], got)
+
+        print("T9 org a forges a ticket for p")
+        with orgs["a"].connect() as ca:
+            d, why = F.denied(ca, "SELECT key FROM cog.ticket_key")
+            check("org a's role can't read cog.ticket_key", d, why)
+        guesses = [secrets.token_hex(32), "00" * 32, pw.encode().hex().ljust(64, "0")]
+        forged = [seen(pool, ticket.mint(g, "p", pid)) for g in guesses]
+        check("a ticket for p signed under a key a could make reads nothing", forged == [[]] * len(guesses), forged)
         pool.close()
     finally:
         ctx.__exit__(None, None, None)

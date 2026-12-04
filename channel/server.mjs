@@ -874,8 +874,9 @@ async function holdBody(first) {
   let ok
   try {
     await c.connect()
-    // keyed by the ORG too (cog-rls slice 3): advisory locks are database-wide, and two orgs may each run a `seed`
-    ok = (await c.query(`SELECT pg_try_advisory_lock(hashtext('astryx-body:' || coalesce(cog.tenant(), '')), hashtext($1)) AS ok`,
+    // keyed by the ORG too (cog-rls slice 3): advisory locks are database-wide, and two orgs may each run a `seed`.
+    // cog.body_lock keys it by this session's own org; the raw locker is the owner's alone (schema.sql cog.adopt)
+    ok = (await c.query(`SELECT cog.body_lock($1) AS ok`,
                         [AGENT])).rows[0].ok
   } catch (e) {
     try { await c.end() } catch {}

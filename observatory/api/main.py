@@ -3793,7 +3793,7 @@ async def cog_new_org(m: NewOrg, request: Request):
     body = f"COG NEW ORG key={key} name={name} purpose={purpose or '-'}"
     async with pool.acquire() as c, c.transaction():
         # keyed by the org too (cog-rls slice 3): an advisory lock is database-wide, a thread name is not
-        await c.execute("SELECT pg_advisory_xact_lock(hashtext(coalesce(cog.tenant(), '') || ':' || $1))", thread)
+        await c.execute("SELECT cog.xact_lock($1)", thread)
         # fetchrow, not fetchval: sqlguard's shim counts a fetchrow's rows, so this WHERE can show both sides and climb to
         # RESPONSIVE; a fetchval reads rows=-1 and is capped at EXECUTED (a3 #61777). A row is truthy, None isn't.
         if await c.fetchrow("SELECT id FROM messages WHERE thread = $1 AND ts > now() - interval '1 day' "
