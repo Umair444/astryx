@@ -10,7 +10,7 @@ import GoogleMark from './GoogleMark'
 const Home = lazy(() => import('./Home'))
 import { ACCEPT_WORDS, CODE_WORDS, ORG_KEY, SIGNUP_WORDS, WAY_WORDS, WORDS, acceptLink, codeSignIn, linkToken, nextHash, orgKey, readLink, readMe, readMethods, roleWords, sendCode, signIn, signInHref, signinReason, signOut, signUp } from '../auth'
 import type { Accept, AuthOrg, LinkInfo, Me, MeState, Methods, OrgRequest } from '../auth'
-import { agentColor, saveObsKey } from '../api'
+import { agentColor, obsKey, saveObsKey } from '../api'
 import { chooseOrg, chosenOrg, safeBase, setOrg, useCog } from '../cog'
 import type { Cog } from '../cog'
 
@@ -733,7 +733,9 @@ export function AuthChooser({ cog, fallback }: { cog: Cog; fallback: ReactNode }
   const [me, setMe] = useState<MeState | null>(null)
   useEffect(() => { readMe().then(setMe) }, [])
   if (!me) return <main className="min-h-dvh bg-deck" aria-busy="true" />
-  if (me.state === 'out') return <Suspense fallback={<main className="min-h-dvh bg-deck" />}><Home /></Suspense>
+  // the owner key is a door of its own: its holder goes to the rooms, never to the homepage meant for strangers
+  if (me.state === 'out' && !obsKey()) return <Suspense fallback={<main className="min-h-dvh bg-deck" />}><Home /></Suspense>
+  if (me.state === 'out') return <>{fallback}</>
   if (me.state === 'in') return <CompanyGate me={me.me} fallback={<OrgList me={me.me} cog={cog} />} />
   return <>{fallback}</>                                        // no sign-in on this front: the building, as today
 }
