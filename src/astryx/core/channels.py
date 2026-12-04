@@ -38,6 +38,9 @@ class Channel:
     steps: tuple[str, ...] = ()   # how the owner gets its token, shown on the channel screen
     link: str = "reply"       # how a person proves an account of theirs ("Your channels"): "reply" (YES from it),
                               # "code" (a code sent to it, typed back on the web: a channel that only sends), "" none
+    plugin: str = ""          # the installed plugin that carries it ("" = astryx's own bridge, unit astryx-<name>)
+    caps: tuple[str, ...] = ()    # a plugin's capabilities (astryx.plugins.manifest.CAPABILITIES)
+    markup: str = "plain"     # how a plugin's platform bolds the sender's name (manifest.MARKUPS)
 
     @property
     def stamp(self) -> str:
@@ -72,7 +75,48 @@ CHANNELS: tuple[Channel, ...] = (
     Channel("frontends", "Frontends", person="fe", thread="fe", group="", dm=r".+", connect=False, org="frontend",
             owner_rows=False, link=""),
 )
+
+
+def _plugin_rows(base: tuple[Channel, ...]) -> tuple[Channel, ...]:
+    """The rows the company's installed channel plugins add (astryx.plugins.store: <estate>/plugins/installed.json),
+    each from its manifest. A manifest that is invalid, or whose name or prefixes another row holds, adds nothing and
+    says so on stderr: a plugin can never take over a thread prefix or pose as another channel. Any failure to read
+    is no plugins (the table must always import: hooks run on it)."""
+    try:
+        from astryx.plugins import manifest, store
+        rows = store.read()
+    except Exception:  # noqa: BLE001
+        return ()
+    out: list[Channel] = []
+    for r in rows:
+        m = r.get("manifest") or {}
+        if m.get("kind") != "channel":
+            continue
+        errs = manifest.validate(m)
+        f = None if errs else manifest.channel_fields(m)
+        taken = [c for c in (*base, *out) if f and (c.name == f["name"] or c.stamp == f["name"]
+                 or c.person == f["person"] or c.thread == f["thread"])]
+        if errs or taken:
+            import sys
+            print(f"channels: plugin {m.get('id')!r} adds no channel: "
+                  f"{'; '.join(errs) or 'its name or prefix is ' + taken[0].name + chr(39) + 's'}", file=sys.stderr)
+            continue
+        out.append(Channel(**f))
+    return tuple(out)
+
+
+CHANNELS = (*CHANNELS, *_plugin_rows(CHANNELS))
 BY_NAME = {c.name: c for c in CHANNELS}
+
+
+def plugins() -> tuple[Channel, ...]:
+    """The channels a plugin carries (served by the one astryx-channels unit, not a unit each)."""
+    return tuple(c for c in CHANNELS if c.plugin)
+
+
+def bridged() -> tuple[Channel, ...]:
+    """The channels astryx's own bridges carry, each its own unit astryx-<name>."""
+    return tuple(c for c in CHANNELS if not c.plugin)
 
 
 def chat_kind(channel: str, chat: str) -> str:

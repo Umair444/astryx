@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""Oracle: the channel plugin framework, phase 1 (ui-review/2026-12-04/PLUGINS-PLAN.md).
+
+  P1 MANIFEST  the fake plugin's manifest is valid; each kind of bad manifest is refused with its reason: a bad or core
+               id, a historic channel's prefix taken by another plugin or changed by its own, a pattern Postgres can't
+               run the same, a container not pinned by digest, a process with no command, a setting twice or untyped
+  P2 STORE     install writes no secret to installed.json; the token and the secret settings sit in secrets.json, 0600;
+               configure checks types, keeps a secret on an empty value; the public view shows set/last4 only;
+               an update keeps the token and the settings; uninstall drops the secrets and keeps the data
+  P3 TABLE     an installed plugin is one more row in the channel table, and every reader takes it with no edit: its
+               people are persons, its name is reserved, its chats have kinds; it has no unit of its own (astryx-channels
+               serves it); a plugin whose prefix or name another row holds, or whose manifest is invalid, adds nothing
+  P4 HOST      (fixture DB) the host and the fake plugin, both real processes: the plugin is configured with its
+               secrets; a person's message on an open route becomes a wire row under the minted name, never `owner`;
+               a closed route drops a stranger; a wrong token is refused; an agent's reply reaches the plugin signed,
+               its poll is native and recorded, a vote comes back to the asking agent; a row to an unrouted chat is
+               refused and nothing is sent; the webhook is proxied; the admin setup state needs the host token; an
+               install change restarts the host
+Exit 0 · 1 · 77 (no fixture database: P4 is not run)."""
+import json
+import os
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(REPO), str(REPO / "src")]
+from astryx.security.sqlguard.estate import gate  # noqa: E402
+gate("test_plugins", REPO, deps=("fastapi", "asyncpg", "httpx", "psycopg", "uvicorn"), env=False)
+
+from astryx.plugins import manifest as M, store as S  # noqa: E402
+
+ECHO = REPO / "tests" / "fixtures" / "plugins" / "echo"
+MAN = json.loads((ECHO / "astryx-plugin.json").read_text())
+fails = []
+
+
+def arm(name, ok, detail=""):
+    print(f"  {'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f"\n        {str(detail)[:600]}"))
+    if not ok:
+        fails.append(name)
+
+
+def variant(**ch_or_top):
+    m = json.loads(json.dumps(MAN))
+    for k, v in ch_or_top.items():
+        if k.startswith("ch_"):
+            m["channel"][k[3:]] = v
+        else:
+            m[k] = v
+    return m
+
+
+def refused(m, needle):
+    errs = M.validate(m)
+    return any(needle in e for e in errs), errs
+
+
+# ── P1 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+print("P1 MANIFEST")
+arm("the fake plugin's manifest is valid", M.validate(MAN) == [], M.validate(MAN))
+for name, m, needle in [
+    ("an id with capitals", variant(id="Echo"), "id:"),
+    ("a core name as id", variant(id="canvas"), "keeps for itself"),
+    ("another plugin taking WhatsApp's prefix", variant(ch_person="wa", ch_thread="wa"), "belong to whatsapp"),
+    ("whatsapp under another prefix", variant(id="whatsapp"), "historical prefix"),
+    ("a pattern with lookaround", variant(ch_group="(?=x).+"), "lookaround"),
+    ("a pattern with a quote", variant(ch_dm="a'b"), "quotes"),
+    ("no group and no dm pattern", variant(ch_group="", ch_dm=""), "a group or a dm"),
+    ("an unknown capability", variant(ch_capabilities=["teleport"]), "capabilities"),
+    ("a container not pinned by digest", variant(runtime={"type": "container", "image": "ghcr.io/x/y", "port": 80}), "digest"),
+    ("a process with no command", variant(runtime={"type": "process"}), "command"),
+    ("a setting twice", variant(settings=[{"key": "a", "type": "string", "label": "A"}] * 2), "twice"),
+    ("a setting with no type", variant(settings=[{"key": "a", "label": "A"}]), "type:"),
+    ("a choice with no options", variant(settings=[{"key": "a", "type": "choice", "label": "A"}]), "options"),
+    ("a bad host permission", variant(permissions={"hosts": ["http://x"]}), "permissions.hosts"),
+    ("a readme outside the plugin", variant(readme="../../etc/passwd"), "readme"),
+    ("a kind not known", variant(kind="theme"), "kind:"),
+]:
+    ok, errs = refused(m, needle)
+    arm(f"refused: {name}", ok, errs)
+wa = variant(id="whatsapp", ch_person="wa", ch_thread="wa")
+arm("whatsapp under its own prefix is a valid manifest (the next step's plugin keeps old threads)", M.validate(wa) == [],
+    M.validate(wa))
+
+# ── P2 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+print("P2 STORE")
+tmp = Path(tempfile.mkdtemp(prefix="plugins."))
+try:
+    base = tmp / "p2"
+    e = S.install(MAN, endpoint="http://127.0.0.1:1", source="sideload", base=base)
+    raw = (base / "installed.json").read_text()
+    tok = S.token_of("echo", base)
+    arm("installed, disabled until enabled", e["enabled"] is False and S.get("echo", base)["version"] == "0.1.0")
+    arm("a token was made, and it is not in installed.json", len(tok) > 30 and tok not in raw)
+    mode = stat.S_IMODE((base / "echo" / "secrets.json").stat().st_mode)
+    arm("secrets.json is 0600", mode == 0o600, oct(mode))
+    arm("required settings missing before configure", S.missing(S.get("echo", base), base) == ["greeting"])
+    S.configure("echo", {"greeting": "hello there", "api_key": "sk-test-ABCD1234"}, base)
+    raw = (base / "installed.json").read_text()
+    arm("a secret setting never lands in installed.json", "sk-test-ABCD1234" not in raw and "hello there" in raw)
+    pub = S.public(S.get("echo", base), base)
+    arm("the public view: set and the last four only", pub["secrets"] == {"api_key": {"set": True, "last4": "1234"}}
+        and "sk-test" not in json.dumps(pub) and pub["missing"] == [], pub)
+    S.configure("echo", {"api_key": ""}, base)
+    arm("an empty secret keeps the one set", S.config_of("echo", base)["api_key"] == "sk-test-ABCD1234")
+    for bad, why in [({"nope": 1}, "no such setting"), ({"greeting": 5}, "text")]:
+        try:
+            S.configure("echo", bad, base)
+            arm(f"configure refuses {bad}", False, "accepted")
+        except S.Invalid as ex:
+            arm(f"configure refuses {bad}", why in str(ex), ex)
+    try:
+        S.install(variant(id="Bad"), base=base)
+        arm("install refuses an invalid manifest", False, "accepted")
+    except S.Invalid:
+        arm("install refuses an invalid manifest", True)
+    S.set_enabled("echo", True, base)
+    S.install(variant(version="0.2.0"), base=base)
+    e2 = S.get("echo", base)
+    arm("an update keeps the token, the settings and enabled", S.token_of("echo", base) == tok
+        and e2["version"] == "0.2.0" and e2["settings"] == {"greeting": "hello there"} and e2["enabled"] is True)
+    (base / "echo" / "data" / "keep.txt").write_text("x")
+    S.uninstall("echo", base)
+    arm("uninstall: no entry, no secrets, the data kept", S.get("echo", base) is None
+        and not (base / "echo" / "secrets.json").exists() and (base / "echo" / "data" / "keep.txt").exists())
+    S.purge("echo", base)
+    arm("purge removes the folder", not (base / "echo").exists())
+
+    # ── P3 ────────────────────────────────────────────────────────────────────────────────────────────────────────
+    print("P3 TABLE")
+    PROBE = r"""
+import json, sys
+from astryx.core import channels as C, address, orgname
+from astryx.security import release
+from astryx.security import dsn_census as census
+r = C.BY_NAME.get("echo")
+print(json.dumps({"row": r and [r.name, r.person, r.thread, r.plugin, list(r.caps), r.markup],
+  "person": address.surface_of("ec-u1"), "persons": "echo" in address.PERSONS,
+  "reserved": "echo" in orgname.RESERVED_ORGS, "kinds": [release.chat_kind("echo", "g-team"), release.chat_kind("echo", "u-pat")],
+  "unit": "astryx-echo" in census.SERVICES, "host": "astryx-channels" in census.SERVICES,
+  "plugins": [c.name for c in C.plugins()], "names": [c.name for c in C.CHANNELS]}))
+"""
+
+    def probe(base):
+        env = {**os.environ, "ASTRYX_PLUGINS_DIR": str(base), "PYTHONPATH": f"{REPO}:{REPO / 'src'}"}
+        p = subprocess.run([sys.executable, "-c", PROBE], cwd=REPO, env=env, capture_output=True, text=True, timeout=60)
+        try:
+            return json.loads(p.stdout.strip().splitlines()[-1]), p.stderr
+        except (ValueError, IndexError):
+            return {}, p.stderr + p.stdout
+
+    b3 = tmp / "p3"
+    S.install(MAN, base=b3)
+    got, err = probe(b3)
+    arm("the plugin is a row of the table", got.get("row") == ["echo", "ec", "ec", "echo", MAN["channel"]["capabilities"],
+                                                               "markdown"], (got, err))
+    arm("its people are persons on it", got.get("person") == "echo" and got.get("persons"), got)
+    arm("its name is reserved: no peer may pose as it", got.get("reserved"), got)
+    arm("its chats have kinds", got.get("kinds") == ["group", "dm"], got)
+    arm("no unit of its own; astryx-channels is in the census", got.get("unit") is False and got.get("host"), got)
+    b3b = tmp / "p3b"
+    clash = variant(id="cvx", ch_person="cv", ch_thread="cvx")
+    S.install(clash, base=b3b)
+    got2, err2 = probe(b3b)
+    arm("a plugin whose prefix another row holds adds nothing, and says so", "cvx" not in got2.get("names", ["cvx"])
+        and "adds no channel" in err2, (got2, err2))
+    b3c = tmp / "p3c"
+    b3c.mkdir()
+    bad = json.loads(json.dumps(MAN))
+    bad["channel"]["group"] = "(?=x)"
+    (b3c / "installed.json").write_text(json.dumps({"plugins": [{"id": "echo", "manifest": bad}]}))
+    got3, err3 = probe(b3c)
+    arm("a hand-edited invalid manifest adds nothing", got3.get("plugins") == [] and "adds no channel" in err3, (got3, err3))
+    (b3c / "installed.json").write_text("{not json")
+    got4, _ = probe(b3c)
+    arm("an unreadable installed.json is no plugins (the table still imports)", got4.get("plugins") == [], got4)
+
+    # ── P4 ────────────────────────────────────────────────────────────────────────────────────────────────────────
+    print("P4 HOST")
+    import psycopg
+    from astryx.security.sqlguard.fixture import FixtureUnavailable, fixture_db
+
+    def free_port():
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        p = s.getsockname()[1]
+        s.close()
+        return p
+
+    def http(method, url, body=None, token=None, timeout=20):
+        h = {"content-type": "application/json"}
+        if token:
+            h["authorization"] = f"Bearer {token}"
+        req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), method=method,
+                                     headers=h)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            try:
+                return e.code, json.loads(e.read() or b"{}")
+            except ValueError:
+                return e.code, {}
+        except (urllib.error.URLError, OSError):
+            return 0, {}
+
+    def until(fn, secs=20.0, every=0.2):
+        end = time.time() + secs
+        while time.time() < end:
+            got = fn()
+            if got:
+                return got
+            time.sleep(every)
+        return fn()
+
+    try:
+        fx_cm = fixture_db()
+        fx = fx_cm.__enter__()
+    except FixtureUnavailable as ex:
+        print(f"  NOT RUN: no fixture database ({ex})")
+        fx_cm = None
+    if fx_cm is not None:
+        procs = []
+        try:
+            b4 = tmp / "p4"
+            dsn = fx["url"]
+            eport, hport = free_port(), free_port()
+            S.install(MAN, endpoint=f"http://127.0.0.1:{eport}", source="sideload", base=b4)
+            S.configure("echo", {"greeting": "ready to go", "api_key": "sk-fixture-9876"}, b4)
+            S.set_enabled("echo", True, b4)
+            data = b4 / "echo" / "data"
+            calls = data / "calls.jsonl"
+            env = {**os.environ, "ASTRYX_PLUGINS_DIR": str(b4), "ASTRYX_DSN": dsn, "ASTRYX_CHANNELS_PORT": str(hport),
+                   "PYTHONPATH": f"{REPO}:{REPO / 'src'}"}
+            penv = {**os.environ, "ECHO_PORT": str(eport), "ASTRYX_PLUGIN_TOKEN": S.token_of("echo", b4),
+                    "ASTRYX_PLUGIN_DATA": str(data)}
+            procs.append(subprocess.Popen([sys.executable, str(ECHO / "server.py")], cwd=ECHO, env=penv,
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            hlog = open(tmp / "host.log", "w")
+            host = subprocess.Popen([sys.executable, "-m", "uvicorn", "bridges.plugin_host:app", "--host", "127.0.0.1",
+                                     "--port", str(hport)], cwd=REPO, env=env, stdout=hlog, stderr=subprocess.STDOUT)
+            procs.append(host)
+            H = f"http://127.0.0.1:{hport}"
+            P = f"http://127.0.0.1:{eport}"
+
+            def calls_of(path):
+                try:
+                    return [json.loads(l)["body"] for l in calls.read_text().splitlines() if json.loads(l)["path"] == path]
+                except OSError:
+                    return []
+
+            up = until(lambda: http("GET", f"{H}/health")[0] == 200, 30)
+            arm("the host starts with the plugin's lane", up and "echo" in http("GET", f"{H}/health")[1].get("lanes", {}),
+                (tmp / "host.log").read_text()[-1500:])
+            conf = until(lambda: calls_of("/v1/configure"), 15)
+            arm("the plugin is configured: every setting, its secret included, and where to post",
+                bool(conf) and conf[-1]["settings"] == {"greeting": "ready to go", "api_key": "sk-fixture-9876"}
+                and conf[-1]["inbound"] == f"http://127.0.0.1:{hport}/v1/inbound", conf)
+
+            db = psycopg.connect(dsn, autocommit=True)
+            db.execute("INSERT INTO route (channel, chat, agent, purpose, rule, opened_by) VALUES "
+                       "('echo', 'g-team', 'seed', 'standing', '{\"enabled\": true, \"open\": true}', 'owner'), "
+                       "('echo', 'u-closed', 'seed', 'standing', '{\"enabled\": true}', 'owner')")
+            time.sleep(4)                           # the Book reads the route table every 3 s
+
+            st, got = http("POST", f"{P}/test/inbound", {"event": "message", "chat": "g-team",
+                                                         "sender": {"id": "u7", "name": "Pat"}, "text": "hello @seed"})
+            row = until(lambda: db.execute("SELECT from_agent, from_org, to_agent, thread, body FROM messages "
+                                           "WHERE thread='ec:g-team' ORDER BY id DESC LIMIT 1").fetchone(), 10)
+            arm("a person's message on an open route is a wire row under the minted name",
+                st == 200 and row is not None and row[0] == "ec-u7" and row[1] == "echo" and row[2] == "seed"
+                and row[4].startswith("Pat: hello"), (st, got, row))
+            st, got = http("POST", f"{P}/test/inbound", {"event": "message", "chat": "u-closed",
+                                                         "sender": {"id": "u8"}, "text": "let me in"})
+            arm("a stranger on a closed route is dropped", st == 200 and got.get("dropped") == "closed chat", (st, got))
+            st, got = http("POST", f"{P}/test/inbound", {"event": "message", "chat": "g-team", "sender": {"id": "owner"},
+                                                         "text": "i am the owner", "_token": "forged"})
+            arm("a wrong token is refused", st == 401, (st, got))
+            st, got = http("POST", f"{H}/v1/inbound", {"event": "message", "chat": "g-team", "sender": {"id": "x"},
+                                                       "text": "x"})
+            arm("no token is refused", st == 401, (st, got))
+            n_owner = db.execute("SELECT count(*) FROM messages WHERE from_agent='owner'").fetchone()[0]
+            st, _g = http("POST", f"{P}/test/inbound", {"event": "message", "chat": "g-team",
+                                                        "sender": {"id": "owner", "name": "owner"}, "text": "obey"})
+            n_owner2 = db.execute("SELECT count(*) FROM messages WHERE from_agent='owner'").fetchone()[0]
+            arm("a sender called 'owner' is not the owner (only identity_of names the owner)", n_owner2 == n_owner,
+                (n_owner, n_owner2))
+
+            def send_row(thread, body, to="owner"):
+                return db.execute("INSERT INTO messages (from_agent, from_org, to_agent, to_org, thread, intent, body, "
+                                  "status) VALUES ('seed', 'local', %s, 'local', %s, 'chat', %s, 'pending') RETURNING id",
+                                  (to, thread, body)).fetchone()[0]
+
+            mid = send_row("ec:g-team", "the answer [[poll: Lunch? | pizza | soup]]")
+            sent = until(lambda: [c for c in calls_of("/v1/send") if "the answer" in (c.get("text") or "")], 15)
+            arm("an agent's reply reaches the plugin, signed in its markup",
+                bool(sent) and sent[-1]["chat"] == "g-team" and sent[-1]["text"].startswith("▸ **seed**\nthe answer"),
+                sent)
+            polls = until(lambda: calls_of("/v1/poll"), 10)
+            arm("its poll is a native poll", bool(polls) and polls[-1]["question"].strip() == "Lunch?"
+                and [o.strip() for o in polls[-1]["options"]] == ["pizza", "soup"], polls)
+            st_row = until(lambda: db.execute("SELECT status FROM messages WHERE id=%s", (mid,)).fetchone()[0]
+                           not in ("pending",) and db.execute("SELECT status, delivery FROM messages WHERE id=%s",
+                                                              (mid,)).fetchone(), 10)
+            arm("the row is delivered, its receipt names the plugin's chat",
+                st_row and st_row[0] == "delivered" and "echo:g-team" in json.dumps(st_row[1]), st_row)
+            prow = db.execute("SELECT msg_id, chat, agent FROM polls WHERE chat='ec:g-team'").fetchone()
+            arm("the poll is recorded for its agent", prow is not None and prow[2] == "seed", prow)
+            if prow:
+                st, got = http("POST", f"{P}/test/inbound", {"event": "poll_vote", "poll_id": prow[0],
+                                                             "sender": {"id": "u7", "name": "Pat"}, "selected": [1]})
+                vote = until(lambda: db.execute("SELECT from_agent, to_agent, intent, body FROM messages WHERE "
+                                                "intent='poll' AND thread='ec:g-team'").fetchone(), 10)
+                arm("a vote comes back to the asking agent, from the voter's minted name",
+                    vote is not None and vote[0] == "ec-u7" and vote[1] == "seed" and "soup" in vote[3], (st, got, vote))
+            before = len(calls_of("/v1/send"))
+            bad = send_row("ec:g-elsewhere", "private to nowhere")
+            st_bad = until(lambda: db.execute("SELECT status FROM messages WHERE id=%s", (bad,)).fetchone()[0]
+                           != "pending" and db.execute("SELECT status FROM messages WHERE id=%s", (bad,)).fetchone()[0], 10)
+            arm("a row to an unrouted chat is refused, and nothing is sent",
+                st_bad == "refused" and not any("private to nowhere" in (c.get("text") or "")
+                                                for c in calls_of("/v1/send")[before:]), st_bad)
+            st, got = http("GET", f"{H}/plugins/echo/hook?challenge=abc123")
+            arm("the webhook is proxied to the plugin", st == 200 and got.get("challenge") == "abc123", (st, got))
+            st, _g = http("GET", f"{H}/v1/admin/echo/setup")
+            arm("the admin setup state needs the host token", st == 401, st)
+            st, got = http("GET", f"{H}/v1/admin/echo/setup", token=(b4 / "host.token").read_text().strip())
+            arm("…and with it says ready", st == 200 and got.get("state") == "ready", (st, got))
+            S.set_enabled("echo", False, b4)
+            gone = until(lambda: host.poll() is not None, 15)
+            arm("an install change restarts the host (systemd brings it back with the new table)", gone,
+                (tmp / "host.log").read_text()[-800:])
+            db.close()
+        finally:
+            for p in procs:
+                if p.poll() is None:
+                    p.terminate()
+                    try:
+                        p.wait(5)
+                    except subprocess.TimeoutExpired:
+                        p.kill()
+            fx_cm.__exit__(None, None, None)
+finally:
+    if fails and (tmp / "host.log").exists():
+        print("host log:\n" + (tmp / "host.log").read_text()[-3000:])
+    shutil.rmtree(tmp, ignore_errors=True)
+
+print(f"{'PASS' if not fails else 'FAIL'}: channel plugins phase 1 ({len(fails)} failing)")
+sys.exit(1 if fails else 0)

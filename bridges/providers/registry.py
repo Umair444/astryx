@@ -26,13 +26,16 @@ def providers() -> dict[str, ChannelProvider]:
         return _providers
     pkg = importlib.import_module(__package__)
     for mod_info in pkgutil.iter_modules(pkg.__path__):
-        if mod_info.name in ("base", "registry"):
+        if mod_info.name in ("base", "registry", "plugin"):
             continue
         module = importlib.import_module(f"{__package__}.{mod_info.name}")
         for obj in vars(module).values():
             if (isinstance(obj, type) and issubclass(obj, ChannelProvider)
                     and obj is not ChannelProvider and getattr(obj, "NAME", "")):
                 _providers[obj.NAME] = obj()
+    from .plugin import installed            # the company's channel plugins: one provider each, by its channel name
+    for name, prov in installed().items():
+        _providers.setdefault(name, prov)
     return _providers
 
 

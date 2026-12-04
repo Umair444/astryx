@@ -1,0 +1,189 @@
+"""astryx · plugins · store: a company's installed plugins, on disk in its estate.
+
+  <estate>/plugins/installed.json     {"plugins": [{id, version, enabled, manifest, settings, endpoint, installed}]}
+                                      readable by every process of the org: the channel table is built from it, so a
+                                      hook or the pulse knows a plugin's threads without a database. No secret in it.
+  <estate>/plugins/<id>/secrets.json  {"token": …, "settings": {<secret settings>}}, mode 0600: the install's token
+                                      (both directions of the contract) and the settings marked secret
+  <estate>/plugins/<id>/data/         the plugin's own storage (a container's only mount)
+
+Writes are atomic (a temp file renamed over), so a reader never sees half a file. ASTRYX_PLUGINS_DIR overrides the
+folder (oracles)."""
+from __future__ import annotations
+
+import json
+import os
+import secrets as _secrets
+import tempfile
+import time
+from pathlib import Path
+
+from . import manifest as M
+
+
+def root() -> Path:
+    if os.environ.get("ASTRYX_PLUGINS_DIR"):
+        return Path(os.environ["ASTRYX_PLUGINS_DIR"])
+    from astryx import paths
+    return paths.estate(__file__) / "plugins"
+
+
+def _write(path: Path, data, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=1, sort_keys=True)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def read(base: Path | None = None) -> list[dict]:
+    """The installed plugins (an absent or unreadable file is none: nothing installed)."""
+    f = (base or root()) / "installed.json"
+    try:
+        got = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return []
+    rows = got.get("plugins") if isinstance(got, dict) else None
+    return [r for r in rows if isinstance(r, dict) and isinstance(r.get("manifest"), dict)] if isinstance(rows, list) else []
+
+
+def get(pid: str, base: Path | None = None) -> dict | None:
+    return next((r for r in read(base) if r.get("id") == pid), None)
+
+
+def _save(rows: list[dict], base: Path | None = None) -> None:
+    _write((base or root()) / "installed.json", {"plugins": rows})
+
+
+def secrets(pid: str, base: Path | None = None) -> dict:
+    try:
+        return json.loads(((base or root()) / pid / "secrets.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def token_of(pid: str, base: Path | None = None) -> str:
+    return str(secrets(pid, base).get("token") or "")
+
+
+class Invalid(ValueError):
+    pass
+
+
+def install(m: dict, *, endpoint: str = "", source: str = "", base: Path | None = None) -> dict:
+    """Install (or update in place) plugin manifest `m`: validated first, a fresh token on first install, its settings
+    kept across an update. Returns the installed entry."""
+    errs = M.validate(m)
+    if errs:
+        raise Invalid("; ".join(errs))
+    b = base or root()
+    rows = read(b)
+    old = next((r for r in rows if r["id"] == m["id"]), None)
+    keys = {s["key"] for s in m.get("settings", [])}
+    entry = {"id": m["id"], "version": m["version"], "manifest": m, "source": source or (old or {}).get("source", ""),
+             "enabled": (old or {}).get("enabled", False), "endpoint": endpoint or (old or {}).get("endpoint", ""),
+             "settings": {k: v for k, v in ((old or {}).get("settings") or {}).items() if k in keys},
+             "installed": (old or {}).get("installed") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    (b / m["id"] / "data").mkdir(parents=True, exist_ok=True)
+    sec = secrets(m["id"], b)
+    if not sec.get("token"):
+        sec["token"] = _secrets.token_urlsafe(32)
+    sec["settings"] = {k: v for k, v in (sec.get("settings") or {}).items() if k in M.secret_keys(m)}
+    _write(b / m["id"] / "secrets.json", sec, 0o600)
+    _save([r for r in rows if r["id"] != m["id"]] + [entry], b)
+    return entry
+
+
+def uninstall(pid: str, base: Path | None = None) -> bool:
+    """Remove the entry and its secrets; its data folder is kept (an uninstall is not a wipe: purge() is)."""
+    b = base or root()
+    rows = read(b)
+    if not any(r["id"] == pid for r in rows):
+        return False
+    _save([r for r in rows if r["id"] != pid], b)
+    (b / pid / "secrets.json").unlink(missing_ok=True)
+    return True
+
+
+def purge(pid: str, base: Path | None = None) -> None:
+    import shutil
+    b = base or root()
+    if get(pid, b) is None and M.ID.fullmatch(pid):
+        shutil.rmtree(b / pid, ignore_errors=True)
+
+
+def _update(pid: str, base: Path | None, fn) -> dict:
+    b = base or root()
+    rows = read(b)
+    entry = next((r for r in rows if r["id"] == pid), None)
+    if entry is None:
+        raise KeyError(pid)
+    fn(entry)
+    _save(rows, b)
+    return entry
+
+
+def set_enabled(pid: str, on: bool, base: Path | None = None) -> dict:
+    return _update(pid, base, lambda e: e.__setitem__("enabled", bool(on)))
+
+
+def set_endpoint(pid: str, endpoint: str, base: Path | None = None) -> dict:
+    return _update(pid, base, lambda e: e.__setitem__("endpoint", endpoint))
+
+
+def configure(pid: str, values: dict, base: Path | None = None) -> dict:
+    """Set settings: a secret one to secrets.json (an empty value keeps what is there), the rest to installed.json.
+    Unknown keys and wrong types are refused. Returns the entry (no secret in it)."""
+    b = base or root()
+    entry = get(pid, b)
+    if entry is None:
+        raise KeyError(pid)
+    spec = {s["key"]: s for s in entry["manifest"].get("settings", [])}
+    plain, sealed = {}, {}
+    for k, v in values.items():
+        s = spec.get(k)
+        if s is None:
+            raise Invalid(f"{k}: no such setting")
+        t = s["type"]
+        if t == "bool":
+            v = bool(v)
+        elif t == "number":
+            if not isinstance(v, (int, float)) or isinstance(v, bool):
+                raise Invalid(f"{k}: a number")
+        elif t == "choice":
+            if v not in s["options"]:
+                raise Invalid(f"{k}: one of {', '.join(map(str, s['options']))}")
+        else:
+            if not isinstance(v, str) or len(v) > 4000:
+                raise Invalid(f"{k}: text")
+        (sealed if t == "secret" else plain)[k] = v
+    sec = secrets(pid, b)
+    sec.setdefault("settings", {}).update({k: v for k, v in sealed.items() if v != ""})
+    _write(b / pid / "secrets.json", sec, 0o600)
+    return _update(pid, b, lambda e: e.setdefault("settings", {}).update(plain))
+
+
+def missing(entry: dict, base: Path | None = None) -> list[str]:
+    """The required settings not set yet (the plugin stays needs_config until they are)."""
+    sec = (secrets(entry["id"], base).get("settings") or {})
+    have = {**(entry.get("settings") or {}), **sec}
+    return [s["key"] for s in entry["manifest"].get("settings", []) if s.get("required") and have.get(s["key"]) in (None, "")]
+
+
+def public(entry: dict, base: Path | None = None) -> dict:
+    """What the API shows: the entry, each secret setting only as set/unset and its last four characters."""
+    sec = secrets(entry["id"], base).get("settings") or {}
+    return {**entry, "secrets": {k: {"set": bool(sec.get(k)), "last4": str(sec.get(k, ""))[-4:] if sec.get(k) else ""}
+                                 for k in M.secret_keys(entry["manifest"])},
+            "missing": missing(entry, base)}
+
+
+def config_of(pid: str, base: Path | None = None) -> dict:
+    """Every setting's value, secrets included: what core hands the plugin on /v1/setup (never the API)."""
+    entry = get(pid, base) or {}
+    return {**(entry.get("settings") or {}), **(secrets(pid, base).get("settings") or {})}

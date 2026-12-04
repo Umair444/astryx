@@ -1232,6 +1232,9 @@ run "release server: a labelled member's channel seats go through the door" "$PY
 # tests/mutants_bridge_ingress.py.
 run "release ingress: a tier route's inbound text reaches only its tier's member" "$PY" tests/test_release_ingress.py
 run "bridge door: an unstamped row reaches only a declared org route; a stamped one only its stamp's" "$PY" tests/test_bridge_door.py
+# Channel plugins (ui-review/2026-12-04/PLUGINS-PLAN.md): the manifest, the store, the generated channel table, and the
+# one host (bridges/plugin_host.py) run for real against the fake plugin on a fixture database.
+run "channel plugins: the manifest, the store, the table takes an installed plugin, the host's door and inbound with a fake plugin" "$PY" tests/test_plugins.py
 run "session strip: a tier-labelled session's steps and turns carry metadata only, it starts no child session" "$PY" tests/test_session_strip.py
 run "release migrate: a labelled identity's history moves to the tier store; the census counts what is left" "$PY" tests/test_release_migrate.py
 if "$PY" -c 'import av' 2>/dev/null; then
