@@ -493,25 +493,13 @@ const PermissionRequestSchema = z.object({
 })
 const VERDICT_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i
 
-// goal 3406 fan-out: which owner surfaces a permission is offered on. A tap on ANY resolves
-// it (first wins), so the owner is reachable wherever he is. WhatsApp is the HOME surface —
-// its bridge delivers un-threaded owner rows (thread=null). Telegram/Discord deliver only
-// rows threaded to them, so we look up THIS agent's enabled owner-chat in each route file
-// and address a copy there. ASTRYX_PERMIT_THREAD, if set, is an explicit SINGLE-surface
-// override (no fan-out). Read once at startup — a route change needs a channel restart
-// anyway, same as any bridge config. A missing/unconfigured channel is simply skipped.
+// goal 3406: where a permission is offered. The owner's un-threaded doorbell (thread=null): his home channel plugin
+// delivers it when he made one home (bridges/plugin_host.py), else the web chat shows it; a tap anywhere resolves it.
+// ASTRYX_PERMIT_THREAD, if set, is an explicit SINGLE-surface override. (The per-channel route files this read are gone:
+// routes are rows, and channels are plugins.)
 function permitSurfaces() {
   if (process.env.ASTRYX_PERMIT_THREAD) return [process.env.ASTRYX_PERMIT_THREAD]
-  const surfaces = [null]                         // WhatsApp home (un-threaded owner)
-  for (const [file, pfx] of [['telegram', 'tg:'], ['discord', 'dc:']]) {
-    try {
-      const routes = JSON.parse(readFileSync(
-        homeFile(`bridges/routes-${file}.json`), 'utf8'))
-      const r = routes.find(x => x.agent === AGENT && x.enabled && x.chat)
-      if (r) surfaces.push(pfx + r.chat)
-    } catch { /* channel not configured on this box — skip it */ }
-  }
-  return surfaces
+  return [null]
 }
 const PERMIT_SURFACES = permitSurfaces()
 

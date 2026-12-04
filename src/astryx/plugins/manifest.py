@@ -127,6 +127,8 @@ def validate(m) -> list[str]:
                 errs.append(f"channel.capabilities: a list of {', '.join(CAPABILITIES)}")
             if ch.get("markup", "plain") not in MARKUPS:
                 errs.append(f"channel.markup: one of {', '.join(MARKUPS)}")
+            if not isinstance(ch.get("numbers", False), bool):
+                errs.append("channel.numbers: true when its people are phone numbers")
             if ch.get("link", "") not in LINKS:
                 errs.append("channel.link: reply, code or empty")
 

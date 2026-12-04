@@ -26,6 +26,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+import os as _os; _os.environ.setdefault("ASTRYX_PLUGINS_DIR", str(REPO / "tests" / "fixtures" / "plugins" / "historic"))  # wa/tg/dc: plugins now (fixtures/plugins/historic)
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "src"))
 

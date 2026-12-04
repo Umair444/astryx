@@ -25,6 +25,7 @@ from dataclasses import replace
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+import os as _os; _os.environ.setdefault("ASTRYX_PLUGINS_DIR", str(REPO / "tests" / "fixtures" / "plugins" / "historic"))  # wa/tg/dc: plugins now (fixtures/plugins/historic)
 sys.path[:0] = [str(REPO), str(REPO / "src")]
 from astryx.core import channels as C  # noqa: E402
 
@@ -81,11 +82,13 @@ try:
             conn.execute("SHOW standard_conforming_strings").fetchone()[0] == "on")
         old_group = "(thread LIKE 'wa:%%@g.us' OR thread LIKE 'tg:-%%' OR thread LIKE 'dc:%%')"
         arm("a group conversation (owed): as before", [q(owed.GROUP.replace("m.thread", "thread"), t) for t in threads] == [q(old_group, t) for t in threads])
-        old_bridged = ("(thread IS NULL OR thread = '' OR thread LIKE 't-%%' OR thread LIKE 'wa:%%' OR thread LIKE 'tg:%%' "
+        # the un-threaded doorbell (NULL, '', t-) was the WhatsApp bridge's; with channel plugins it is the HOME channel's,
+        # and with none set (this fixture: the historic plugins installed, none home) the web chat's
+        old_bridged = ("(thread LIKE 'wa:%%' OR thread LIKE 'tg:%%' "
                        "OR thread LIKE 'dc:%%' OR thread LIKE 'cv:%%' OR thread LIKE 'tier-%%' OR thread LIKE 'ear-%%' "
                        "OR delivery->'release' IS NOT NULL)")
         new_bridged = owner_surfaces.OWNER_ROW_BRIDGED_SQL.replace("%", "%%")
-        arm("an owner row a bridge delivers (owner_surfaces): as before", [q(new_bridged, t) for t in threads] == [q(old_bridged, t) for t in threads])
+        arm("an owner row a bridge delivers (owner_surfaces): as before, the doorbell the web chat's (no home channel)", [q(new_bridged, t) for t in threads] == [q(old_bridged, t) for t in threads])
 except SystemExit as e:                 # fixture_db exits 77 with no database
     if e.code != 77:
         raise
@@ -93,18 +96,23 @@ except SystemExit as e:                 # fixture_db exits 77 with no database
     print("  SKIP  H1's SQL arms: no database")
 
 print("\nH2 PAIRING")
-arm("each channel's bridge is bridges/<name>.py", all((REPO / "bridges" / f"{c.name}.py").exists() for c in C.CHANNELS),
-    [c.name for c in C.CHANNELS if not (REPO / "bridges" / f"{c.name}.py").exists()])
+def bridge_of(c):
+    """A built-in channel's bridge is bridges/<name>.py; every plugin's is the one host."""
+    return REPO / "bridges" / ("plugin_host.py" if c.plugin else f"{c.name}.py")
+
+
+arm("each channel's bridge is bridges/<name>.py, or the plugin host for a plugin", all(bridge_of(c).exists() for c in C.CHANNELS),
+    [c.name for c in C.CHANNELS if not bridge_of(c).exists()])
 provided = {m.group(1) for f in (REPO / "bridges" / "providers").glob("*.py")
             for m in re.finditer(r'^\s+NAME = "([a-z]+)"', f.read_text(), re.M)}
 arm("each provider names a channel", provided <= set(C.BY_NAME), provided - set(C.BY_NAME))
 arm("each channel the owner connects has a provider", {c.name for c in C.connectable()} <= provided, {c.name for c in C.connectable()} - provided)
 # LINKING IS ONE RULE ON EVERY CHANNEL (owner 11-18 "make channels thing standard"): a person can link an account on
 # each linkable channel, each proven its own way; a missing half was Discord, linkable but its bridge never heard a YES
-reply = [c.name for c in C.linkable() if c.link == "reply"]
+reply = [c for c in C.linkable() if c.link == "reply"]
 arm("each channel proven by a YES has a bridge that hears it (link_reply)",
-    all("link_reply(" in (REPO / "bridges" / f"{n}.py").read_text() for n in reply),
-    [n for n in reply if "link_reply(" not in (REPO / "bridges" / f"{n}.py").read_text()])
+    all("link_reply(" in bridge_of(c).read_text() for c in reply),
+    [c.name for c in reply if "link_reply(" not in bridge_of(c).read_text()])
 code = [c.name for c in C.linkable() if c.link == "code"]
 arm("each channel proven by a code has a provider to send it", set(code) <= provided, set(code) - provided)
 arm("every linkable proof is one the server knows", {c.link for c in C.linkable()} <= {"reply", "code"},
@@ -132,7 +140,8 @@ try:
                                       "unit": "astryx-slack", "generate": False}, cli.CHANNELS.get("slack"))
     arm("its unit is in the DSN census", "astryx-slack" in census.SERVICES)
     main_src = (REPO / "observatory" / "api" / "main.py").read_text()
-    arm("the channel screen enumerates the table, not a list", "for ch in (c.name for c in _channels.connectable()):" in main_src
+    arm("the channel screen enumerates the installed plugins and the table, not a list",
+        "_pstore.read()" in main_src and "_channels.BY_NAME.get(e[\"id\"])" in main_src
         and '("whatsapp", "telegram", "discord")' not in main_src)
 finally:
     C.CHANNELS, C.BY_NAME = saved

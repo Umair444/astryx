@@ -35,12 +35,13 @@ from pathlib import Path
 from astryx.core import channels, charter, orgname  # noqa: E402
 
 # (class, pattern, consumer file, the to_agent predicate that consumer runs). A CHANNEL's people come from the one
-# channel table (core/channels.py: <person>-<id>, delivered by bridges/<name>.py), so a new channel is addressable by
+# channel table (core/channels.py: <person>-<id>, delivered by bridges/<name>.py, or a plugin's by the one plugin host,
+# bridges/plugin_host.py, whose claim_sql builds the predicate from the row), so a new channel is addressable by
 # its row there; the rest are this org's own places and people
 SURFACES = (
-    ("owner",       re.compile(r"^owner$"),                 "bridges/whatsapp.py", "to_agent='owner'"),
-    *((c.name, re.compile(rf"^{c.person}-[^\s@]+$"), f"bridges/{c.name}.py", f"to_agent LIKE '{c.person}-%'")
-      for c in channels.CHANNELS),
+    ("owner",       re.compile(r"^owner$"),                 "bridges/plugin_host.py", "to_agent='owner'"),
+    *((c.name, re.compile(rf"^{c.person}-[^\s@]+$"), "bridges/plugin_host.py" if c.plugin else f"bridges/{c.name}.py",
+       f"to_agent LIKE '{c.person}-%'") for c in channels.CHANNELS),
     ("canvas page", re.compile(r"^canvas-\d+$"),            "bridges/canvas.py",   "to_agent LIKE 'canvas-%'"),
     ("room",        re.compile(r"^room$"),                  "observatory/api/room.py", "to_agent='room'"),
 )

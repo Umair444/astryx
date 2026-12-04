@@ -537,7 +537,6 @@ run "org auth: each org of a cog runs its agents on its own login, never another
 run "org backup: a cog org's own dump and restore-verify triggers, the shims' one source (plan-10224 add-org-parity)" "$PY" tests/test_org_backup.py
 run "init.sh schedules a one-org backup, deferentially by either name (seed 61526)" "$PY" tests/test_init_orgbackup.py
 run "influence nightly: every org computes its influence graph, so the floor draws it (owner 11-15)" "$PY" tests/test_influence_nightly.py
-run "whatsapp: the chat search finds groups as well as people (owner 11-15)" "$PY" tests/test_wa_group_search.py
 run "bridges: one live steps bubble per REQUEST for every channel: it lives through background work, waits behind another chat, reopens a false finished (owner 11-18)" "$PY" tests/test_bridge_progress.py
 run "owed replies: a person's message with no reply keeps the agent from going idle, once per message (owner 11-15)" "$PY" tests/test_owed.py
 run "a turn a Stop hook made go on is ONE turn, and its continuation delivers nothing by itself (medic 12441)" "$PY" tests/test_turn_once.py
@@ -592,11 +591,7 @@ run "steps doorbell resolves only the named agent's step" "$PY" tests/test_step_
 # thread goes to the newest agent-bearing row there (the human's last chat OR poll target, or an
 # agent's own last message); the surface default only when none. Synthetic threads, stamped fixture.
 run "bridge replies route to who the thread is talking with" "$PY" tests/test_bridge_routing.py
-run "whatsapp /hook: one message, one wire row, however its webhooks arrive" "$PY" tests/test_wa_hook_dedup.py
-run "whatsapp /hook: every inbound file arrives as a path beside its caption, or says why not" "$PY" tests/test_wa_media.py
 run "media store: media/<source>/<yyyy>/<mm>/<dd>/<token>-<name>, the sender's name never a path" "$PY" tests/test_media_store.py
-run "whatsapp: wacli retries only transient errors (store locked, 429), bounded" "$PY" tests/test_wa_retry.py
-run "whatsapp /hook: a reaction to an agent's message reaches that agent" "$PY" tests/test_wa_reactions.py
 run "workflows: one DAG converging on one agent, actuals measured from main (plan-11324 S4)" "$PY" tests/test_workflow.py
 run "workflow SQL: load, goals, save and the observatory endpoint against a fixture database" "$PY" tests/test_workflow_sql.py
 run "observatory overview: the header counts the tree's agents, never a charterless name" "$PY" tests/test_observatory_overview_roster.py
@@ -811,7 +806,6 @@ run "restore row counts: an empty table restores as empty only where live is emp
 # doctor: only a restore stamp that reads OK is green; root's 0600 FAILED stamp read as empty went green (medic 11-20)
 run "doctor restore stamp: a FAILED, unreadable or unknown stamp is red" "$PY" tests/test_doctor_restore_stamp.py
 run "etl server: acts are the etl seats', a tail path is refused before it is opened, a stalled kernel is shut down, a job must be listed (medic 14956)" "$PY" tests/test_etl_mcp.py
-run "whatsapp mention-only route: a group with \"wake\": \"tagged\" wakes its agent only when a message tags us (owner 15092)" "$PY" tests/test_wa_tagged.py
 run "restore-verify runs as the provisioner when its root-only DSN is readable (medic 11-16)" "$PY" tests/test_restore_super.py
 run "org home pane: an org-B resident's environment is built from HOME-B, none of org A's names" "$PY" tests/test_org_home_pane.py
 run "org home units: each org's units are its own @<org> instance files, the partition (org_units.json) is total, one org is plain" "$PY" tests/test_org_home_units.py
@@ -1119,7 +1113,7 @@ run "floor F0: method-aware gate, one route resolver, one host writer, one .env 
 # plan-11860 S3: a channel connects from the floor. The .env key is the server's, a token is checked by its channel
 # and written by the one writer, never echoed or logged; the state comes from the bridge's own /health; WhatsApp
 # pairing refuses a linked phone or an unknown state. Mutants: tests/floor_mutants.py (S1..S5).
-run "floor S3: connect a channel without a token ever leaving (E5 E6 E7 E8)" "$PY" tests/test_floor_s3.py
+run "floor S3: the channel rail on channel plugins: owner-only, each plugin's own state, the home channel, no secret in an answer" "$PY" tests/test_floor_s3.py
 # plan-11884: /chat's server half. Every /api/chat route is owner-only (none a PUBLIC pair, HEAD and OPTIONS too);
 # uploads are allowlisted, capped, sanitized, randomly named; the side panel's file read refuses every escape (.., an
 # outside path, a symlink out, NUL, a home's dot-paths, .env) with the 404 a missing file gets, and serves an agent's

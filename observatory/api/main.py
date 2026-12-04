@@ -460,8 +460,8 @@ app = FastAPI(lifespan=lifespan)
 # oracle loads it by path; the pool is handed over, never re-imported (steward #44464)
 from observatory.api import pilot_voice as _pilot_voice  # noqa: E402
 from observatory.api.hostfile import atomic_write  # noqa: E402 — the ONE host-file writer (plan-11860 E3)
-import hashlib  # noqa: E402
 from bridges import routing as _routing  # noqa: E402 — the ONE route resolver/validator (plan-11860 E2)
+from astryx.plugins import host as _phost, store as _pstore  # noqa: E402 — the channel plugins (PLUGINS-PLAN.md)
 _pilot_voice.bind(lambda: pool, me=lambda r: wire_handle(r), reaches=lambda r: reaches(r))
 app.include_router(_pilot_voice.router)
 
@@ -1658,20 +1658,7 @@ async def service_log(unit: str, lines: int = 40):
 
 @app.get("/api/services")
 async def services():
-    out = [unit_state(u) for u in service_units()]
-    try:
-        r = subprocess.run(["docker", "inspect", "wacli-sync",
-                            "--format", "{{.State.Status}} {{.State.StartedAt}}"],
-                           capture_output=True, text=True, timeout=5)
-        status, _, since = r.stdout.strip().partition(" ")
-        if not status:          # no wacli container: this org has no WhatsApp, so there is no service to count as down
-            return out
-        out.append({"unit": "wacli-sync (docker)", "active": status == "running",
-                    "state": status or "absent",
-                    "description": "WhatsApp sync daemon (wacli)", "since": since or None})
-    except Exception:
-        pass
-    return out
+    return [unit_state(u) for u in service_units()]
 
 
 @app.post("/api/services/{unit}/{action}")
@@ -2725,7 +2712,8 @@ async def sqlfile_del(path: str):
 async def _wire_channels() -> list[str]:
     """The channels whose routes the rail manages: every channel the owner connects (core/channels.py), and any other
     with routes in the table (the frontends bridge). Routes are rows (astryx.core.routes, owner 11-16)."""
-    return sorted({c.name for c in _channels.connectable()} | set(await _routes.channels_in_use(pool)))
+    return sorted({c.name for c in _channels.connectable()} | {c.name for c in _channels.plugins()}
+                  | set(await _routes.channels_in_use(pool)))
 
 
 class RouteSet(BaseModel):
@@ -4127,332 +4115,54 @@ async def hands_vnc(ws: WebSocket, agent: str):
 
 
 # ---------------------------------------------------------------- channels: connect one from the floor (plan-11860 S3)
-# The floor's channel dock asks: is each channel connected, and (a bot channel) here is its token. Owner-only (the gate
-# and an explicit check). The design (a4 #61976) binds it:
-#   E5  the .env KEY comes from CHANNEL_TOKEN_KEY, never the body; the value is shape-checked, then validated with the
-#       channel itself, then written by config.set_env (the one writer: atomic, 0600, one line, the key once). A key
-#       already set is replaced only with an explicit confirm (replace=true); is_set is a bool, never the value.
-#   E6  a token-bearing URL is called ONLY through _channel_probe, whose outcome is one of ok / invalid / unreachable /
-#       rate-limited and whose log line names the outcome, never the URL; logredact scrubs bot<id>: tokens and
-#       discord webhook URLs from every log it filters (httpx's request log included). No token in any answer.
-#   E7  the state is read from the effect's owner: WRITTEN (saved), ACTIVATION NEEDED (the bridge started before the
-#       token was written, or isn't running: the exact privileged command is shown, the human runs it), CONNECTED (only
-#       when the bridge's own /health answers, and for discord says connected).
-#   E8  WhatsApp has no token: wacli pairs by QR. The link state is read first (a constant, read-only argv); unknown
-#       means refuse; a linked phone is never replaced from here. Pairing streams over a fetch carrying x-obs-key.
-ENV_FILE = ESTATE / ".env"                     # the org's .env (a seam: the oracle points it at a fixture file)
-# the bot channels and their tokens, from the one channel table (core/channels.py)
-CHANNEL_TOKEN_KEY = {c.name: c.token_key for c in _channels.connectable() if c.token_key}
-_TOKEN_SHAPE = {c.name: re.compile(rf"^(?:{c.token_shape})$") for c in _channels.connectable() if c.token_key}
-_PROBE_TRANSPORT = None                         # a seam: the oracle hands httpx a MockTransport
-_account_cache: dict[str, tuple[float, str, dict | None]] = {}
-ACCOUNT_TTL = 300
-WA_LINK_ARGV = ("docker", "exec", "wacli-sync", "wacli", "doctor", "--json", "--read-only")
-WA_PAIR_ARGV = ("docker", "exec", "wacli-sync", "wacli", "auth", "--qr-format", "terminal", "--idle-exit", "120s")
-_chlog = __import__("logging").getLogger("astryx.channels")
-
-
-async def _channel_probe(channel: str, token: str) -> tuple[str, dict | None]:
-    """THE one caller of a token-bearing URL. (outcome, account): outcome is ok | invalid | unreachable | rate-limited.
-    No exception text, URL or token leaves: Telegram's URL carries the token, and an httpx error's text carries the URL."""
-    outcome, acct = "unreachable", None
-    try:
-        async with httpx.AsyncClient(timeout=3, transport=_PROBE_TRANSPORT) as c:
-            if channel == "telegram":
-                r = await c.get(f"https://api.telegram.org/bot{token}/getMe")
-            else:
-                r = await c.get("https://discord.com/api/v10/users/@me", headers={"Authorization": f"Bot {token}"})
-        if r.status_code == 429:
-            outcome = "rate-limited"
-        elif r.status_code in (401, 403, 404):
-            outcome = "invalid"
-        elif r.status_code == 200:
-            j = r.json()
-            u = j.get("result") if channel == "telegram" else j
-            if isinstance(u, dict) and (channel != "telegram" or j.get("ok")):
-                outcome = "ok"
-                acct = {"name": ("@" if channel == "telegram" else "") + str(u.get("username") or ""), "id": str(u.get("id") or "")}
-            else:
-                outcome = "invalid"
-    except Exception:  # noqa: BLE001 — never its text
-        outcome = "unreachable"
-    _chlog.info("channels: %s token probe -> %s", channel, outcome)
-    return outcome, acct
-
-
-def _discord_invite(app_id: str) -> str | None:
-    # View Channels + Send Messages + Read Message History + Attach Files: what bridges/discord.py uses
-    return f"https://discord.com/oauth2/authorize?client_id={app_id}&scope=bot&permissions=101376" if app_id.isdigit() else None
-
-
-async def _account(channel: str, token: str) -> dict | None:
-    fp = hashlib.sha256(token.encode()).hexdigest()[:12]      # the cache keys on a fingerprint, never the token
-    hit = _account_cache.get(channel)
-    if hit and hit[1] == fp and time.time() - hit[0] < ACCOUNT_TTL:
-        return hit[2]
-    outcome, acct = await _channel_probe(channel, token)
-    if outcome not in ("ok", "invalid"):
-        # unreachable / rate-limited is no verdict on the token (an API this host can't reach, e.g. Telegram here): the
-        # last known account stands and the probe waits out the TTL too, so the rail never pays the timeout per load
-        acct = hit[2] if hit and hit[1] == fp else None
-    _account_cache[channel] = (time.time(), fp, acct)
-    return acct
+# The floor's channel rail: each channel and its state. The token dock and QR pairing of WhatsApp, Telegram and
+# Discord went with those bridges: channels are plugins now, installed and set up on the Plugins page
+# (observatory/api/plugins.py). A plugin's state is its own (/v1/setup, through the host: needs_config, pairing,
+# ready, error); the host is the one unit that serves them all (astryx-channels).
+_SETUP_STATE = {"ready": "connected", "needs_config": "not-set", "pairing": "not-linked", "stopped": "activation-needed"}
 
 
 def _bridge(channel: str) -> dict:
-    """The bridge as systemd and its own /health report it: {unit, active, started (unix), health}. A seam for the oracle."""
-    unit = f"astryx-{channel}.service"
-    out = {"unit": unit, "active": False, "started": 0.0, "health": None}
+    """A built-in bridge's own /health on this org's port ({active, health}): a seam for the oracle."""
+    out = {"active": False, "health": None}
     try:
-        r = subprocess.run(["systemctl", "show", unit, "-p", "ActiveState", "-p", "ExecMainStartTimestamp",
-                            "-p", "ExecStart", "--timestamp=unix"], capture_output=True, text=True, timeout=5)
-        props = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
-        out["active"] = props.get("ActiveState") == "active"
-        ts = props.get("ExecMainStartTimestamp", "")
-        out["started"] = float(ts[1:]) if ts.startswith("@") else 0.0
-        m = re.search(r"--host (\S+) --port (\d+)", props.get("ExecStart", ""))
-        if out["active"] and m:
+        stem = f"astryx-{channel}"
+        port = orgs.port(stem) or (orgs._units().get(stem) or {}).get("port")
+        if port:
             import urllib.request
-            with urllib.request.urlopen(f"http://{m.group(1)}:{m.group(2)}/health", timeout=2) as h:
-                out["health"] = json.loads(h.read() or b"{}")
+            with urllib.request.urlopen(f"http://127.0.0.1:{int(port)}/health", timeout=2) as h:
+                out.update(health=json.loads(h.read() or b"{}"), active=True)
     except Exception:  # noqa: BLE001 — unknown health is "not connected", never an error page
         pass
-    if out["health"] is None:
-        # NO SYSTEMD (a container run by resume.sh, owner 11-15: the rail said "one step left" for a WhatsApp that was
-        # delivering): the bridge's own port, THIS org's (the registry in a cog, the unit table's on one org), answers
-        try:
-            stem = f"astryx-{channel}"
-            port = orgs.port(stem) or (orgs._units().get(stem) or {}).get("port")
-            if port:
-                import urllib.request
-                with urllib.request.urlopen(f"http://127.0.0.1:{int(port)}/health", timeout=2) as h:
-                    out["health"] = json.loads(h.read() or b"{}")
-                    out["active"] = True
-        except Exception:  # noqa: BLE001 — still unknown: "not connected"
-            pass
     return out
-
-
-def _activate_cmd(channel: str, bridge: dict) -> str:
-    unit = bridge["unit"]
-    return f"sudo systemctl restart {unit}" if bridge["started"] else \
-        f"sudo ./scripts/deploy.sh units && sudo systemctl enable --now {unit}"
-
-
-def _wa_link() -> dict:
-    """WhatsApp's link state, from wacli itself (a constant, read-only argv): linked | unlinked | unknown."""
-    try:
-        r = subprocess.run(list(WA_LINK_ARGV), capture_output=True, text=True, timeout=15)
-        d = (json.loads(r.stdout) or {}).get("data") or {}
-        if d.get("authenticated") is True:
-            jid = str(d.get("linked_jid") or "")
-            num = jid.split("@")[0]
-            return {"state": "linked", "account": f"…{num[-4:]}" if num[-4:].isdigit() else None}
-        if d.get("authenticated") is False:
-            return {"state": "unlinked", "account": None}
-    except Exception:  # noqa: BLE001
-        pass
-    return {"state": "unknown", "account": None}
 
 
 @app.get("/api/channels")
 async def channels_status(request: Request):
-    """Each channel the dock shows: its state (E7), the account behind it, and the command that activates it."""
+    """Each channel the rail shows: the company's channel plugins (their setup state), any other bridge with routes
+    (the frontends bridge), then the built-ins, which are not routed per chat."""
     if not owner_call(request):
         return Response(status_code=403)
-    env = config.read_env(ENV_FILE)
-    try:
-        env_mtime = ENV_FILE.stat().st_mtime
-    except OSError:
-        env_mtime = 0.0
     out = []
-    for ch in (c.name for c in _channels.connectable()):
-        b = await asyncio.to_thread(_bridge, ch)
-        c = _channels.BY_NAME[ch]                 # what the screen needs to connect it, from the one table
-        row = {"channel": ch, "routes": True, "title": c.title, "numbers": c.numbers,
-               "connect": "token" if c.token_key else "link", "steps": list(c.steps)}
-        if ch not in CHANNEL_TOKEN_KEY:            # linked another way: WhatsApp's QR
-            link = await asyncio.to_thread(_wa_link)
-            state = ("connected" if link["state"] == "linked" and b["health"] else
-                     "activation-needed" if link["state"] == "linked" else
-                     "not-linked" if link["state"] == "unlinked" else "unknown")
-            row.update(state=state, account=link["account"], link=link["state"],
-                       activate=_activate_cmd(ch, b) if state == "activation-needed" else None)
-        else:
-            tok = env.get(CHANNEL_TOKEN_KEY[ch], "")
-            acct = await _account(ch, tok) if tok else None
-            healthy = bool(b["health"]) and (ch != "discord" or bool((b["health"] or {}).get("connected")))
-            state = ("not-set" if not tok else
-                     "activation-needed" if not b["active"] or b["started"] < env_mtime else
-                     "connected" if healthy else "written")
-            row.update(state=state, account=acct["name"] if acct else None,
-                       activate=_activate_cmd(ch, b) if state in ("activation-needed", "written") else None,
-                       invite=_discord_invite(acct["id"]) if (ch == "discord" and acct) else None)
-        out.append(row)
-    # every other bridge with routes (the frontends bridge, a new one): its routes and its own health, no token
-    # flow here; then the BUILT-INS (the channel rail, owner 11-15: "I treat chat as a channel"): they are not routed per
-    # chat, so `fixed` says the rail shows what they do instead of a control
-    extra = [c for c in await _wire_channels() if c not in {x.name for x in _channels.connectable()}]
-    for ch, b in zip(extra, await asyncio.gather(*(asyncio.to_thread(_bridge, c) for c in extra))):   # together: a down bridge costs seconds
+    home = _pstore.home()
+    entries = [e for e in _pstore.read() if (e.get("manifest") or {}).get("kind") == "channel"]
+    states = await asyncio.gather(*(_phost.setup_state(e["id"]) for e in entries if e.get("enabled")))
+    by = dict(zip([e["id"] for e in entries if e.get("enabled")], states))
+    for e in entries:
+        c = _channels.BY_NAME.get(e["id"])
+        st = by.get(e["id"], {"state": "stopped"}) if e.get("enabled") else {"state": "disabled"}
+        out.append({"channel": e["id"], "routes": c is not None, "title": (c.title if c else e["manifest"].get("name")),
+                    "numbers": bool(c and c.numbers), "connect": "plugin", "plugin": e["id"], "home": e["id"] == home,
+                    "state": "off" if st.get("state") == "disabled" else _SETUP_STATE.get(st.get("state"), "unknown"),
+                    "account": None, "activate": None, "detail": str(st.get("detail") or "")[:200]})
+    extra = [c for c in await _wire_channels() if c not in {e["id"] for e in entries}]
+    for ch, b in zip(extra, await asyncio.gather(*(asyncio.to_thread(_bridge, c) for c in extra))):
         out.append({"channel": ch, "routes": True, "state": "connected" if b["health"] else "unknown", "account": None})
-    out += [{"channel": "web", "fixed": True, "state": "connected", "shows": "everything, always"},
+    out += [{"channel": "web", "fixed": True, "state": "connected", "shows": "everything, always" + ("" if home else
+             ", and your messages that belong to no conversation")},
             {"channel": "canvas", "fixed": True, "state": "connected", "shows": "everything, always"},
             {"channel": "terminal", "fixed": True, "state": "connected", "shows": "not mirrored into chat yet"}]
     return out
-
-
-class ChannelToken(BaseModel):
-    token: str
-    replace: bool = False
-
-
-_PROBE_WORDS = {"invalid": "{t} didn't accept that token. Check you copied the current one (resetting a token replaces the old one).",
-                "unreachable": "Couldn't reach {t} to check the token. Nothing was saved; try again in a minute.",
-                "rate-limited": "{t} asked us to slow down. Nothing was saved; try again in a minute."}
-
-
-@app.post("/api/channels/{channel}/token")
-async def channel_token(channel: str, body: ChannelToken, request: Request):
-    """Connect a bot channel: shape, then the channel's own word on the token, then the one .env writer (E5)."""
-    if not owner_call(request):
-        return Response(status_code=403)
-    key = CHANNEL_TOKEN_KEY.get(channel)
-    if not key:
-        return JSONResponse({"ok": False, "error": "This channel connects without a token."}, status_code=404)
-    title, token = _channels.BY_NAME[channel].title, body.token.strip()
-    if not _TOKEN_SHAPE[channel].match(token):
-        return JSONResponse({"ok": False, "error": f"That doesn't look like a {title} bot token. Copy the whole token and paste it again."},
-                            status_code=400)
-    if config.is_set(key, ENV_FILE) and not body.replace:
-        return JSONResponse({"ok": False, "needs_confirm": True,
-                             "error": f"{title} already has a token. Confirm to replace it."}, status_code=409)
-    outcome, acct = await _channel_probe(channel, token)
-    if outcome != "ok":
-        return JSONResponse({"ok": False, "error": _PROBE_WORDS[outcome].format(t=title), "outcome": outcome},
-                            status_code=400 if outcome == "invalid" else 503)
-    config.set_env(key, token, ENV_FILE)
-    del token
-    _account_cache.pop(channel, None)
-    b = await asyncio.to_thread(_bridge, channel)
-    return {"ok": True, "channel": channel, "state": "written", "account": acct["name"], "activate": _activate_cmd(channel, b),
-            "invite": _discord_invite(acct["id"]) if channel == "discord" else None}
-
-
-# ---------------------------------------------------------------- the org's agent login (plan-11859 U4)
-# The ONE place the owner sets the login this org's agents run on, the org-level half of ORGAUTH (goal 10224):
-# runtime_env.CLIS names the keys, runtime_env.org_login reads them back, spawn splices them. This backend serves ONE
-# org, so it writes ITS org's .env (ESTATE): per-org by construction, no org parameter to get wrong. Every body reads
-# it at its next spawn; running bodies keep the login they started with. A metered key bills per token, and local.md
-# makes any spend above zero the owner's signed act: it needs confirm_billing, and is the only path that writes the
-# opt-in. No live probe: an OAuth token can't be tried against the API plainly, and a probe is a call out of the org.
-_LOGIN_SHAPE = {"subscription": re.compile(r"sk-ant-oat\d{2}-[A-Za-z0-9_-]{20,}"),    # judged by fullmatch: the WHOLE
-                "metered": re.compile(r"sk-ant-api\d{2}-[A-Za-z0-9_-]{20,}")}         # token, one guard, no anchors
-_LOGIN_WORDS = {"subscription": "a Claude subscription token (from `claude setup-token`)",
-                "metered": "an Anthropic API key (from the console)"}
-
-
-class OrgLogin(BaseModel):
-    choice: str                     # subscription | metered | ambient
-    token: str = ""
-    replace: bool = False           # the org already holds a key of this class: say so to overwrite it
-    confirm_billing: bool = False   # metered only: the owner's signature on per-token spend (local.md)
-
-
-def _org_login_view() -> dict:
-    from astryx.core import runtime_env
-    d = runtime_env.org_login(config.read_env(ENV_FILE))
-    return {**d, "source": runtime_env.BILLING_WORDS[d["billing"]]}
-
-
-@app.get("/api/org/login")
-async def org_login_get(request: Request):
-    if not owner_call(request):
-        return Response(status_code=403)
-    return _org_login_view()
-
-
-@app.post("/api/org/login")
-async def org_login_set(body: OrgLogin, request: Request):
-    """Set this org's agent login: a subscription token, a metered API key (opted in, with the billing confirmed), or
-    neither (the ambient login). The answer names keys and the billing, never a value."""
-    if not owner_call(request):
-        return Response(status_code=403)
-    from astryx.core import runtime_env
-    cli = config.read_env(ENV_FILE).get("ASTRYX_ORG_CLI") or "claude"
-    if cli not in runtime_env.LAUNCHERS:
-        return JSONResponse({"ok": False, "error": f"This org runs {cli}, which has no launcher here yet: spawn refuses "
-                             "it. Its login can be set once its launcher exists."}, status_code=409)
-    row = runtime_env.CLIS[cli]
-    if body.choice == "ambient":
-        for k in (*row["subscription"], *row["metered"], runtime_env.OPT_IN):
-            config.unset_env(k, ENV_FILE)
-        return {"ok": True, "login": _org_login_view(), "applies": "at each agent's next spawn"}
-    if body.choice not in ("subscription", "metered"):
-        return JSONResponse({"ok": False, "error": "Choose a subscription token, a metered API key, or neither."},
-                            status_code=400)
-    token = "".join(body.token.split())      # a terminal wraps the token it prints: a pasted line break is no part of it
-    if not _LOGIN_SHAPE[body.choice].fullmatch(token):    # the WHOLE token: nothing after it reaches the .env
-        return JSONResponse({"ok": False, "error": f"That doesn't look like {_LOGIN_WORDS[body.choice]}. Copy the whole "
-                             "token and paste it again."}, status_code=400)
-    key = row[body.choice][0]
-    if body.choice == "metered" and not body.confirm_billing:
-        return JSONResponse({"ok": False, "needs_billing": True, "error": "A metered API key bills every agent's work "
-                             "per token. Confirm the billing to use it."}, status_code=409)
-    if config.is_set(key, ENV_FILE) and not body.replace:
-        return JSONResponse({"ok": False, "needs_confirm": True,
-                             "error": f"This org already has {_LOGIN_WORDS[body.choice]}. Confirm to replace it."},
-                            status_code=409)
-    # FAIL-SAFE ORDER (a2 #62549 F-2): every crash point between the two writes leaves a login no more metered than
-    # what the owner chose. A subscription withdraws the old opt-in BEFORE its token lands; a metered key lands
-    # BEFORE its opt-in
-    if body.choice == "subscription":
-        config.unset_env(runtime_env.OPT_IN, ENV_FILE)          # a subscription: any old opt-in is withdrawn
-    config.set_env(key, token, ENV_FILE)
-    del token
-    if body.choice == "metered":
-        config.set_env(runtime_env.OPT_IN, key, ENV_FILE)       # the opt-in, written ONLY with the billing confirmed
-    return {"ok": True, "login": _org_login_view(), "applies": "at each agent's next spawn"}
-
-
-@app.get("/api/channels/whatsapp/link")
-async def whatsapp_link(request: Request):
-    if not owner_call(request):
-        return Response(status_code=403)
-    return await asyncio.to_thread(_wa_link)
-
-
-@app.post("/api/channels/whatsapp/pair")
-async def whatsapp_pair(request: Request):
-    """Stream wacli's pairing QR (terminal blocks) to the owner. Only when wacli says UNLINKED: a linked phone is never
-    replaced from here (unlink it on the phone, or with wacli auth logout, by hand), and an unknown state refuses."""
-    if not owner_call(request):
-        return Response(status_code=403)
-    link = await asyncio.to_thread(_wa_link)
-    if link["state"] != "unlinked":
-        why = ("WhatsApp is already linked ({a}). To link a different phone, unlink this one first, on the phone "
-               "(Linked devices) or with: docker exec -it wacli-sync wacli auth logout").format(a=link["account"] or "a phone") \
-            if link["state"] == "linked" else "Couldn't read WhatsApp's link state, so nothing was started. Is the wacli-sync container running?"
-        return JSONResponse({"ok": False, "state": link["state"], "error": why}, status_code=409)
-
-    async def lines():
-        p = await asyncio.create_subprocess_exec(*WA_PAIR_ARGV, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-        try:
-            deadline = time.time() + 180
-            while time.time() < deadline:
-                if await request.is_disconnected():
-                    break
-                try:
-                    ln = await asyncio.wait_for(p.stdout.readline(), timeout=2)
-                except asyncio.TimeoutError:
-                    continue
-                if not ln:
-                    break
-                yield ln
-        finally:
-            if p.returncode is None:
-                p.kill()
-                await p.wait()
-    return StreamingResponse(lines(), media_type="text/plain; charset=utf-8", headers={"cache-control": "no-store"})
 
 
 # ---------------------------------------------------------------- static SPA

@@ -189,12 +189,25 @@ print(json.dumps({"row": r and [r.name, r.person, r.thread, r.plugin, list(r.cap
     import psycopg
     from astryx.security.sqlguard.fixture import FixtureUnavailable, fixture_db
 
-    def free_port():
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        p = s.getsockname()[1]
-        s.close()
-        return p
+    def held_socket():
+        """A listening socket this run holds and hands to the host (uvicorn --fd): bind(0)-and-serve, no probed port
+        that another run could take in between (devtools/gate_census.py (b))."""
+        so = socket.socket()
+        so.bind(("127.0.0.1", 0))
+        so.listen(64)
+        so.set_inheritable(True)
+        return so
+
+    def host_proc(sock, env, log):
+        return subprocess.Popen([sys.executable, "-m", "uvicorn", "bridges.plugin_host:app", "--fd", str(sock.fileno())],
+                                cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT, pass_fds=(sock.fileno(),))
+
+    def echo_proc(penv):
+        """The fake plugin on a port it binds itself (port 0), read back from its first line."""
+        p = subprocess.Popen([sys.executable, str(ECHO / "server.py")], cwd=ECHO, env={**penv, "ECHO_PORT": "0"},
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        line = p.stdout.readline()                  # "echo: listening on <port>"
+        return p, int(line.rsplit(" ", 1)[1])
 
     def http(method, url, body=None, token=None, timeout=20):
         h = {"content-type": "application/json"}
@@ -233,21 +246,22 @@ print(json.dumps({"row": r and [r.name, r.person, r.thread, r.plugin, list(r.cap
         try:
             b4 = tmp / "p4"
             dsn = fx["url"]
-            eport, hport = free_port(), free_port()
-            S.install(MAN, endpoint=f"http://127.0.0.1:{eport}", source="sideload", base=b4)
+            hsock = held_socket()
+            hport = hsock.getsockname()[1]
+            S.install(MAN, source="sideload", base=b4)
             S.configure("echo", {"greeting": "ready to go", "api_key": "sk-fixture-9876"}, b4)
             S.set_enabled("echo", True, b4)
             data = b4 / "echo" / "data"
             calls = data / "calls.jsonl"
             env = {**os.environ, "ASTRYX_PLUGINS_DIR": str(b4), "ASTRYX_DSN": dsn, "ASTRYX_CHANNELS_PORT": str(hport),
                    "PYTHONPATH": f"{REPO}:{REPO / 'src'}"}
-            penv = {**os.environ, "ECHO_PORT": str(eport), "ASTRYX_PLUGIN_TOKEN": S.token_of("echo", b4),
-                    "ASTRYX_PLUGIN_DATA": str(data)}
-            procs.append(subprocess.Popen([sys.executable, str(ECHO / "server.py")], cwd=ECHO, env=penv,
-                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            penv = {**os.environ, "ASTRYX_PLUGIN_TOKEN": S.token_of("echo", b4), "ASTRYX_PLUGIN_DATA": str(data)}
+            data.mkdir(parents=True, exist_ok=True)
+            echo, eport = echo_proc(penv)
+            procs.append(echo)
+            S.set_endpoint("echo", f"http://127.0.0.1:{eport}", b4)
             hlog = open(tmp / "host.log", "w")
-            host = subprocess.Popen([sys.executable, "-m", "uvicorn", "bridges.plugin_host:app", "--host", "127.0.0.1",
-                                     "--port", str(hport)], cwd=REPO, env=env, stdout=hlog, stderr=subprocess.STDOUT)
+            host = host_proc(hsock, env, hlog)
             procs.append(host)
             H = f"http://127.0.0.1:{hport}"
             P = f"http://127.0.0.1:{eport}"
@@ -354,11 +368,11 @@ print(json.dumps({"row": r and [r.name, r.person, r.thread, r.plugin, list(r.cap
                 and RT.inbound_of(e5, b5) == f"unix:{b5}/.core/core.sock")
             data5 = b5 / "echo" / "data"
             calls5 = data5 / "calls.jsonl"
-            hport5 = free_port()
+            hsock5 = held_socket()
+            hport5 = hsock5.getsockname()[1]
             env5 = {**env, "ASTRYX_PLUGINS_DIR": str(b5), "ASTRYX_CHANNELS_PORT": str(hport5)}
             hlog5 = open(tmp / "host5.log", "w")
-            host5 = subprocess.Popen([sys.executable, "-m", "uvicorn", "bridges.plugin_host:app", "--host", "127.0.0.1",
-                                      "--port", str(hport5)], cwd=REPO, env=env5, stdout=hlog5, stderr=subprocess.STDOUT)
+            host5 = host_proc(hsock5, env5, hlog5)
             procs.append(host5)
             H5 = f"http://127.0.0.1:{hport5}"
 

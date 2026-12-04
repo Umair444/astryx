@@ -7,10 +7,10 @@ A fake checkout runs the REAL deploy.sh, org_tmux.sh and orgs.py (src/ linked), 
 primary `fxp` (its HOME is the checkout, marked) and `fxl` (a HOME of its own). sudo, systemctl, docker, curl, tmux
 and npm are logging STUBS on PATH: no unit, db, server or build of the host is touched.
 
-  D1 one org (no registry): api, bridge and gw restart astryx-observatory, astryx-whatsapp and astryx-gateway, as before
-  D2 the primary in a cog: api is its backend astryx-observatory-org.service; bridge is astryx-whatsapp.service; front
+  D1 one org (no registry): api, bridge and gw restart astryx-observatory, astryx-channels and astryx-gateway
+  D2 the primary in a cog: api is its backend astryx-observatory-org.service; bridge is astryx-channels.service; front
      restarts the cog's astryx-observatory, asks /api/cog and says it affects every org; obs restarts both; gw says so
-  D3 lab in a cog: api is astryx-observatory-org@fxl.service, bridge astryx-whatsapp@fxl.service; `restart` REFUSES
+  D3 lab in a cog: api is astryx-observatory-org@fxl.service, bridge astryx-channels@fxl.service; `restart` REFUSES
      (only the primary restarts the shared database: no docker call); `reload` refuses
   D4 units: the primary copies its plain files and never the cog's or lab's; lab only its @fxl files; --cog only the
      cog-scoped ones
@@ -109,7 +109,7 @@ def main():
         cogl = {"ASTRYX_COG_REGISTRY": str(reg), "ASTRYX_HOME": str(lab)}
 
         print("D1 ONE ORG: AS BEFORE")
-        for verb, unit in (("api", "astryx-observatory"), ("bridge", "astryx-whatsapp"), ("gw", "astryx-gateway")):
+        for verb, unit in (("api", "astryx-observatory"), ("bridge", "astryx-channels"), ("gw", "astryx-gateway")):
             p, r, _ = run(verb, **one)
             check(f"`deploy.sh {verb}` restarts exactly {unit}", p.returncode == 0 and r == [unit],
                   f"rc {p.returncode} {r} {(p.stdout + p.stderr)[-200:]}")
@@ -121,7 +121,7 @@ def main():
         check("api: its backend astryx-observatory-org.service (plain), never the front", p.returncode == 0
               and r == ["astryx-observatory-org.service"], f"rc {p.returncode} {r} {(p.stdout + p.stderr)[-300:]}")
         p, r, _ = run("bridge", **cogp)
-        check("bridge: astryx-whatsapp.service", p.returncode == 0 and r == ["astryx-whatsapp.service"], f"{r}")
+        check("bridge: astryx-channels.service (the channel plugins' host)", p.returncode == 0 and r == ["astryx-channels.service"], f"{r}")
         p, r, calls = run("front", **cogp)
         check("front: the cog's astryx-observatory, health-verified on /api/cog, 'affects every org in the cog'",
               p.returncode == 0 and r == ["astryx-observatory"] and any("curl" in c and "/api/cog" in c for c in calls)
@@ -138,7 +138,7 @@ def main():
         check("api: astryx-observatory-org@fxl.service", p.returncode == 0 and r == ["astryx-observatory-org@fxl.service"],
               f"rc {p.returncode} {r} {(p.stdout + p.stderr)[-300:]}")
         p, r, _ = run("bridge", **cogl)
-        check("bridge: astryx-whatsapp@fxl.service", r == ["astryx-whatsapp@fxl.service"], f"{r}")
+        check("bridge: astryx-channels@fxl.service", r == ["astryx-channels@fxl.service"], f"{r}")
         p, r, calls = run("restart", **cogl)
         check("restart: REFUSED, only the primary restarts the shared database; no docker call, nothing restarted",
               p.returncode != 0 and "only the cog's primary org restarts the shared database" in p.stdout

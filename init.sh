@@ -98,7 +98,7 @@ units() {  # GENERATE systemd units from the org's declared sources of truth.
   # footgun that hid telegram/discord/gateway/canopus-inbound from the UI). The
   # set derives from four authorities (plan-17):
   #   1. shipped-set  — the units every org always has (below, unconditional)
-  #   2. channels     — inbound CONVERSATION; one per wired channel (its token/secret in .env)
+  #   2. channels     — inbound CONVERSATION; the channel plugins' one host, astryx-channels
   #   3. senses       — inbound PERCEPTION; one per sense module+grant present
   #   4. runners      — per-agent pollers declared in nucleus/runners.conf
   # doctor reconciles the enabled set against this same derivation, bidirectionally.
@@ -260,8 +260,8 @@ WantedBy=timers.target
 EOF
   # pulse-watch units are DELIBERATELY not generated (one-clock ruling, 2f85ec6):
   # "exactly one timer exists in the whole system" — the owner's words. The pulse's
-  # external witness therefore rides an always-on SERVICE's own loop (the whatsapp
-  # bridge checks triggers.last_eval staleness), never a second timer. A prior
+  # external witness therefore rides an always-on SERVICE's own loop (astryx-channels,
+  # bridges/plugin_host.py, checks triggers.last_eval staleness), never a second timer. A prior
   # generator block here kept emitting units for the deleted nucleus/pulse_watch.py
   # — a unit that cannot start plus a second clock, on every fresh host (scout,
   # 2026-08-25).
@@ -304,51 +304,8 @@ ExecStart=${UEXEC}$PWD/scripts/spawn-all.sh
 WantedBy=multi-user.target
 EOF
 
-  # ── 2. channels — one service per WIRED channel ──────────────────────────────
-  # Wired = its token or generated secret is in the org's .env (astryx.core.channels wired); its routes are rows.
-  local WIRED; WIRED=" $(venv/bin/python -m astryx.core.channels wired --env "$ORGH/.env" 2>/dev/null | tr '\n' ' ') "
-  [[ "$WIRED" == *" whatsapp "* ]] && _uw astryx-whatsapp service && cat > "$_UF" <<EOF
-[Unit]
-Description=astryx whatsapp bridge — owner surface on the wire
-After=network.target docker.service
-[Service]
-WorkingDirectory=$PWD
-ExecStart=${UEXEC}$PWD/venv/bin/uvicorn bridges.whatsapp:app --host $(_docker_host_ip) --port ${_UP:-8477}
-Restart=always
-RestartSec=5
-User=$USER
-Environment=ASTRYX_HOME=$ORGH
-[Install]
-WantedBy=multi-user.target
-EOF
-  [[ "$WIRED" == *" discord "* ]] && _uw astryx-discord service && cat > "$_UF" <<EOF
-[Unit]
-Description=astryx discord bridge — owner surface on the wire
-After=network.target
-[Service]
-WorkingDirectory=$PWD
-ExecStart=${UEXEC}$PWD/venv/bin/uvicorn bridges.discord:app --host 127.0.0.1 --port ${_UP:-8479}
-Restart=always
-RestartSec=5
-User=$USER
-Environment=ASTRYX_HOME=$ORGH
-[Install]
-WantedBy=multi-user.target
-EOF
-  [[ "$WIRED" == *" telegram "* ]] && _uw astryx-telegram service && cat > "$_UF" <<EOF
-[Unit]
-Description=astryx telegram bridge — owner surface on the wire
-After=network.target
-[Service]
-WorkingDirectory=$PWD
-ExecStart=${UEXEC}$PWD/venv/bin/uvicorn bridges.telegram:app --host 127.0.0.1 --port ${_UP:-8478}
-Restart=always
-RestartSec=5
-User=$USER
-Environment=ASTRYX_HOME=$ORGH
-[Install]
-WantedBy=multi-user.target
-EOF
+  # ── 2. channels — the messaging channels are plugins (bridges/plugin_host.py, the astryx-channels unit below);
+  # WhatsApp, Telegram and Discord were bridges of their own here until channel plugins replaced them.
 
   # the agents runtime (bridges/arun.py): written once the org holds a client token for an arun hub
   grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && _uw astryx-arun service && cat > "$_UF" <<EOF
@@ -366,8 +323,10 @@ Environment=ASTRYX_HOME=$ORGH
 WantedBy=multi-user.target
 EOF
 
-  # the channel plugins' one host (bridges/plugin_host.py): every org has it; with no plugin installed it serves none
-  _uw astryx-channels service && cat > "$_UF" <<EOF
+  # the channel plugins' one host (bridges/plugin_host.py; the org's watchdogs ride it too). One org: always. An org in
+  # a cog: once it has a plugin (plugins/installed.json, its presence signal), from its registry port, which
+  # `astryx-org plugin host` declares first; wanted without one REFUSES, as every port-binding unit does (ruling 3)
+  { [ -z "$UORG" ] || [ -s "$ORGH/plugins/installed.json" ]; } && _uw astryx-channels service && cat > "$_UF" <<EOF
 [Unit]
 Description=astryx channels — the company's channel plugins on the wire
 After=network.target docker.service
@@ -550,7 +509,7 @@ active_dep_groups() {  # which manifest groups this org needs, from the channel 
   local g="core" w
   w=" $(venv/bin/python -m astryx.core.channels wired --env "${1:-.}/.env" 2>/dev/null | tr '\n' ' ') "
   [ -n "${w// /}" ] && g="$g media"                       # any wired channel can carry voice
-  [[ "$w" == *" discord "* ]] && g="$g discord"             # discord.py: the discord bridge only
+  [ -s "${1:-.}/plugins/installed.json" ] && [[ " $g " != *" media "* ]] && g="$g media"   # a plugin can carry voice too
   echo "$g"
 }
 
@@ -1228,15 +1187,6 @@ setup() {
   # recoverable, can be captured by a backup that runs mid-pass, and lives in the page cache
   # meanwhile. A file never written has none of those problems. What lands on disk is
   # tier/personas.json: relationship LABELS, no message content.
-  if [ -n "${WA_CLI:-}" ] && venv/bin/python -c "import sys" 2>/dev/null; then
-    say "building the people graph from your connected channels (first pass)"
-    venv/bin/python src/astryx/people/people.py  >/dev/null 2>&1 || true
-    venv/bin/python src/astryx/people/persona.py >/dev/null 2>&1 || true
-    # The labelling pass costs model calls, so it is bounded here and left for the nightly
-    # sweep to extend. Failure is non-fatal: an unlabelled graph is still a useful graph.
-    venv/bin/python src/astryx/people/persona_llm.py 25 >/dev/null 2>&1 || true
-    say "people graph built — open the observatory Memory tab, People lens"
-  fi
   referral_optin       # opt-in, interactive-only (see the function's CI-asserted guards)
   # `astryx` from anywhere — link the one dispatcher onto PATH (no file clutter, one surface).
   _link_dispatcher
@@ -1593,16 +1543,6 @@ if [ "${1:-}" = "doctor" ]; then
     fi
     warn "WSL: when Windows sleeps, the org sleeps. For an always-on org, keep the machine awake (Power settings → Sleep: Never) or use a Linux host."
   fi
-  # the address containers reach this host by (wacli's webhook → the whatsapp bridge). It must be an address this host
-  # holds, since the bridge binds it: a Docker Desktop answer (host.docker.internal) may not be bindable from inside WSL.
-  _dhip=$(_docker_host_ip "$ORGH/.env")
-  if grep -q "inet $_dhip/" <<<"$(ip -4 addr 2>/dev/null)"; then
-    ok "docker host address $_dhip (held by this host; override with ASTRYX_DOCKER_HOST_IP in .env)"
-  elif command -v ip >/dev/null; then
-    warn "docker host address $_dhip is not an address of this host — the whatsapp bridge can't bind it; set ASTRYX_DOCKER_HOST_IP in .env if you use whatsapp"
-  else
-    warn "docker host address $_dhip (unverified: no \`ip\` to check it is local)"
-  fi
   # (iii, cont.) every running body maps to a charter — a ax-* tmux session with no
   # charter is an orphan mind (the resolution goes through the ONE resolver).
   orphanbody=""
@@ -1700,30 +1640,9 @@ if [ "${1:-}" = "doctor" ]; then
 fi
 # <<< org-serving
 
-if [ "${1:-}" = "whatsapp" ] || [ "${1:-}" = "channels" ]; then
-  command -v docker >/dev/null || die "whatsapp surface needs docker (wacli container)"
-  grep -q '^WA_WEBHOOK_SECRET=' .env 2>/dev/null || {
-    echo "WA_WEBHOOK_SECRET=$(head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1)" | env_add
-    say "generated WA_WEBHOOK_SECRET in .env"; }
-  grep -q '^WA_CLI=' .env 2>/dev/null || echo "WA_CLI=docker exec wacli-sync wacli" | env_add
-  say "route your WhatsApp chats on the Floor's Channels rail once the bridge runs (routes are rows, not a file)"
-  units
-  # The secret is never PRINTED (stdout reaches logs and agent contexts): the docker line reads it from .env
-  # when the human runs it.
-  say "wacli does the WhatsApp side and it runs IN DOCKER (native installs misbehave; this is opinionated):"
-  say "  git clone https://github.com/openclaw/wacli && cd wacli"
-  say "  docker build -t astryx/wacli ."
-  say "  docker run -it --rm -v $PWD/wacli-data:/data astryx/wacli auth      # scan the QR"
-  say "  docker run -d --name wacli-sync --restart unless-stopped -v $PWD/wacli-data:/data astryx/wacli \\"
-  say "    sync --follow --download-media --webhook http://$(_docker_host_ip):8477/hook \\"
-  say "    --webhook-secret \"\$(sed -n 's/^WA_WEBHOOK_SECRET=//p' '$PWD/.env')\" --webhook-allow-private"
-  grep -q '^WA_DATA_HOST=' .env || echo "WA_DATA_HOST=$PWD/wacli-data" | env_add
-  say "then install the bridge (cp to /etc, not symlink — /home may be a separate mount):"
-  say "  sudo ./scripts/deploy.sh units && sudo systemctl enable --now astryx-whatsapp.service"
-  exit 0
-fi
 
-# --- dispatch (doctor + channels handled above) -----------------------------
+# --- dispatch (doctor handled above) ---------------------------------------
+# Channels are plugins now: install one from the observatory's Plugins page (bridges/plugin_host.py serves them).
 # The setup script's own verbs, for `./init.sh <verb>`. `astryx` is the Python CLI (>>> cli entry), never this script.
 case "${1:-setup}" in
   setup|"") setup ;;
@@ -1738,5 +1657,5 @@ case "${1:-setup}" in
   # In a cog it serves the org ASTRYX_HOME names (none carried: the cog's own units), S3f S2.
   units)    units; say "units: wrote ${UNITS_DIR:-units}/ ($(ls "${UNITS_DIR:-units}" | wc -l) files); installing them is a sudo step" ;;
   --reinstall|reinstall) reinstall_trigger "${2:?usage: ./init.sh --reinstall <trigger>}" ;;
-  *) die "unknown command '$1' — ./init.sh [setup|doctor|wall|connect <agent>|channels|join <url>|https [domain]|units|--reinstall <trigger>]; day to day: astryx --help" ;;
+  *) die "unknown command '$1' — ./init.sh [setup|doctor|wall|connect <agent>|join <url>|https [domain]|units|--reinstall <trigger>]; day to day: astryx --help" ;;
 esac

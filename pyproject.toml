@@ -16,7 +16,7 @@ classifiers = [
     "Operating System :: MacOS",
 ]
 # dependencies and extras are DERIVED from src/astryx/data/deps.conf (the one dependency authority) by
-# hatch_build.py: core + cli -> dependencies; media, discord, dev -> extras. Never list them here.
+# hatch_build.py: core + cli -> dependencies; media, dev -> extras. Never list them here.
 dynamic = ["version", "dependencies", "optional-dependencies"]
 
 [project.scripts]

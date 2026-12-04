@@ -7,7 +7,7 @@ cog-scoped, and the port it binds) is declared once in src/astryx/data/org_units
      every write goes through _uw (no `cat > "$UD/…"` left). RED control: a planted extra stem is accused
   U1 one org (no registry): plain names, exactly as before (no `@` anywhere)
   U2 several orgs, org B: ONLY B's own units, each `@<B>` (pulse+timer, residents, its runner+timer, and the
-     port-binding ones whose presence signal fires: whatsapp, B has its routes; senses, B has a sensor; its own
+     port-binding ones whose presence signal fires: the channel plugins' host, B has a plugin; senses, B has a sensor; its own
      canvas on loopback at its registry port, S3c canvas); the cog-scoped ones (observatory, gateway) are NOT
      written, each with its reason on stderr
   U3 orgs A and B rendered into ONE directory: disjoint file sets, and A's files survive B's run byte for byte
@@ -138,9 +138,9 @@ def main():
         block = re.search(r"^units\(\) \{.*?^\}$", (co / "init.sh").read_text(), re.S | re.M).group(0)
         (co / "units_fx.sh").write_text("die() { echo \"$*\" >&2; exit 1; }\n_docker_host_ip() { echo 172.17.0.1; }\n"
                                         + block + "\nUNITS_DIR=\"$1\" units\necho \"UED=[$UNITS_EXPECT_DISABLED]\"\n")
-        # B carries a chat route (a port-binding unit it would get) and a runner (a per-org port-free one)
-        (B / "bridges").mkdir(exist_ok=True)
-        (B / "bridges" / "routes-whatsapp.json").write_text("{}\n")
+        # B carries a channel plugin (a port-binding unit it would get: the plugins' host) and a runner (port-free)
+        (B / "plugins").mkdir(exist_ok=True)
+        (B / "plugins" / "installed.json").write_text('{"plugins": [], "home": ""}\n')
         (B / "sensors" / "fxagent").mkdir(parents=True, exist_ok=True)   # a sensor: senses' presence signal
         (B / "sensors" / "fxagent" / "fxsense.py").write_text("def read():\n    return {}\n")
         # a growbot grant with a REMOTE body: the unit is written and declared installed-but-NOT-enabled, by its FILE name
@@ -172,7 +172,7 @@ def main():
         r = render(fx.env(ASTRYX_HOME=str(B)), fx.t / "u_b")
         got = set(files(fx.t / "u_b"))
         want = {f"astryx-pulse@{ob}.service", f"astryx-pulse@{ob}.timer", f"astryx-residents@{ob}.service",
-                f"astryx-fxjob@{ob}.service", f"astryx-fxjob@{ob}.timer", f"astryx-whatsapp@{ob}.service",
+                f"astryx-fxjob@{ob}.service", f"astryx-fxjob@{ob}.timer", f"astryx-channels@{ob}.service",
                 f"astryx-senses@{ob}.service", f"astryx-growbot@{ob}.service",
                 f"astryx-observatory-org@{ob}.service", f"astryx-canvas@{ob}.service"}
         check("rc 0, and exactly B's own units, each @<B>", r.returncode == 0 and got == want,
@@ -228,46 +228,46 @@ def main():
 
         print("\nU7 PORTS: EACH ORG'S OWN, FROM THE REGISTRY")
         bf = files(fx.t / "u_b")
-        wa = bf.get(f"astryx-whatsapp@{ob}.service", b"").decode()
+        wa = bf.get(f"astryx-channels@{ob}.service", b"").decode()
         pb = fx.ports["b"]
-        check(f"whatsapp@B binds B's registry port --port {pb['astryx-whatsapp']}",
-              f"--port {pb['astryx-whatsapp']}\n" in wa and "--port 8477" not in wa, wa[-300:])
+        check(f"channels@B binds B's registry port --port {pb['astryx-channels']}",
+              f"--port {pb['astryx-channels']}\n" in wa and "--port 8486" not in wa, wa[-300:])
         se = bf.get(f"astryx-senses@{ob}.service", b"").decode()
         check(f"senses@B's description names B's port :{pb['astryx-senses']}", f":{pb['astryx-senses']})" in se, se[:200])
         pa = fx.ports["a"]
-        (A / "bridges").mkdir(exist_ok=True)
-        (A / "bridges" / "routes-whatsapp.json").write_text("{}\n")
+        (A / "plugins").mkdir(exist_ok=True)
+        (A / "plugins" / "installed.json").write_text('{"plugins": [], "home": ""}\n')
         both2 = fx.t / "u_ab2"
         ra, rb = render(fx.env(ASTRYX_HOME=str(A)), both2), render(fx.env(ASTRYX_HOME=str(B)), both2)
         ab2 = files(both2)
-        wa_a = ab2.get(f"astryx-whatsapp@{fx.org['a']}.service", b"").decode()
-        wa_b = ab2.get(f"astryx-whatsapp@{ob}.service", b"").decode()
-        check("one directory: A's whatsapp on A's port, B's on B's, never one port",
-              f"--port {pa['astryx-whatsapp']}\n" in wa_a and f"--port {pb['astryx-whatsapp']}\n" in wa_b,
+        wa_a = ab2.get(f"astryx-channels@{fx.org['a']}.service", b"").decode()
+        wa_b = ab2.get(f"astryx-channels@{ob}.service", b"").decode()
+        check("one directory: A's channels host on A's port, B's on B's, never one port",
+              f"--port {pa['astryx-channels']}\n" in wa_a and f"--port {pb['astryx-channels']}\n" in wa_b,
               (wa_a[-120:] + " | " + wa_b[-120:] + (ra.stderr + rb.stderr)[-200:]))
-        (A / "bridges" / "routes-whatsapp.json").unlink()
-        # B's entry without its whatsapp port: B wants whatsapp (its routes), so units() REFUSES
+        (A / "plugins" / "installed.json").unlink()
+        # B's entry without its channels port: B wants the plugins' host (it has a plugin), so units() REFUSES
         reg = json.loads(fx.reg.read_text())
-        reg["orgs"][ob]["ports"].pop("astryx-whatsapp")
+        reg["orgs"][ob]["ports"].pop("astryx-channels")
         # A runs none of these but its own observatory and canvas (every org in a cog does): it declares only what it runs
         reg["orgs"][fx.org["a"]]["ports"] = {k: fx.ports["a"][k] for k in ("astryx-observatory-org", "astryx-canvas")}
         noport = fx.t / "noport.json"
         noport.write_text(json.dumps(reg))
         r = render(fx.env(ASTRYX_HOME=str(B), ASTRYX_COG_REGISTRY=str(noport)), fx.t / "u_np")
         np_files = files(fx.t / "u_np")
-        check("B wants whatsapp and declares no port: REFUSED (rc != 0, the stem named), no whatsapp file",
-              r.returncode != 0 and "astryx-whatsapp is wanted" in r.stderr
-              and not any(n.startswith("astryx-whatsapp") for n in np_files), f"rc {r.returncode} {r.stderr[-300:]}")
+        check("B wants the channels host and declares no port: REFUSED (rc != 0, the stem named), no channels file",
+              r.returncode != 0 and "astryx-channels is wanted" in r.stderr
+              and not any(n.startswith("astryx-channels") for n in np_files), f"rc {r.returncode} {r.stderr[-300:]}")
         r = render(fx.env(ASTRYX_HOME=str(A), ASTRYX_COG_REGISTRY=str(noport)), fx.t / "u_na")
         check("A declares only its own observatory's and canvas's ports: rc 0 (only what it runs needs a port)",
-              r.returncode == 0 and not any(n.startswith(("astryx-whatsapp", "astryx-senses")) for n in files(fx.t / "u_na")),
+              r.returncode == 0 and not any(n.startswith(("astryx-channels", "astryx-senses")) for n in files(fx.t / "u_na")),
               f"rc {r.returncode} {r.stderr[-300:]}")
         dflt = defaults_gap((co / "init.sh").read_text(), doc)
         check("every ${_UP:-<n>} default is org_units.json's port, and no per-org port unit binds a bare literal",
               not dflt, str(dflt))
-        planted = (co / "init.sh").read_text().replace("--port ${_UP:-8478}", "--port 8478", 1)
-        check("RED control: a planted bare --port 8478 in telegram's unit is accused",
-              any("astryx-telegram" in d for d in defaults_gap(planted, doc)), str(defaults_gap(planted, doc)))
+        planted = (co / "init.sh").read_text().replace("--port ${_UP:-8486}", "--port 8486", 1)
+        check("RED control: a planted bare --port 8486 in the channels host's unit is accused",
+              any("astryx-channels" in d for d in defaults_gap(planted, doc)), str(defaults_gap(planted, doc)))
 
         print("\nU8 SERVE-TIME PORTS (uvicorn.run captured, nothing bound)")
         serve = ("import runpy, sys, types; sys.path.insert(0, sys.argv[1] + '/src')\n"
@@ -352,7 +352,8 @@ def main():
         penv = fx.env(ASTRYX_HOME=str(co), ASTRYX_COG_REGISTRY=str(fx.t / "primary.json"))
         r = render(penv, fx.t / "u_prim")
         prim, one_files = files(fx.t / "u_prim"), files(fx.t / "u_one")
-        want = (set(one_files) - {"astryx-observatory.service", "astryx-gateway.service"}) | {"astryx-observatory-org.service"}
+        want = (set(one_files) - {"astryx-observatory.service", "astryx-gateway.service", "astryx-channels.service"}) \
+            | {"astryx-observatory-org.service"}     # the channels host: a cog org's with its first plugin
         check("rc 0, and exactly the one-org set, the observatory and gateway out, astryx-observatory-org in (plain names)",
               r.returncode == 0 and set(prim) == want, f"rc {r.returncode} got {sorted(prim)} want {sorted(want)} "
               f"{r.stderr[-300:]}")
@@ -424,9 +425,9 @@ def main():
               str({f: found[f] for f in set(found) - set(decl)}))
         check("every declared file still has one (no stale declaration)", not set(decl) - set(found),
               str(sorted(set(decl) - set(found))))
-        (co / "bridges" / "fxport.py").write_text("PORT = 8478\n")
+        (co / "bridges" / "fxport.py").write_text("PORT = 8486\n")
         subprocess.run(["git", "-C", str(co), "add", "-N", "bridges/fxport.py"], capture_output=True)
-        check("RED control: a planted bridges/fxport.py (PORT = 8478) is found",
+        check("RED control: a planted bridges/fxport.py (PORT = 8486) is found",
               "bridges/fxport.py" in port_literal_files(co, fixed), "")
         (co / "bridges" / "fxport.py").unlink()
         subprocess.run(["git", "-C", str(co), "rm", "-q", "--cached", "bridges/fxport.py"], capture_output=True)

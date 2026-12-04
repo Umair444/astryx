@@ -42,7 +42,7 @@ export default function ChannelRail() {
   const [shut, setShutRaw] = useState(true)
   const setShut = (f: (x: boolean) => boolean) => setShutRaw(f)
   const reduce = useReducedMotion()
-  const [open, setOpen] = useState<string | null>('whatsapp')
+  const [open, setOpen] = useState<string | null>(null)
   const rows: ChannelState[] = ch.rows ?? []
   const conns = useConnections()
   const [mine, setMine] = useState(false)
@@ -70,14 +70,20 @@ export default function ChannelRail() {
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1.5" style={{ overscrollBehavior: 'contain' }}>
         {ch.rows === null && !shut && <div className="text-[12px] text-ink-mute px-2 py-3">Reading the channels…</div>}
+        {ch.rows !== null && !shut && (
+          <a href="#/plugins" className="mx-1 mb-1 flex items-center gap-2 rounded-xl border border-dashed border-line px-2.5 py-2 text-[12.5px] text-ink-dim hover:text-ink hover:bg-deck-3/40">
+            <span aria-hidden className="w-[26px] h-[26px] grid place-items-center rounded-full bg-deck-3 text-ink">+</span>
+            Add a channel
+          </a>
+        )}
         {rows.map((s) => {
           const table = data?.find((c) => c.channel === s.channel)
           // every route is a row with a chat (a frontend's is its frontend id): one schema, every channel edited alike
           const chats = (table?.routes ?? []).map((r) => refOf(r, s.channel))
           const on = chats.filter((c) => c.enabled).length
-          const title = BRAND[s.channel]?.title ?? s.channel
+          const title = BRAND[s.channel]?.title ?? s.title ?? s.channel
           // a warning (and the connect steps) only where the state is KNOWN to need a step: another bridge whose health
-          // the server can't read ("unknown": no declared port) is not accused of being down; WhatsApp's unknown still warns
+          // the server can't read ("unknown": no declared port) is not accused of being down; a plugin's unknown still warns
           const needs = !s.fixed && s.state !== 'connected' && !(s.state === 'unknown' && !s.connect)
           if (shut) return (
             <button key={s.channel} onClick={() => { setShut(() => false); setOpen(s.channel) }} title={title} className="relative self-center my-0.5">
@@ -155,7 +161,7 @@ export default function ChannelRail() {
       </div>
       {!shut && (
         <button onClick={() => setMine(true)} className="shrink-0 mx-2 mb-2 rounded-xl px-3 py-2 text-left text-[12.5px] text-ink-dim hover:text-ink border border-line">
-          Your channels: link your own WhatsApp, Telegram…
+          Your channels: link your own accounts
         </button>
       )}
       <Modal opened={mine} onClose={() => setMine(false)} title="Your channels" centered radius="lg">{mine && <MyChannels />}</Modal>

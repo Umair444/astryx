@@ -515,11 +515,6 @@ def cmd_connect(ctx: Ctx, a) -> int:
 def _channel_next(ctx: Ctx, name: str) -> int:
     ch, ui = CHANNELS[name], ctx.ui
     ctx.need_root()
-    if name == "whatsapp":
-        if not config.is_set("WA_CLI", _env_file(ctx)):
-            config.set_env("WA_CLI", "docker exec wacli-sync wacli", _env_file(ctx))
-        ui.note("  the rest of WhatsApp (wacli in docker, the QR, the bridge):")
-        return init_sh(ctx, "channels")
     n = len((_standing(ctx) or {}).get(name, []))
     ui.step("ok" if n else "skip", f"routes: {n} chat(s) on {name}",
             fix=None if n else "route your chats on the Floor's Channels rail (find a chat, pick its agent)")
@@ -530,17 +525,26 @@ def _channel_next(ctx: Ctx, name: str) -> int:
 
 
 def cmd_channels(ctx: Ctx, a) -> int:
+    """The company's channel plugins (astryx.plugins.store), each with its settings' state and its routes; the one
+    host that serves them all is astryx-channels."""
     ctx.need_root()
-    ctx.ui.header("channels", "credentials show only as set / missing")
-    env = config.read_env(_env_file(ctx))
+    ctx.ui.header("channels", "channel plugins; settings show only as set / missing")
+    from astryx.plugins import store
     rows, tables = [], _standing(ctx)
-    for name, ch in CHANNELS.items():
-        state = out(["systemctl", "is-active", orgs.unit(ch["unit"])]) or "inactive"   # this org's (S3b)
-        rows.append((name, "set" if env.get(ch["key"]) else "missing",
-                     "?" if tables is None else str(len(tables.get(name, []))), state))
-    ctx.ui.table("", ["channel", "credential", "routes", "bridge"], rows)
+    home = store.home()
+    for e in store.read():
+        if (e.get("manifest") or {}).get("kind") != "channel":
+            continue
+        rows.append((e["id"] + (" (home)" if e["id"] == home else ""), e.get("version", ""),
+                     "on" if e.get("enabled") else "off", "missing " + ", ".join(store.missing(e)) if store.missing(e)
+                     else "set", "?" if tables is None else str(len(tables.get(e["id"], [])))))
+    if rows:
+        ctx.ui.table("", ["plugin", "version", "enabled", "settings", "routes"], rows)
+    else:
+        ctx.ui.dim("  no channel plugin installed: install one from the observatory's Plugins page")
+    state = out(["systemctl", "is-active", orgs.unit("astryx-channels")]) or "inactive"   # this org's (S3b)
     ctx.ui.blank()
-    ctx.ui.dim(f"  connect one: astryx connect {'|'.join(CHANNELS)}")
+    ctx.ui.dim(f"  the host (astryx-channels): {state}")
     return 0
 
 
@@ -597,8 +601,9 @@ VERBS = [
     ("pause", cmd_pause, "pause or resume the org's clock"),
     ("spawn", cmd_spawn, "bring an agent to life (or resume it)"),
     ("retire", cmd_retire, "how to retire an agent"),
-    ("connect", cmd_connect, f"wire a channel ({'|'.join(CHANNELS)}), or watch an agent"),
-    ("channels", cmd_channels, "which channels are wired"),
+    ("connect", cmd_connect, "watch an agent (read-only)" if not CHANNELS else
+     f"wire a channel ({'|'.join(CHANNELS)}), or watch an agent"),
+    ("channels", cmd_channels, "the company's channel plugins"),
     ("federate", cmd_federate, "join the network of orgs"),
     ("join", cmd_join, "introduce this org to a peer"),
     ("wall", cmd_wall, "watch the org think"),
@@ -639,7 +644,7 @@ def parser() -> argparse.ArgumentParser:
     sp["pause"].add_argument("until", nargs="?", help='when it ends, e.g. "tomorrow 9am"')
     sp["spawn"].add_argument("agent")
     sp["retire"].add_argument("agent")
-    sp["connect"].add_argument("target", metavar="|".join(CHANNELS) + "|<agent>")
+    sp["connect"].add_argument("target", metavar="|".join([*CHANNELS, "<agent>"]))
     sp["connect"].add_argument("--replace", action="store_true", help="replace a credential that is already set")
     sp["join"].add_argument("url", metavar="PEER_URL")
     sp["federate"].set_defaults(rest=[])   # every argument the CLI doesn't know passes to the wizard, in order (main)

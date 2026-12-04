@@ -18,6 +18,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+import os as _os; _os.environ.setdefault("ASTRYX_PLUGINS_DIR", str(REPO / "tests" / "fixtures" / "plugins" / "historic"))  # wa/tg/dc: plugins now (fixtures/plugins/historic)
 sys.path.insert(0, str(REPO))
 from bridges import embed_root as E  # noqa: E402  (stdlib only)
 
@@ -145,26 +146,21 @@ arm("a dot-file directly in the home (.mcp.json): refused", refused(E.HOMES / "a
 arm("control: a plain non-dot file in the sender's home goes to a group", not refused(files["home"], owner=False))
 
 # ── WIRING ───────────────────────────────────────────────────────────────────────────────────────────────────────
-for ch, extra_bad in (("discord", ("path.read_bytes()", "discord.File(str(p))")),
-                      ("telegram", ("p.read_bytes()",)),
-                      ("whatsapp", ("shutil.copy(src", "src.is_file()"))):
-    src = (REPO / "bridges" / f"{ch}.py").read_text()
-    call = f'read_checked(f, agent, owner_only("{ch}", route))'
-    arm(f"{ch}.py: the file loop reads through {call}", call in src)
-    arm(f"{ch}.py: no raw read of the embed path remains", not any(b in src for b in extra_bad))
-    arm(f"{ch}.py: imports the shared rule from bridges/embed_root.py",
-        "from .embed_root import Refused, owner_only, read_checked" in src)
-    if ch == "whatsapp":
-        arm("whatsapp.py: send_files takes the sender as a REQUIRED keyword", "*, agent: str)" in src)
-        arm("whatsapp.py: deliver passes agent=agent", "send_files(chat, files, out, agent=agent)" in src)
-        dl = src[src.index("async def deliver(row)"):]
-    else:
-        dl = src[src.index("async def deliver(row)"):]
-    use = "send_files(chat, files" if ch == "whatsapp" else "for f in files"
-    arm(f"{ch}.py: agent is the row's from_agent, bound before the files are read",
-        dl.find('agent = row["from_agent"]') != -1 and dl.find('agent = row["from_agent"]') < dl.find(use))
-    arm(f"{ch}.py: a refusal is reported on the receipt", 'out.failed("file", f"refused: {e}")' in src
-        or '_fail(f"refused: {e}")' in src)
+# every channel plugin's files go out through the one host (bridges/plugin_host.py: WhatsApp, Telegram and Discord were
+# bridges of their own); the plugin receives bytes core read, never a path to read itself
+src = (REPO / "bridges" / "plugin_host.py").read_text()
+call = "read_checked(f, agent, owner_only(self.name, route))"
+arm(f"plugin_host.py: the file loop reads through {call}", call in src)
+dl = src[src.index("    async def deliver(self, row)"):]
+dl = dl[:dl.index("\n    async def _note(")]          # deliver() itself, where the embeds are read
+arm("plugin_host.py: no raw read of the embed path in deliver()", not any(b in dl for b in ("read_bytes()", "shutil.copy(", " open(", "os.open(", "Path(f).read")))
+arm("plugin_host.py: imports the shared rule from bridges/embed_root.py",
+    "from .embed_root import Refused, owner_only, read_checked" in src)
+arm("plugin_host.py: agent is the row's from_agent, bound before the files are read",
+    dl.find('agent = row["from_agent"]') != -1 and dl.find('agent = row["from_agent"]') < dl.find("for f in files"))
+arm("plugin_host.py: a refusal is reported on the receipt", 'out.failed("file", f"refused: {e}")' in src)
+arm("plugin_host.py: the plugin gets the bytes (file_part), never the path", "file_part(name, data)" in dl
+    and "files=[file_part(name, data)]" in dl)
 
 # ── CENSUS (live host) ───────────────────────────────────────────────────────────────────────────────────────────
 DOT_AND_TWO = 4   # measured 2026-10-12: 933, 19814, and 2 embeds under a home dot-dir (.playwright-mcp)

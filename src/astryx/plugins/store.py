@@ -1,6 +1,8 @@
 """astryx · plugins · store: a company's installed plugins, on disk in its estate.
 
-  <estate>/plugins/installed.json     {"plugins": [{id, version, enabled, manifest, settings, endpoint, installed}]}
+  <estate>/plugins/installed.json     {"plugins": [{id, version, enabled, manifest, settings, endpoint, installed}],
+                                       "home": <id>}  home: the plugin that carries the owner's un-threaded messages
+                                      (escalations, decisions, permission prompts); none = the web chat
                                       readable by every process of the org: the channel table is built from it, so a
                                       hook or the pulse knows a plugin's threads without a database. No secret in it.
   <estate>/plugins/<id>/secrets.json  {"token": …, "settings": {<secret settings>}}, mode 0600: the install's token
@@ -41,14 +43,17 @@ def _write(path: Path, data, mode: int = 0o644) -> None:
         raise
 
 
+def _file(base: Path | None = None) -> dict:
+    try:
+        got = json.loads(((base or root()) / "installed.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
 def read(base: Path | None = None) -> list[dict]:
     """The installed plugins (an absent or unreadable file is none: nothing installed)."""
-    f = (base or root()) / "installed.json"
-    try:
-        got = json.loads(f.read_text())
-    except (OSError, ValueError):
-        return []
-    rows = got.get("plugins") if isinstance(got, dict) else None
+    rows = _file(base).get("plugins")
     return [r for r in rows if isinstance(r, dict) and isinstance(r.get("manifest"), dict)] if isinstance(rows, list) else []
 
 
@@ -56,8 +61,26 @@ def get(pid: str, base: Path | None = None) -> dict | None:
     return next((r for r in read(base) if r.get("id") == pid), None)
 
 
-def _save(rows: list[dict], base: Path | None = None) -> None:
-    _write((base or root()) / "installed.json", {"plugins": rows})
+def _save(rows: list[dict], base: Path | None = None, home: str | None = None) -> None:
+    keep = _file(base).get("home", "") if home is None else home
+    if keep and not any(r.get("id") == keep for r in rows):
+        keep = ""                                  # an uninstalled home is no home: the web chat again
+    _write((base or root()) / "installed.json", {"plugins": rows, "home": keep})
+
+
+def home(base: Path | None = None) -> str:
+    """The plugin that carries the owner's un-threaded messages ("" = the web chat)."""
+    h = str(_file(base).get("home") or "")
+    return h if get(h, base) is not None else ""
+
+
+def set_home(pid: str, base: Path | None = None) -> None:
+    """Make `pid` the owner's home channel ("" = back to the web chat). It must be an installed channel plugin."""
+    if pid:
+        e = get(pid, base)
+        if e is None or e["manifest"].get("kind") != "channel":
+            raise Invalid(f"{pid}: not an installed channel plugin")
+    _save(read(base), base, home=pid)
 
 
 def secrets(pid: str, base: Path | None = None) -> dict:

@@ -4,7 +4,7 @@
 # This container has NO systemd and NO cron (PID 1 = `sleep infinity`). init.sh
 # generates units/astryx-*.service, but nothing ever runs them here, so after a
 # restart the org comes back as ONLY `ax-seed` — the 4 services and the 6 resident
-# bodies are all dead (symptom: curl 8477/8090/8845 dead, triggers.last_eval hours
+# bodies are all dead (symptom: curl 8486/8090/8845 dead, triggers.last_eval hours
 # stale, pulse `agent_dark` firing). This is the durable one-shot that fixes that,
 # capturing the by-hand resume seed ran 2026-09-15 (memory: resume-org-after-outage).
 #
@@ -67,7 +67,7 @@ start_svc() {  # name  port  workdir  cmd...
     echo "resume: launched $name on :$port (pid ~$!)"
   fi
 }
-start_svc bridge      8477 "$ROOT"                 "$ROOT/venv/bin/uvicorn bridges.whatsapp:app --host 0.0.0.0 --port 8477 $GRACE"
+start_svc channels    8486 "$ROOT"                 "$ROOT/venv/bin/uvicorn bridges.plugin_host:app --host 127.0.0.1 --port 8486 $GRACE"
 # The observatory: in a cog (a registry with a `cog` block, /etc/astryx/cog.json or ASTRYX_COG_REGISTRY) the org's
 # backend is main:app on 127.0.0.1 at its registry port and the cog's FRONT owns :8090 (sign-in, relay); without one,
 # main:app on :8090 as before. Relaunching the old layout under a cog would silently drop sign-in (cog-rebuild P1).
@@ -121,7 +121,7 @@ echo "resume: spawning residents..."
 sleep 3
 echo
 echo "=== resume: verify ==="
-for p in 8477 8090 ${OBS_ORG_PORT} 8845 8998; do port_up "$p" && echo "  :$p up" || echo "  :$p DOWN"; done
+for p in 8486 8090 ${OBS_ORG_PORT} 8845 8998; do port_up "$p" && echo "  :$p up" || echo "  :$p DOWN"; done
 echo "  tmux sessions: $(tmux ls 2>/dev/null | wc -l)"
 echo "  pulse loops:   $(pulse_loops)  (must be 1)"
 echo "  last_eval age: $(psql "$DSN" -qtAc "SELECT now()-max(last_eval) FROM triggers WHERE enabled" 2>/dev/null)"

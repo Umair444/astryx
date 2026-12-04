@@ -27,6 +27,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+import os as _os; _os.environ.setdefault("ASTRYX_PLUGINS_DIR", str(REPO / "tests" / "fixtures" / "plugins" / "historic"))  # wa/tg/dc: plugins now (fixtures/plugins/historic)
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "src"))
 
@@ -103,14 +104,19 @@ def resolver_arms(tmp: Path):
 
     # BC-2: the census, then each bridge's own reader IS the resolver
     loops = re.compile(r"for\s+\w+\s+in\s+routes\(\)|next\(\(\s*\w+\s+for\s+\w+\s+in\s+routes\(\)")
-    left = {b: len(loops.findall((REPO / "bridges" / f"{b}.py").read_text())) for b in ("whatsapp", "telegram", "discord")}
+    # every channel plugin's bridge is the one host (WhatsApp, Telegram, Discord were bridges of their own)
+    loops = re.compile(r"for\s+\w+\s+in\s+(self\.)?routes\(\)|next\(\(\s*\w+\s+for\s+\w+\s+in\s+(self\.)?routes\(\)")
+    left = {b: len(loops.findall((REPO / "bridges" / f"{b}.py").read_text())) for b in ("plugin_host",)}
     arm("BC-2: no first-match route loop is left in any bridge (every lookup is .chat() / .doorbell())",
         not any(left.values()), left)
-    for b in ("whatsapp", "telegram", "discord", "frontends"):
+    def books(c):        # BOOK.routes() (a bridge's module Book) or self.book.routes() (a plugin lane's own)
+        v = getattr(c.func, "value", None)
+        return getattr(v, "id", None) == "BOOK" or (isinstance(v, ast.Attribute) and v.attr == "book")
+    for b in ("plugin_host", "frontends"):
         t = ast.parse((REPO / "bridges" / f"{b}.py").read_text())
         rf = [n for n in ast.walk(t) if isinstance(n, ast.FunctionDef) and n.name == "routes"]
         arm(f"BC-2: {b}.routes() is its Book's resolved table (the route table, owner 11-16)", bool(rf) and any(
-            isinstance(c, ast.Call) and getattr(c.func, "attr", None) == "routes" and getattr(c.func.value, "id", None) == "BOOK"
+            isinstance(c, ast.Call) and getattr(c.func, "attr", None) == "routes" and books(c)
             for c in ast.walk(rf[0])))
 
     # doctor, BEHAVIORAL (a3 #62025 R2): cli.org_checks on fixture estates, its failures counted and named

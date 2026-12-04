@@ -165,7 +165,7 @@ def _alarm_body(band: int, pct: Optional[float], dead_timers: Sequence[str]) -> 
         parts.append(RECLAIM)
     if band == CRITICAL:
         parts.append("The DB crashes on ENOSPC — act now, this repeats until it drops.")
-    return " | ".join(parts) + " — disk-guard (whatsapp bridge)"
+    return " | ".join(parts) + " — disk-guard (channels host)"
 
 
 def _recover_body(pct: Optional[float]) -> str:
@@ -239,7 +239,7 @@ async def read_dead_timers(run: Callable[..., Awaitable[Optional[str]]] = _run
 
 
 class DiskGuard:
-    """Rides an existing periodic loop (the whatsapp bridge's listen()). Call
+    """Rides an existing periodic loop (the channels host's watchdog loop, bridges/plugin_host.py). Call
     `await tick()` as often as you like — it throttles its own reads to once per
     CHECK_SEC and can never raise."""
 

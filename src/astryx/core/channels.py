@@ -47,22 +47,10 @@ class Channel:
         return self.org or self.name
 
 
+# WhatsApp, Telegram and Discord were rows here until channel plugins replaced them (ui-review/2026-12-04/
+# PLUGINS-PLAN.md): a plugin of that name adds its row back, under its historical prefix (wa, tg, dc), which no
+# other plugin may take (astryx.plugins.manifest.HISTORIC); orgname keeps the names reserved.
 CHANNELS: tuple[Channel, ...] = (
-    Channel("whatsapp", "WhatsApp", person="wa", thread="wa", group=r".+@g\.us", dm=r".+@(s\.whatsapp\.net|lid)",
-            secret_key="WA_WEBHOOK_SECRET", secret_ask="WhatsApp webhook secret (press Enter to generate one)",
-            numbers=True),
-    Channel("telegram", "Telegram", person="tg", thread="tg", group=r"-\d+", dm=r"\d+",
-            token_key="TG_BOT_TOKEN", token_ask="Telegram bot token (from @BotFather)",
-            token_shape=r"\d{5,16}:[A-Za-z0-9_-]{30,64}",
-            steps=("In Telegram, open @BotFather and send /newbot.", 'Choose a name, then a username that ends in "bot".',
-                   "BotFather replies with a token. Paste it below.")),
-    Channel("discord", "Discord", person="dc", thread="dc", group=r".+",
-            token_key="DISCORD_BOT_TOKEN", token_ask="Discord bot token (Developer Portal → Bot → Reset Token)",
-            token_shape=r"[A-Za-z0-9_-]{20,40}\.[A-Za-z0-9_-]{4,10}\.[A-Za-z0-9_-]{20,60}",
-            link="",              # a DM's id has a guild channel's shape (group=.+): no link until the bot proves a DM
-            steps=("Open the Discord Developer Portal and create a New Application.",
-                   "Under Bot, reset the token and copy it. Turn on Message Content Intent.",
-                   "Paste the token below. You get a link to add the bot to your server.")),
     # the web's own: a named person on a canvas page (cv-<name>, threads cv:<id>); no chat is a group
     Channel("canvas", "Canvas", person="cv", thread="cv", group="", connect=False, link=""),
     # SMS through the org's gateway (bridges/sms.py): text out to one number (92 + ten digits), nothing comes back in
@@ -109,6 +97,18 @@ CHANNELS = (*CHANNELS, *_plugin_rows(CHANNELS))
 BY_NAME = {c.name: c for c in CHANNELS}
 
 
+def _home() -> str:
+    try:
+        from astryx.plugins import store
+        h = store.home()
+    except Exception:  # noqa: BLE001
+        return ""
+    return h if h in BY_NAME and BY_NAME[h].plugin else ""
+
+
+HOME = _home()     # the plugin channel that carries the owner's un-threaded messages ("" = the web chat: no bridge)
+
+
 def plugins() -> tuple[Channel, ...]:
     """The channels a plugin carries (served by the one astryx-channels unit, not a unit each)."""
     return tuple(c for c in CHANNELS if c.plugin)
@@ -135,14 +135,14 @@ def chat_kind(channel: str, chat: str) -> str:
 
 def group_thread_sql(col: str) -> str:
     """SQL: the thread in `col` is a GROUP conversation on some channel (no bind-parameter characters in it)."""
-    return "(" + " OR ".join(f"{col} ~ '^{c.thread}:({c.group})$'" for c in CHANNELS if c.group) + ")"
+    return "(" + (" OR ".join(f"{col} ~ '^{c.thread}:({c.group})$'" for c in CHANNELS if c.group) or "false") + ")"
 
 
 def thread_like_sql(col: str, params: bool = False) -> str:
     """SQL: the thread in `col` belongs to a channel whose bridge delivers the owner's rows. `params`: the statement carries bind parameters, so
     a LIKE's % is doubled for the driver."""
     pct = "%%" if params else "%"
-    return "(" + " OR ".join(f"{col} LIKE '{c.thread}:{pct}'" for c in CHANNELS if c.owner_rows) + ")"
+    return "(" + (" OR ".join(f"{col} LIKE '{c.thread}:{pct}'" for c in CHANNELS if c.owner_rows) or "false") + ")"
 
 
 def of_thread(thread: str | None) -> Channel | None:

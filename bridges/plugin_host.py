@@ -41,7 +41,10 @@ from .common import (Book, Outcome, describe_media, door_open, door_org_ok, env,
                      resolve_quoted_body, signed, split_files, split_polls, update_poll_votes, vote_body, wire_chat,
                      wire_insert)
 from .embed_root import Refused, owner_only, read_checked
+from .disk_guard import DiskGuard, read_dead_timers, read_disk_percent
+from .owner_surfaces import DOORBELL_SQL
 from .progress import Progress
+from .pulse_witness import PulseWitness
 from .providers import registry
 from .providers.plugin import Client, PluginError, PluginProvider, file_part
 
@@ -53,6 +56,7 @@ PORT = int(env("ASTRYX_CHANNELS_PORT", "8486") or 8486)
 INBOUND_MAX = 32 * 1024 * 1024          # one inbound event, media included
 TEXT_MAX = 16000
 
+HOME_AGENT = "seed"                     # whose home route an un-routed doorbell rings
 pool: asyncpg.Pool | None = None
 LANES: dict[str, "Lane"] = {}
 
@@ -80,7 +84,9 @@ class Lane:
         self.caps = set(ch.caps)
         self.bold = M.MARKUPS.get(ch.markup, "")
         self.book = Book(ch.name)
-        self.claim = claim_sql(ch)
+        self.home = ch.name == channels.HOME     # the owner's home channel: his un-threaded doorbell rings here
+        self.claim = claim_sql(ch) + (f" OR (to_agent='owner' AND {DOORBELL_SQL})" if self.home else "")
+        self.skipped: set[int] = set()
         self.progress = (Progress(lambda: pool, post=self._post, edit=self._edit, finish=self._finish,
                                   typing=self._typing if "typing" in self.caps else None)
                          if "edit" in self.caps else None)
@@ -133,6 +139,18 @@ class Lane:
             if stamped is None:
                 return
             chat = str(stamped[0]["chat"])
+        elif self.home and row["to_agent"] == "owner" and (not thread or thread.startswith("t-")):
+            rt = self.routes()                     # UN-THREADED: the owner doorbell, by design (the home channel's)
+            route = rt.doorbell(row["from_agent"]) or rt.doorbell(HOME_AGENT)
+            chat = route and str(route["chat"])
+            if not chat:
+                if row["id"] not in self.skipped:   # left pending: the web chat shows it; refusing to guess a chat
+                    self.skipped.add(row["id"])
+                    print(f"{self.name}: doorbell msg {row['id']} has no route for {row['from_agent']!r} and no "
+                          f"{HOME_AGENT!r} home route — left for the web chat", flush=True)
+                return
+            if not await door_org_ok(pool, row, self.name, rt, chat):
+                return
         else:
             to = row["to_agent"] or ""
             if not (thread.startswith(T) or to.startswith(P)):
@@ -452,6 +470,37 @@ async def serve_core_socket() -> None:
     await server.serve()
 
 
+async def watchdogs(every: float = 30.0) -> None:
+    """The org's out-of-band watchdogs, on the one service every org always runs (they rode the WhatsApp bridge):
+    the pulse witness (a dead clock rings the owner un-threaded: his home channel, or the web chat) and the disk
+    guard (DB-free: through the home plugin straight, else a row while the database still writes). Fail-open."""
+    async def read_pulse_age():
+        row = await pool.fetchrow("SELECT extract(epoch FROM now() - max(last_eval))::float AS age FROM triggers "
+                                  "WHERE enabled")
+        return row["age"] if row else None
+
+    async def ring_owner(body: str):
+        await wire_insert(pool, "pulse-witness", "local", "owner", None, "chat", body)
+
+    async def disk_send(body: str):
+        lane = LANES.get(channels.HOME)
+        route = lane and (lane.routes().doorbell(HOME_AGENT))
+        if lane is not None and route:
+            await lane.client.post("/v1/send", chat=str(route["chat"]), text=body, files=[])
+            return
+        await wire_insert(pool, "disk-guard", "local", "owner", None, "chat", body)
+
+    witness = PulseWitness(read_pulse_age, ring_owner)
+    guard = DiskGuard(read_disk_percent, read_dead_timers, disk_send)
+    while True:
+        for beat in (witness.tick, guard.tick):
+            try:
+                await beat()
+            except Exception:  # noqa: BLE001 — both are guests here: never break the host
+                pass
+        await asyncio.sleep(every)
+
+
 async def keep_configured(lane: Lane) -> None:
     """Configure the plugin until it takes it (a container may still be starting), then poll its setup state."""
     delay = 1.0
@@ -478,7 +527,8 @@ async def lifespan(_):
     LANES.clear()
     LANES.update(lanes_from_store())
     host_token()
-    tasks = [asyncio.create_task(watch_store()), asyncio.create_task(serve_core_socket())]
+    tasks = [asyncio.create_task(watch_store()), asyncio.create_task(serve_core_socket()),
+             asyncio.create_task(watchdogs())]
     for lane in LANES.values():
         registry.providers()[lane.name] = PluginProvider(lane.name, lane.client, tuple(lane.caps))   # link replies
         await lane.book.refresh(pool)

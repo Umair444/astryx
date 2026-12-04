@@ -26,6 +26,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+import os as _os; _os.environ.setdefault("ASTRYX_PLUGINS_DIR", str(REPO / "tests" / "fixtures" / "plugins" / "historic"))  # wa/tg/dc: plugins now (fixtures/plugins/historic)
 sys.path.insert(0, str(REPO))
 import importlib.util  # noqa: E402
 
@@ -144,11 +145,19 @@ print("pairing:")
 # every insert a bridge makes FROM its own channel (an inbound human's text, a poll a human posted, a vote) passes
 # the route it arrived on, so a tier route can never be bypassed by one site; the pulse-witness row (from 'local')
 # and the reaction signal (common.py, no route in scope: it quotes stored bodies, markers on a tier route) are not
-for f, ch in (("whatsapp.py", "whatsapp"), ("discord.py", "discord"), ("telegram.py", "telegram")):
+def own_channel(arg, ch):
+    """The insert's from_org is the bridge's own channel: a literal name, or a plugin lane's `self.name`."""
+    if ch is None:
+        return isinstance(arg, ast.Attribute) and arg.attr == "name" and getattr(arg.value, "id", None) == "self"
+    return isinstance(arg, ast.Constant) and arg.value == ch
+
+
+# the channel plugins' one host is every plugin's bridge (WhatsApp, Telegram and Discord were bridges of their own)
+for f, ch in (("plugin_host.py", None),):
     # an insert is wire_insert itself or wire_chat (common.py: the human's chat, routed or fanned out, checked below)
     calls = [n for n in ast.walk(ast.parse((REPO / "bridges" / f).read_text()))
              if isinstance(n, ast.Call) and getattr(n.func, "id", None) in ("wire_insert", "wire_chat")
-             and len(n.args) > 2 and isinstance(n.args[2], ast.Constant) and n.args[2].value == ch]
+             and len(n.args) > 2 and own_channel(n.args[2], ch)]
     bare = [n.lineno for n in calls if not any(k.arg == "route" for k in n.keywords)]
     check(f"{f}: all {len(calls)} of its own-channel inserts pass route=", calls and not bare, f"bare at {bare}")
     tree = ast.parse((REPO / "bridges" / f).read_text())

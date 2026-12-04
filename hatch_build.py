@@ -1,7 +1,7 @@
 """Build hooks for the astryx wheel and sdist (plan-10224 S1/S3).
 
 Metadata: dependencies and extras come from src/astryx/data/deps.conf, the repo's one dependency authority
-(core + cli -> dependencies; media, discord, dev -> extras), so pyproject never carries a second list.
+(core + cli -> dependencies; media, dev -> extras), so pyproject never carries a second list.
 
 Files: the org's runtime tree (what init.sh needs) ships from git-TRACKED files only, filtered by the
 allowlist in src/astryx/_data/manifest.py. In the sdist it sits at its own paths; in the wheel under
@@ -18,7 +18,7 @@ from hatchling.metadata.plugin.interface import MetadataHookInterface
 
 NOT_ON_PYPI = {"micropython-onchip"}       # deps.conf's dev marker for an on-chip module (never installable)
 CORE_GROUPS = ("core", "cli")
-EXTRAS = ("media", "discord", "dev")
+EXTRAS = ("media", "dev")
 
 
 def deps_groups(root: Path) -> dict:

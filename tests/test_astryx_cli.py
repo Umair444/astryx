@@ -269,46 +269,33 @@ def main():
         rc == 3 and "astryx doctor" in o and "Traceback" not in o, o[-300:])
     cli.preflight = cli_pre
 
-    # ---- credentials: hidden prompt, in-place .env edit, never printed
+    # ---- channels are plugins: `connect` only watches an agent; `channels` lists the plugins, no secret ever shown
     before = (h / ".env").read_text()
-    asked = []
-    rc, o = call(["connect", "telegram"] + H, Fake(), prompt=lambda p="": asked.append(p) or TOKEN)
-    after = (h / ".env").read_text()
-    arm("connect telegram reads the token through the hidden prompt", rc == 0 and len(asked) == 1, str(asked) + o)
-    arm("connect telegram: .env keeps every other line and gains TG_BOT_TOKEN",
-        after == before + f"TG_BOT_TOKEN={TOKEN}\n", repr(after))
-    arm("connect telegram: .env is mode 600", stat.S_IMODE(os.stat(h / ".env").st_mode) == 0o600)
-    arm("connect telegram: the token never reaches stdout", TOKEN not in o and "TG_BOT_TOKEN" in o, o)
-    rc, o = call(["connect", "telegram"] + H, Fake())                      # set already, not a tty: kept
-    arm("connect telegram again off a terminal: kept, no prompt", rc == 0 and "already set" in o, o)
-    rc, o = call(["connect", "telegram", "--replace"] + H, Fake(), prompt=lambda p="": "tg-NEW-1")
-    arm("connect telegram --replace swaps the value on the same line",
-        (h / ".env").read_text() == before + "TG_BOT_TOKEN=tg-NEW-1\n" and "tg-NEW-1" not in o)
-    rc, o = call(["connect", "discord"] + H, Fake(), prompt=lambda p="": "")
-    arm("connect discord with nothing entered: nothing changed, rc 1",
-        rc == 1 and "DISCORD_BOT_TOKEN" not in (h / ".env").read_text(), o)
     f = Fake()
-    rc, o = call(["connect", "whatsapp"] + H, f, prompt=lambda p="": "")
-    env = cli.config.read_env(h / ".env")
-    gen = env.get("WA_WEBHOOK_SECRET", "")
-    arm("connect whatsapp, Enter: a secret is generated, stored, never printed; init.sh channels runs",
-        rc == 0 and len(gen) == 64 and gen not in o and env.get("WA_CLI") == "docker exec wacli-sync wacli"
-        and f.of(lambda c: c == ["bash", str(h / "init.sh"), "channels"]), o)
+    rc, o = call(["connect", "telegram"] + H, f, prompt=lambda p="": TOKEN)
+    arm("connect telegram: no channel by that name is wired here any more: it attaches to an agent, .env untouched",
+        (h / ".env").read_text() == before and f.of(lambda c: c == ["bash", str(h / "init.sh"), "connect", "telegram"]), o)
     rc, o = call(["channels"] + H, Fake())
-    arm("channels shows set/missing and no credential value",
-        rc == 0 and "set" in o and "missing" in o and not any(v in o for v in ("tg-NEW-1", gen, OBS)), o)
+    arm("channels with no plugin installed says where to install one", rc == 0 and "Plugins page" in o, o)
+    import json as _json
+    from astryx.plugins import store as _pstore
+    pdir = Path(tempfile.mkdtemp(prefix="cli-plugins."))
+    os.environ["ASTRYX_PLUGINS_DIR"] = str(pdir)
+    try:
+        man = _json.loads((REPO / "tests" / "fixtures" / "plugins" / "echo" / "astryx-plugin.json").read_text())
+        _pstore.install(man, base=pdir)
+        _pstore.configure("echo", {"api_key": "sk-cli-SECRET-1234"}, pdir)
+        rc, o = call(["channels"] + H, Fake())
+        arm("channels lists a plugin: its settings' state (what is missing), never a secret's value",
+            rc == 0 and "echo" in o and "missing greeting" in o and "sk-cli-SECRET" not in o
+            and _pstore.token_of("echo", pdir) not in o, o)
+    finally:
+        os.environ.pop("ASTRYX_PLUGINS_DIR", None)
+        shutil.rmtree(pdir, ignore_errors=True)
     rc, o = call(["status"] + H, Fake())
     arm("status: residents, units, pulse, observatory, and WHERE the key lives, never the key",
         rc == 0 and "seed" in o and "astryx-observatory.service" in o and "next fire" in o
         and f"in {h / '.env'} as OBS_KEY" in o and OBS not in o, o)
-    wa = [ln for ln in (REPO / "init.sh").read_text().splitlines() if "--webhook-secret" in ln]
-    with tempfile.TemporaryDirectory() as td:
-        (Path(td) / ".env").write_text("WA_WEBHOOK_SECRET=deadbeefcafe0123\n")
-        r = subprocess.run(["bash", "-c", 'say(){ echo -e "$*"; }\n' + "\n".join(wa)], cwd=td, capture_output=True,
-                           text=True, timeout=30)
-    arm("init.sh's WhatsApp docker line, rendered, reads the secret from .env and never prints it",
-        len(wa) == 1 and "deadbeef" not in r.stdout and "$(sed -n 's/^WA_WEBHOOK_SECRET=//p'" in r.stdout,
-        r.stdout + r.stderr)
 
     for d in (h, empty, fresh.parent):
         shutil.rmtree(d, ignore_errors=True)
