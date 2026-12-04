@@ -4,6 +4,7 @@ import { Panel, SectionHead, Tabs, Action } from '../ui/kit'
 import { cogApi, readMe } from '../auth'
 import { CogSection } from './AdminView'
 import CogCompanies from './CogCompanies'
+import { Frame } from './Company'
 
 /* THE COG'S SETTINGS (#/cog): the super admin's page (a cog_admin, cog_grants), outside any one org, so it opens even
    to a super admin who belongs to no org. Everything here is the front's /auth/cog/* (observatory/front.py), and every
@@ -52,16 +53,10 @@ export default function CogAdminView() {
 
   if (state === 'loading') return <div className="min-h-dvh bg-deck" />
   if (state !== 'in' || !view) return (
-    <main className="min-h-dvh bg-deck text-ink grid place-items-center px-4">
-      <div className="text-center max-w-sm">
-        <h1 className="text-[22px] font-semibold">{state === 'out' ? 'Sign in first' : 'Super admins only'}</h1>
-        <p className="mt-2 text-[14px] text-ink-dim">
-          {state === 'out' ? 'These settings are for the people who run this site.' : "Your account doesn't run this site."}
-        </p>
-        <a href={state === 'out' ? '#/sign-in?next=%2Fcog' : '#/'} className="auth-link mt-5 inline-block">
-          {state === 'out' ? 'Sign in' : 'Back'}</a>
-      </div>
-    </main>
+    <Frame title={state === 'out' ? 'Sign in first' : 'Super admins only'}
+      lede={state === 'out' ? 'These settings are for the people who run this site.' : "Your account doesn't run this site."}>
+      <a href={state === 'out' ? '#/sign-in?next=%2Fcog' : '#/'} className="auth-primary w-full">{state === 'out' ? 'Sign in' : 'Back'}</a>
+    </Frame>
   )
   return (
     <main className="min-h-dvh bg-deck text-ink">

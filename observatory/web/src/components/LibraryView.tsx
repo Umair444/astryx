@@ -75,8 +75,12 @@ export default function LibraryView({ tabs }: { tabs: ReactNode }) {
 
   return (
     <div ref={scroller} className="h-full overflow-y-auto lib">
-      <div className="px-5 sm:px-10 pt-5 flex items-center gap-3">
-        <button onClick={() => go()} className="hidden sm:block shrink-0 text-[11px] uppercase tracking-[0.18em] text-ink-mute hover:text-ink">what the org knows</button>
+      {/* the same head as every page: a small kicker over a title (the kicker alone read as a page with no name) */}
+      <div className="px-5 sm:px-10 pt-7 flex flex-wrap items-end gap-3">
+        <button onClick={() => go()} className="min-w-0 text-left">
+          <span className="block text-[11px] uppercase tracking-[0.18em] text-ink-mute mb-1.5">what the org knows</span>
+          <span className="block text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-ink leading-none ax-title">Memory</span>
+        </button>
         <div className="ml-auto min-w-0 max-w-full flex justify-end">{tabs}</div>
       </div>
       {err && <div className="p-10"><Empty title="The library is unavailable" hint={err} /></div>}

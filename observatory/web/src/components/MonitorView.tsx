@@ -168,8 +168,8 @@ export default function MonitorView() {
           kicker="the org's body"
           title="System"
           live={sys && s ? <>
-            <span className="flex items-center gap-1.5"><LiveDot state={sys.cpu.percent > 70 ? 'working' : 'awake'} />{s.hostname}</span>
-            <span className="text-ink-mute">· {s.os} · up {fmtDur(sys.uptime)} · {s.cores} cores / {s.threads} threads · {fmtBytes(s.ram_total)} RAM</span>
+            <span className="flex items-center gap-1.5"><LiveDot state={sys.cpu.percent > 70 ? 'working' : 'awake'} />{s.hostname ?? 'shared server'}</span>
+            <span className="text-ink-mute">{s.os ? `· ${s.os} ` : ''}· up {fmtDur(sys.uptime)} · {s.cores} cores / {s.threads} threads · {fmtBytes(s.ram_total)} RAM</span>
           </> : <Skeleton className="h-4 w-72" />}
         />
 
@@ -270,7 +270,7 @@ export default function MonitorView() {
                   <tr className="text-left text-[10.5px] uppercase tracking-[0.12em] text-ink-mute border-b border-line">
                     <th className="px-4 py-2 font-medium w-[80px]">pid</th>
                     <th className="px-2 py-2 font-medium">name</th>
-                    <th className="px-2 py-2 font-medium hidden sm:table-cell">user</th>
+                    {procs.some((p) => p.user) && <th className="px-2 py-2 font-medium hidden sm:table-cell">user</th>}
                     <th className="px-2 py-2 font-medium text-right w-[140px]">cpu</th>
                     <th className="px-4 py-2 font-medium text-right w-[140px]">mem</th>
                   </tr>
@@ -280,7 +280,7 @@ export default function MonitorView() {
                     <tr key={p.pid} className="border-b border-line/30 last:border-b-0 hover:bg-deck-3/30">
                       <td className="px-4 py-1.5 font-mono text-ink-mute">{p.pid}</td>
                       <td className="px-2 py-1.5 text-ink-dim truncate max-w-[220px]">{p.name}</td>
-                      <td className="px-2 py-1.5 text-ink-mute hidden sm:table-cell">{p.user}</td>
+                      {procs.some((q) => q.user) && <td className="px-2 py-1.5 text-ink-mute hidden sm:table-cell">{p.user}</td>}
                       <td className="px-2 py-1.5"><Meter v={p.cpu} /></td>
                       <td className="px-4 py-1.5"><Meter v={p.mem} /></td>
                     </tr>

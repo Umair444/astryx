@@ -128,7 +128,9 @@ function Row({ a, s, titles, acts }: { a: BriefAgent; s?: Status; titles: Record
   ].filter(Boolean)
   const threadChip = (m: BriefSaid | null) => {
     if (!m?.thread) return null
-    if (!opens(m.surface)) return <span className="ws-brief-chip is-static" title="Read and answer it on WhatsApp">{I.chat('w-3.5 h-3.5')}On WhatsApp</span>
+    // "On WhatsApp" only for a message that really lives there (a wa: thread); elsewhere (a plan thread): no chip
+    if (!opens(m.surface)) return m.surface === 'whatsapp'
+      ? <span className="ws-brief-chip is-static" title="Read and answer it on WhatsApp">{I.chat('w-3.5 h-3.5')}On WhatsApp</span> : null
     return (
       <button className="ws-brief-chip" onClick={() => acts.onJump(m.thread!, m.id)} title="Open the conversation at this message">
         {I.chat('w-3.5 h-3.5')}<span className="truncate">{titles[m.thread] ?? 'The conversation'}</span>{I.arrow('w-3 h-3 opacity-60')}

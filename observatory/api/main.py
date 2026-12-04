@@ -2467,11 +2467,13 @@ async def system():
         load = list(psutil.getloadavg())
     except Exception:
         load = [0, 0, 0]
+    specs = {"cpu": _cpu_model(), "cores": psutil.cpu_count(logical=False),
+             "threads": psutil.cpu_count(logical=True), "ram_total": vm.total}
+    if not _SQL_OFF:        # a host of several companies keeps its identity (name, kernel, boot) from each owner
+        specs.update(hostname=platform.node(), os=f"{platform.system()} {platform.release()}",
+                     boot_time=psutil.boot_time())
     return {
-        "specs": {"hostname": platform.node(), "os": f"{platform.system()} {platform.release()}",
-                  "cpu": _cpu_model(), "cores": psutil.cpu_count(logical=False),
-                  "threads": psutil.cpu_count(logical=True), "ram_total": vm.total,
-                  "boot_time": psutil.boot_time()},
+        "specs": specs,
         "cpu": {"percent": psutil.cpu_percent(interval=None),
                 "per_core": psutil.cpu_percent(interval=None, percpu=True),
                 "freq_mhz": freq.current if freq else None, "load": load},
@@ -2506,7 +2508,7 @@ async def processes(sort: str = "cpu", limit: int = 40):
             cpu = proc.cpu_percent(None) / ncpu   # normalize to whole-machine %
         except Exception:
             cpu = 0.0
-        procs.append({"pid": pid, "name": p.info["name"], "user": p.info["username"],
+        procs.append({"pid": pid, "name": p.info["name"], "user": None if _SQL_OFF else p.info["username"],
                       "cpu": round(cpu, 1), "mem": round(p.info["memory_percent"] or 0, 1)})
     for dead in set(_PROC_CACHE) - seen:          # prune exited processes
         _PROC_CACHE.pop(dead, None)

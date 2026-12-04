@@ -231,9 +231,9 @@ export default function ToolsView() {
 
         <div className="grid gap-3 grid-cols-2 lg:grid-cols-4 mb-9">
           <Stat label="Tools on deck" value={tools?.total_tools} sub={tools ? `across ${tools.servers.length} servers` : undefined} />
-          <Stat label="Flows" value={tools?.dags.length} sub="composites of tools" tone="accent2" />
+          <Stat label="Flows" value={tools?.dags.length} sub="tools chained into one job" tone="accent2" />
           <Stat label="Runs · 24h" value={tools ? runs24 : undefined} spark={runs24 ? runBeat : undefined} sub={failed24 ? <span className="text-bad">{failed24} failed</span> : 'none failed'} tone="good" />
-          <Stat label="Senses" value={tools ? (tools.senses ?? []).length : undefined} sub="afferent endpoints · :8460" tone="warn" />
+          <Stat label="Senses" value={tools ? (tools.senses ?? []).length : undefined} sub="ways the outside world can call in" tone="warn" />
         </div>
 
         {/* ------------------------------------------------- running now */}
@@ -298,7 +298,7 @@ export default function ToolsView() {
             ))}
             {!tools && <Skeleton className="h-48 rounded-2xl w-full" />}
           </div>
-          {tools && !tools.dags.length && <Empty title="No flows yet" hint="Composite flows live in mcp/compose/dags/ — tools chained into one act." />}
+          {tools && !tools.dags.length && <Empty title="No flows yet" hint="A flow is several tools chained into one job. Agents make them when they need one." />}
         </section>
 
         {/* ----------------------------------------------------- runs */}
@@ -336,7 +336,7 @@ export default function ToolsView() {
             on :8460 — the world calls in at code speed, no resident wakes; a sense
             escalates onto the wire (focus) only when its own threshold crosses. */}
         <section className="mb-9">
-          <SectionHead title="Senses" count={tools?.senses ? tools.senses.length : undefined} right={<span className="text-[11px] font-mono text-ink-mute">the world calls in · :8460</span>} />
+          <SectionHead title="Senses" count={tools?.senses ? tools.senses.length : undefined} right={<span className="text-[11px] text-ink-mute">small web endpoints an agent wrote; a call runs one without waking anyone</span>} />
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {(tools?.senses ?? []).map((x) => (
               <Panel key={x.path} as="button" interactive onClick={() => setSel({ kind: 'sense', sense: x })} className="w-full p-4 min-w-0 flex gap-3">
@@ -352,7 +352,7 @@ export default function ToolsView() {
             ))}
           </div>
           {tools && !(tools.senses ?? []).length && (
-            <Empty title="No senses yet" hint="An agent grows one by writing sensors/<agent>/<name>.py" tone="warn" />
+            <Empty title="No senses yet" hint="A sense is a small endpoint the outside world can call. An agent writes one when it needs to hear about something." tone="warn" />
           )}
         </section>
 

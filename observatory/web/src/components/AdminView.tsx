@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Menu, Modal, NumberInput, Select, Switch } from '@mantine/core'
-import { agentColor, fmtAgo } from '../api'
+import { agentColor, fmtAgoWords } from '../api'
 import {
   adminCancelInvite, adminInvite, adminReset, adminSignOutEverywhere, adminUsers, adminWords, cogApprove, cogReject,
   cogRequests, roleWords, signInHref,
@@ -156,7 +156,7 @@ export default function AdminView() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="max-w-[1080px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        <ViewHeader kicker={`${data?.name ?? here?.name ?? org} · admin`} title="People"
+        <ViewHeader kicker={`${data?.name ?? here?.name ?? org} · people and roles`} title="Admin"
           live={data ? <>{users.length} {users.length === 1 ? 'person' : 'people'} with a role here
             {invites.length > 0 && <> · {invites.length} {invites.length === 1 ? 'invite' : 'invites'} open</>}
             <span className="text-ink-mute">· you are {you === 'owner' ? 'an owner' : 'an admin'}</span></> : 'reading…'}
@@ -245,7 +245,7 @@ export default function AdminView() {
                     ))}
                   </div>
                   <div className="col-span-2 md:col-span-1 pl-11 md:pl-0 text-[12.5px] text-ink-dim">
-                    {u.last_session ? <>{fmtAgo(u.last_session)} ago</> : <span className="text-ink-mute">never</span>}
+                    {u.last_session ? fmtAgoWords(u.last_session) : <span className="text-ink-mute">never</span>}
                     {u.live_sessions > 0 && <span className="ml-2 inline-flex items-center gap-1 text-[11px] text-good">
                       <span className="w-1.5 h-1.5 rounded-full bg-good" aria-hidden />{u.live_sessions} live</span>}
                   </div>
@@ -315,7 +315,7 @@ export default function AdminView() {
           <div className="grid grid-cols-3 gap-3">
             <Fact label={activity.a.scope === 'owner' ? 'Owner messages' : 'Messages sent'} value={String(activity.a.messages)} />
             <Fact label="Threads" value={String(activity.a.threads)} />
-            <Fact label="Last sign-in" value={activity.user.last_session ? `${fmtAgo(activity.user.last_session)} ago` : 'never'} />
+            <Fact label="Last sign-in" value={activity.user.last_session ? fmtAgoWords(activity.user.last_session) : 'never'} />
             {activity.a.voice_minutes_today != null && <Fact label="Voice today" value={`${activity.a.voice_minutes_today} min`} />}
             {activity.a.scope === 'owner' && <p className="col-span-3 text-[12.5px] text-ink-mute leading-relaxed">
               Every message written as the owner, from the chat, WhatsApp and Discord together, not this account alone.</p>}
@@ -580,7 +580,7 @@ export function CogSection() {
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="text-[14px] text-ink">{r.name}</span>
                 <span className="font-mono text-[12px] text-ink-mute">/o/{r.key}</span>
-                <span className="text-[12px] text-ink-mute">by {r.email} · {fmtAgo(r.created)} ago</span>
+                <span className="text-[12px] text-ink-mute">by {r.email} · {fmtAgoWords(r.created)}</span>
               </div>
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 <label className="sr-only" htmlFor={`cog-budget-${r.id}`}>Token budget for {r.name}</label>

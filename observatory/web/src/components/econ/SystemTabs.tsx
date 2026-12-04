@@ -74,7 +74,7 @@ export function MindLoop({ s }: { s: Sys }) {
   const m = s.mind
   const reach = s.objectives.find((o) => o.id === 'reach')
   const stages = [
-    { k: 'Feel', n: m.open, is: 'open itches: repetitions, idle wakes, the same ask, surprises' },
+    { k: 'Feel', n: m.open, is: 'open nudges: repetitions, idle wakes, the same ask, surprises' },
     { k: 'Want', n: num(m.pressure, 0), is: `pressure across the org; one agent wakes at ${m.bar}` },
     { k: 'Think', n: m.trials, is: 'wakes it started itself, each a trial of the sense that raised it' },
     { k: 'Keep', n: m.kept, is: `ideas kept; ${m.let_go} let go with a reason` },
@@ -94,7 +94,7 @@ export function MindLoop({ s }: { s: Sys }) {
           </li>
         ))}
       </ol>
-      <p className="text-[12px] text-ink-mute mt-3">The loop closes when a reused idea removes the repetition that started it: the itch fades, and the energy it burned is free for the next one.</p>
+      <p className="text-[12px] text-ink-mute mt-3">The loop closes when a reused idea removes the repetition that started it: the nudge fades, and the energy it burned is free for the next one.</p>
     </Panel>
   )
 }
@@ -167,7 +167,7 @@ function Dynamics({ s }: { s: Sys }) {
             {box(395, 30, 210, 86, 'Work', fmtTokens(flux), 'var(--t-accent)', `${Object.values(tot).reduce((a, x) => a + x.turns, 0).toLocaleString()} turns`)}
             {box(770, 30, 190, 86, 'Order', `${(t.order.tool_pairs ?? 0) + t.order.ideas_alive}`, 'var(--t-good)', `${t.order.tool_pairs ?? '—'} tool pairs, ${t.order.ideas_alive} ideas`)}
             {box(770, 300, 190, 86, 'Heat', fmtPct(t.heat_share), 'var(--t-bad)', `${fmtTokens(t.heat)} left no trace`)}
-            {box(395, 300, 210, 86, 'Itches', `${s.mind.open}`, 'var(--t-warn)', `pressure ${num(s.mind.pressure, 0)}; ${t.order.repetitions_felt} repetitions felt`)}
+            {box(395, 300, 210, 86, 'Nudges', `${s.mind.open}`, 'var(--t-warn)', `pressure ${num(s.mind.pressure, 0)}; ${t.order.repetitions_felt} repetitions felt`)}
             {arrow('M210,190 C300,190 300,74 393,74', `burned ${fmtTokens(flux)}`, 'var(--t-accent)', 300, 120)}
             {arrow('M605,62 L768,62', 'kept, used by others', 'var(--t-good)', 686, 52)}
             {arrow('M605,92 C690,92 690,330 768,330', `heat ${fmtPct(t.heat_share)}`, 'var(--t-bad)', 708, 210)}
@@ -183,7 +183,7 @@ function Dynamics({ s }: { s: Sys }) {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {[
             { k: 'B1', name: 'Tiredness', how: 'Work drains energy, the org grows tired, pull fades, less self-started work. It holds the org inside its limits without a switch.', now: e.known ? `tired ${num(e.tired)}: curiosity keeps ${Math.round(ease(e.tired!, 0, s.mind.steep) * 100)}% of its pull` : 'unknown' },
-            { k: 'B2', name: 'The demon', how: 'Heat and repetition raise itches, an agent thinks, a kept idea removes the repetition, heat falls. Order out of waste.', now: `heat ${fmtPct(t.heat_share)}; ${s.mind.kept} of ${s.mind.trials} thoughts kept` },
+            { k: 'B2', name: 'The demon', how: 'Heat and repetition raise nudges, an agent thinks, a kept idea removes the repetition, heat falls. Order out of waste.', now: `heat ${fmtPct(t.heat_share)}; ${s.mind.kept} of ${s.mind.trials} thoughts kept` },
             { k: 'R1', name: 'Generality', how: 'A tool others call is worth building on; more agents use it, more repetitions vanish, more energy is free for the next idea. The loop that compounds.', now: `tool GDP ${s.market.gdp.value ?? '—'}; reach ${s.objectives.find((o) => o.id === 'reach')?.of ?? '—'}` },
           ].map((l) => (
             <Panel key={l.k} className="p-4 flex flex-col gap-1.5">
@@ -497,7 +497,7 @@ function Simulation({ s }: { s: Sys }) {
           </div>
         </Panel>
       </Section>
-      <Section title="Tiredness and curiosity" hint="How much of its pull an itch keeps as the org tires. Work that gives energy back holds on longest.">
+      <Section title="Tiredness and curiosity" hint="How much of its pull a nudge keeps as the org tires. Work that gives energy back holds on longest.">
         <Panel className="p-4 grid grid-cols-1 md:grid-cols-[1fr_1.3fr] gap-5 items-center">
           <div className="flex flex-col gap-3">
             <Slider label="Tiredness" value={tired} min={0} max={2} step={0.05} fmt={(v) => v.toFixed(2)} onChange={setTired} />

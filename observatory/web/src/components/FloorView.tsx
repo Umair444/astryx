@@ -137,7 +137,8 @@ export default function FloorView({ onOpenAgent, talking = null }: { onOpenAgent
      One org: the one room, exactly as before. */
   const fit = (min = 0, whole = false, glide = false) => {
     const w = whole ? room.w : one.w
-    const k = Math.max(min, Math.min(1, size.w / w, size.h / room.h))
+    // a phone (< 640px) frames the whole ring: at the 0.6 floor the edge seats fell off the screen
+    const k = Math.max(size.w < 640 ? 0 : min, Math.min(1, size.w / w, size.h / room.h))
     const cx = whole ? room.w / 2 : slots[me].cx   // the focused room is the first slot (one org: one.w / 2, as before)
     setCam({ k, x: size.w / 2 - cx * k, y: (size.h - room.h * k) / 2 }, glide)
   }
@@ -340,7 +341,8 @@ export default function FloorView({ onOpenAgent, talking = null }: { onOpenAgent
         <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-1.5 border-b border-line text-[11.5px]">
           {cogErr && <span className="text-bad font-medium" role="alert">{cogErr}</span>}
           {inf && kinds && <>
-            <span className="inline-flex rounded-lg border border-line overflow-hidden" role="group" aria-label="what the floor shows">
+            <span className="inline-flex rounded-lg border border-line overflow-hidden" role="group" aria-label="what the floor shows"
+              title="Live: messages as they fly. Influence: who relies on whose work, drawn as light under the faces.">
               {(['live', 'influence', 'both'] as const).map(m => (
                 <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m}
                   className={`px-2 py-0.5 capitalize ${mode === m ? 'bg-deck-2 text-ink' : 'text-ink-mute hover:text-ink-dim'}`}>{m}</button>
@@ -352,7 +354,7 @@ export default function FloorView({ onOpenAgent, talking = null }: { onOpenAgent
                   : `${KIND_LABEL[k.kind]}: UNMEASURED, coverage ${k.coverage == null ? 'none' : Math.floor(k.coverage * 100) + '%'} is under the 50% floor; drawn dashed, never counted`}
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 ${kinds.has(k.kind) ? 'border-line-2 text-ink-dim' : 'border-dashed border-line text-ink-mute'}`}>
                 <i className="w-2 h-2 rounded-full" style={{ background: KIND_HUE[k.kind] }} />
-                {KIND_LABEL[k.kind]}{!k.measured && <span className="text-ink-mute"> · unmeasured{k.coverage != null && ` ${Math.floor(k.coverage * 100)}%`}</span>}
+                {KIND_LABEL[k.kind]}{!k.measured && <span className="text-ink-mute"> · not enough data yet</span>}
               </button>
             ))}
             <span className="inline-flex rounded-lg border border-line overflow-hidden" role="group" aria-label="window">
@@ -362,7 +364,7 @@ export default function FloorView({ onOpenAgent, talking = null }: { onOpenAgent
               ))}
             </span>
             <span className="text-ink-mute" title="A → B: A's work relied on B, so credit flows to B. The compute keeps 14 days.">
-              influence · {inf.computed_at ? `computed ${fmtHM(inf.computed_at)}` : 'not computed yet'} · the cache holds {inf.cache_days} days
+              who relies on whom · {inf.computed_at ? `worked out at ${fmtHM(inf.computed_at)}` : 'not worked out yet'} · from the last {inf.cache_days} days
             </span>
           </>}
         </div>
@@ -629,7 +631,7 @@ export default function FloorView({ onOpenAgent, talking = null }: { onOpenAgent
        </div>
        {who.owner && <ChannelRail />}
        <RouteToast />
-       <div className="absolute left-3 bottom-3 flex flex-col rounded-xl border border-line bg-deck-2/90 backdrop-blur overflow-hidden z-30 cursor-default"
+       <div className={`absolute left-3 ${who.owner ? 'max-sm:bottom-[4.25rem]' : ''} bottom-3 flex flex-col rounded-xl border border-line bg-deck-2/90 backdrop-blur overflow-hidden z-30 cursor-default`}
          onPointerDown={(e) => { e.stopPropagation(); forgetDrag() }}>
          {([['+', 'zoom in', () => zoomBy(1.25)],
             ['−', 'zoom out', () => zoomBy(1 / 1.25)],

@@ -145,7 +145,8 @@ function agentEl(a: AgentRow, mood: Mood, p: Presence | undefined, now: number, 
       className="ax-net-agent w-full h-full flex flex-col items-center gap-1.5 pt-1 cursor-pointer bg-transparent">
       <span className={`relative rounded-full transition-transform ${mood === 'working' ? 'ax-net-bob' : ''}`} style={{ boxShadow: RING[mood] }}>
         <AgentFace name={a.agent} size={54} dim={mood === 'asleep'} />
-        {a.type && a.type !== 'resident' && (
+        {/* the runtime is a badge only where it tells agents apart: "arun" is every agent on a playground, so no badge */}
+        {a.type && a.type !== 'resident' && a.type !== 'arun' && (
           <span className="absolute -top-1 -right-3 text-[8px] font-mono uppercase tracking-wide px-1 py-px rounded-full border border-warn/40 bg-deck text-warn/90">
             {a.type}
           </span>
@@ -154,8 +155,9 @@ function agentEl(a: AgentRow, mood: Mood, p: Presence | undefined, now: number, 
       <span className={`text-[12.5px] font-medium leading-tight truncate max-w-full ${mood === 'asleep' ? 'text-ink-mute' : 'text-ink'}`}>
         {displayName(a.agent)}
       </span>
-      <span className={`text-[10px] font-mono leading-tight truncate max-w-full ${mood === 'working' ? 'text-cyan' : 'text-ink-mute'}`}>
-        {mood === 'working' ? line : `${fmtTokens(a.tokens_in + a.tokens_out)} tok${a.model ? ` · ${shortModel(a.model)}` : ''}`}
+      {/* the model by its family ("opus"), as an alias and a pinned id would otherwise read differently; the id in the title */}
+      <span title={a.model ?? undefined} className={`text-[11px] leading-tight truncate max-w-full ${mood === 'working' ? 'text-cyan' : 'text-ink-dim'}`}>
+        {mood === 'working' ? line : `${fmtTokens(a.tokens_in + a.tokens_out)} tokens${a.model ? ` · ${shortModel(a.model).split(' ')[0]}` : ''}`}
       </span>
     </button>
   )

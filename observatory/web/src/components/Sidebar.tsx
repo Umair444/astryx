@@ -54,7 +54,7 @@ export default function Sidebar({ route, onOpenAgent }: { route: Route; onOpenAg
           <div className="text-[11px] text-ink-mute truncate">{whoLabel(me, overview?.org ?? 'observatory')}</div>
         </div>
       </a>
-      <ScrollArea className="flex-1" type="scroll">
+      <ScrollArea className="flex-1 min-h-0" type="auto">{/* auto: a list longer than the column shows its scrollbar, it never just stops at "Seed" */}
         <div className="px-3 pb-3">
           {/* the front door: talk to agents, watch them paint (bridges/canvas.py, proxied at /canvas/) */}
           {/* ...and the owner's chats (#/chat), side by side as two short doors (owner 11-13) */}

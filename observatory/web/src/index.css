@@ -152,6 +152,13 @@ body {
 }
 
 /* the aurora: three theme-tinted lights drifting behind every view — the room is never dead */
+/* a row that scrolls sideways fades at the edge that has more (ui/kit.tsx useEdgeFade), so a cut-off tab reads as "scroll" */
+.ax-edge-fade[data-fade-r="1"] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+.ax-edge-fade[data-fade-l="1"] { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); }
+.ax-edge-fade[data-fade-l="1"][data-fade-r="1"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
 .ax-aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
 .ax-aurora i {
   position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%; filter: blur(90px); opacity: .16;
@@ -367,7 +374,8 @@ label.auth-card:has(input:focus-visible) { outline: 2px solid var(--t-accent2); 
 .auth-field-sm { height: 42px; font-size: 14px; border-radius: 12px; }
 .auth-field::placeholder { color: var(--t-mute); }
 .auth-field:hover { border-color: color-mix(in srgb, var(--t-line2) 60%, var(--t-dim)); }
-.auth-field:focus { border-color: color-mix(in srgb, var(--t-accent) 70%, var(--t-line2)); }
+/* one focus ring, not two: a focused field shows the shared focus-visible outline (below) and keeps its own border */
+.auth-field:focus:not(:focus-visible) { border-color: color-mix(in srgb, var(--t-accent) 70%, var(--t-line2)); }
 .auth-field[aria-invalid="true"] { border-color: color-mix(in srgb, var(--t-bad) 65%, var(--t-line2)); }
 .auth-reveal {
   position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: grid; place-items: center;

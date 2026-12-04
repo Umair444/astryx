@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { agentColor, displayName, fmtAgo } from '../../api'
+import { agentColor, displayName, fmtAgo, fmtAgoWords } from '../../api'
 import { greeting, type Status, type WsAgent, type WsThread } from '../data'
 import { Presence, STATUS_WORD } from '../shell/AgentRail'
 import AgentFace from '../../components/AgentFace'
@@ -105,7 +105,7 @@ function Mate({ n, a, s, now, onAgent, busy = false }: { n: string; a?: WsAgent;
         <Presence agent={n} status={s} size={busy ? 30 : 28} />
         <span className="min-w-0">
           <span className="block text-[14px] font-medium text-ink leading-tight">{displayName(n)}</span>
-          <span className={`block text-[11.5px] leading-tight mt-0.5 truncate ${s === 'working' ? 'text-cyan' : 'text-ink-mute'}`}>{STATUS_WORD[s ?? 'down']}{a?.last_ts && s !== 'working' ? ` · spoke ${fmtAgo(a.last_ts)} ago` : ''}</span>
+          <span className={`block text-[11.5px] leading-tight mt-0.5 truncate ${s === 'working' ? 'text-cyan' : 'text-ink-mute'}`}>{STATUS_WORD[s ?? 'down']}{a?.last_ts && s !== 'working' ? ` · spoke ${fmtAgoWords(a.last_ts)}` : ''}</span>
         </span>
       </span>
       {a?.role && <span className={`text-[12px] text-ink-mute leading-snug ${busy ? 'line-clamp-2' : 'truncate'}`} title={a.role}>{a.role}</span>}

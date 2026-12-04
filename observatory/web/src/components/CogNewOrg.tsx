@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { api, fmtAgo, obsKey } from '../api'
+import { api, fmtAgoWords, obsKey } from '../api'
 import { useCog } from '../cog'
 import { useStore } from '../store'
 import { isHuman, type Msg, type ThreadInfo } from '../types'
@@ -76,7 +76,7 @@ export function CogPending({ tick }: { tick: number }) {
                 <div className="text-[14px] text-ink">seed is building <span className="font-mono text-cyan">{p.key}</span>…</div>
                 <div className="mt-1 text-[12px] text-ink-mute line-clamp-2">
                   {heard ? <><span className="text-ink-dim">{p.last!.from}:</span> {p.last!.body}</>
-                    : `asked ${fmtAgo(p.asked) === 'now' ? 'just now' : fmtAgo(p.asked) + ' ago'}; it becomes a room of the cog once its setup and your sudo steps are done`}
+                    : `asked ${fmtAgoWords(p.asked)}; it becomes a room of the cog once its setup and your sudo steps are done`}
                 </div>
               </div>
             </a>

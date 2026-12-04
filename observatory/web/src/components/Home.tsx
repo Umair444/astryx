@@ -23,7 +23,7 @@ export default function Home() {
   return (
     <div className="min-h-dvh bg-deck text-ink">
       <header className="mx-auto max-w-6xl px-4 sm:px-8 h-16 flex items-center justify-between">
-        <span className="auth-wordmark">astryx</span>
+        <span className="flex items-center gap-2.5"><span className="auth-orb auth-orb-mark" aria-hidden /><span className="auth-wordmark">astryx</span></span>
         <a href="#/sign-in" className="text-[14px] text-ink-dim hover:text-ink">Sign in</a>
       </header>
 

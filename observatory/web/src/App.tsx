@@ -24,7 +24,7 @@ import RoomLayer from './ui/room'
 import Palette from './components/Palette'
 import { PilotHost } from './pilot'
 import PilotConfirm from './pilot/Confirm'
-import { Orb } from './ui/kit'
+import { Orb, useEdgeFade } from './ui/kit'
 import { DESK_SHELL } from './ui/shell'
 
 /* every view is its own chunk (iteration 8 of the chat workspace): /chat downloads none of them, and a tab downloads
@@ -282,6 +282,7 @@ function Shell() {
     .filter((t) => t.key !== 'admin' || admin)
   const locked = !who.owner && route.tab !== 'network' && route.tab !== 'floor' && !(route.tab === 'admin' && admin)
   const openAgent = (n: string) => (who.owner ? setTalking(n) : setAgentOpen(n))
+  const navFade = useEdgeFade<HTMLDivElement>()   // the phone's tab rail fades where more tabs are
 
   useEffect(() => {
     const f = () => {
@@ -353,7 +354,8 @@ function Shell() {
         <Sidebar route={route} onOpenAgent={openAgent} />
       </AppShell.Navbar>
 
-      <AppShell.Main className="h-dvh relative" style={{ display: 'flex', flexDirection: 'column' }}>
+      {/* clip: nothing a page holds may grow the document past the window (Theatre and Tools captured larger than it) */}
+      <AppShell.Main className="h-dvh relative [overflow:clip]" style={{ display: 'flex', flexDirection: 'column' }}>
         <div className="ax-aurora"><i /><i /><i /></div>
         <div className="relative z-[1] flex-1 min-h-0">
           {locked ? (
@@ -382,7 +384,7 @@ function Shell() {
       <AppShell.Footer hiddenFrom="md" className="!bg-deck-2 !border-line">
         {/* 10 tabs never fit 390px as flex-1 — the labels smear into each other.
             Scrollable rail with fixed-width cells; the active tab keeps itself in view. */}
-        <div className="flex h-full pb-[env(safe-area-inset-bottom)] overflow-x-auto [scrollbar-width:none]">
+        <div ref={navFade} className="ax-edge-fade flex h-full pb-[env(safe-area-inset-bottom)] overflow-x-auto [scrollbar-width:none]">
           {tabs.map((t) => (
             <button
               key={t.key}

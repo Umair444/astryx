@@ -11,7 +11,8 @@ import { chooseOrg, chosenOrg } from '../cog'
 
 const fmt = (n: number) => n.toLocaleString()
 
-function Frame({ title, lede, children }: { title: string; lede?: ReactNode; children?: ReactNode }) {
+/* the one "Sign in first" / gate look (#/company, #/cog): serif title, a line, one primary action */
+export function Frame({ title, lede, children }: { title: string; lede?: ReactNode; children?: ReactNode }) {
   return (
     <main className="min-h-dvh bg-deck text-ink grid place-items-center px-4 py-12">
       <div className="w-full max-w-[26rem]">

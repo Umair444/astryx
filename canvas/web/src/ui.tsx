@@ -22,7 +22,7 @@ function hue(name: string) {
 
 const noAvatar = new Set<string>()
 
-export function Avatar({ name, size = 32, alive }: { name: string; size?: number; alive?: boolean }) {
+export function Avatar({ name, size = 32, alive, letter }: { name: string; size?: number; alive?: boolean; letter?: string }) {
   const h = hue(name)
   const human = name === 'owner' || name.startsWith('cv-') || name === 'you'
   const page = name.startsWith('canvas-')
@@ -51,7 +51,7 @@ export function Avatar({ name, size = 32, alive }: { name: string; size?: number
           boxShadow: human ? 'inset 0 0 0 1px var(--t-line2)' : `0 0 18px -4px hsl(${h} 80% 60% / .55)`,
         }}
       >
-        <span style={{ textShadow: human ? 'none' : '0 1px 2px rgba(0,0,0,.35)' }}>{(human ? 'U' : name[0] ?? '?').toUpperCase()}</span>
+        <span style={{ textShadow: human ? 'none' : '0 1px 2px rgba(0,0,0,.35)' }}>{(human ? letter || 'U' : name[0] ?? '?').toUpperCase()}</span>
       </div>
       {alive !== undefined && (
         <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-ink-900 ${alive ? 'bg-good' : 'bg-fg-mute'}`} />

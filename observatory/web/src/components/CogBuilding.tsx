@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { displayName } from '../api'
 import { chooseOrg, chosenOrg, useBuilding, type Cog, type RoomLive } from '../cog'
+import { useMe } from '../me'
 import AgentFace from './AgentFace'
 import { Orb, Skeleton, useNow } from '../ui/kit'
 import { moodOf, nowLine, type Mood } from '../ui/life'
@@ -50,7 +51,7 @@ const BuildingIcon = () => (
 )
 const CloseIcon = () => <svg {...ICON}><path d="M6 6l12 12M18 6 6 18" /></svg>
 
-function RoomChip({ r, here, onClick }: { r: RoomLive; here: boolean; onClick: () => void }) {
+function RoomChip({ r, here, label, onClick }: { r: RoomLive; here: boolean; label: string; onClick: () => void }) {
   const now = useNow(5000)
   const { working, live } = tally(r, now)
   return (
@@ -59,7 +60,7 @@ function RoomChip({ r, here, onClick }: { r: RoomLive; here: boolean; onClick: (
       className={`shrink-0 h-10 sm:h-8 inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 rounded-lg border text-[12px] transition-colors ${
         here ? 'border-cyan/35 bg-cyan/10 text-ink' : 'border-line text-ink-dim hover:text-ink hover:border-line-2'}`}>
       <RoomDot r={r} working={working} live={live} />
-      <span className="font-medium truncate max-w-[52px] sm:max-w-[96px]">{r.org}</span>
+      <span className="font-medium truncate max-w-[52px] sm:max-w-[160px]">{label}</span>
       {/* a phone's header has room for the name and its dot only: the count is one tap away, in the building */}
       <span className="hidden sm:inline tabular-nums text-ink-mute">{word(r, live)}</span>
     </button>
@@ -72,12 +73,15 @@ export function CogSwitcher() {
   const [open, setOpen] = useState(false)
   const here = chosenOrg()
   const cur = rooms.find(r => r.org === here)
+  // the company's name as the account knows it (/auth/me), not its registry key (u2-…); the key where there's no name
+  const me = useMe()
+  const label = (org: string) => me?.orgs.find(o => o.org === org)?.name || org
   return (
     <>
       <nav aria-label="the orgs of this cog" className="flex items-center gap-1.5 min-w-0">
         <span className="hidden sm:flex items-center gap-1.5 min-w-0 max-w-[46vw] overflow-x-auto [scrollbar-width:none]">
           {rooms.map(r => (
-            <RoomChip key={r.org} r={r} here={r.org === here} onClick={() => (r.org === here ? setOpen(true) : chooseOrg(r.org))} />
+            <RoomChip key={r.org} r={r} here={r.org === here} label={label(r.org)} onClick={() => (r.org === here ? setOpen(true) : chooseOrg(r.org))} />
           ))}
         </span>
         {/* a phone's header has room for one icon, not a name (a long registry key wrapped it to two rows, seen at 390px):
