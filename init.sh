@@ -32,7 +32,9 @@ unset _self _t _hops
 # checkout-relative by identity. Another org's estate is its HOME: DOCTOR_ORGH, which doctor reads it from ($ORGH), while
 # the CODE it runs (venv, channel, observatory, the hook) stays this checkout's. A process no org resolves refuses.
 unset DOCTOR_COG DOCTOR_ORG DOCTOR_ORGH   # set below only (never inherited: an env one would scope a one-org doctor)
-if [ -e "${ASTRYX_COG_REGISTRY:-/etc/astryx/cog.json}" ] && [ "${1:-}" != units ]; then
+# `https` is the host's, not an org's (one Caddy in front of the host's :8090 and :8845, a cog's front included), so a
+# cog may run it too.
+if [ -e "${ASTRYX_COG_REGISTRY:-/etc/astryx/cog.json}" ] && [ "${1:-}" != units ] && [ "${1:-}" != https ]; then
   _g=0; venv/bin/python src/astryx/orgs.py multi || _g=$?
   case "$_g:${1:-}" in
   0:doctor)
