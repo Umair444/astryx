@@ -205,8 +205,10 @@ def main():
     check("EarControl fetches the focused org's ear (focusBase()), never the bare /ear/",
           ec.count("${focusBase()}ear/api/") == 2 and "'/ear/api" not in ec and "`/ear/api" not in ec)
     nv = (SRC / "components" / "NetworkView.tsx").read_text()
-    check("the network pans on a scroll, zooms on a pinch, renders only what is on screen",
-          "panOnScroll\n" in nv and "zoomOnPinch" in nv and "onlyRenderVisibleElements" in nv)
+    # since 7fc06d5b the network moves with the observatory's ONE camera (ui/camera.ts, the floor's hands): React Flow's
+    # own scroll/pinch are off and the camera paints its viewport (1ce983c3 dropped onlyRenderVisibleElements for its fit)
+    check("the network moves with the floor's camera (ui/camera.ts), React Flow's own scroll and pinch off",
+          "useCamera" in nv and "from '../ui/camera'" in nv and "panOnScroll={false}" in nv and "zoomOnPinch={false}" in nv)
     return 1 if fails else 0
 
 

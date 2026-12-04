@@ -347,3 +347,12 @@ export async function cogApi<T>(path: string, method = 'GET', body?: unknown): P
 }
 /* where "Continue with Google" goes (front.py /auth/google) */
 export const GOOGLE_START = '/auth/google'
+
+/* the org's members, each by account (the chat's project sharing): [] when the front refuses or is away */
+export async function authPeople(org: string): Promise<{ uid: string; name: string }[]> {
+  try {
+    const r = await fetch(`/auth/people?org=${encodeURIComponent(org)}`, { credentials: 'same-origin', cache: 'no-store' })
+    if (!r.ok) return []
+    return (await r.json())?.people ?? []
+  } catch { return [] }
+}
