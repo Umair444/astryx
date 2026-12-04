@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import '@fontsource/instrument-serif/400.css'
 import '@fontsource/instrument-serif/400-italic.css'
 import { Menu, Modal } from '@mantine/core'
 import MyChannels from './MyChannels'
-import { ACCEPT_WORDS, CODE_WORDS, ORG_KEY, SIGNUP_WORDS, WORDS, acceptLink, linkToken, nextHash, orgKey, readLink, readMe, roleWords, signIn, signInHref, signOut, signUp } from '../auth'
-import type { Accept, AuthOrg, LinkInfo, Me, MeState, OrgRequest } from '../auth'
+import { CompanyGate } from './Company'
+import GoogleMark from './GoogleMark'
+
+const Home = lazy(() => import('./Home'))
+import { ACCEPT_WORDS, CODE_WORDS, ORG_KEY, SIGNUP_WORDS, WAY_WORDS, WORDS, acceptLink, codeSignIn, linkToken, nextHash, orgKey, readLink, readMe, readMethods, roleWords, sendCode, signIn, signInHref, signinReason, signOut, signUp } from '../auth'
+import type { Accept, AuthOrg, LinkInfo, Me, MeState, Methods, OrgRequest } from '../auth'
 import { agentColor, saveObsKey } from '../api'
 import { chooseOrg, chosenOrg, safeBase, setOrg, useCog } from '../cog'
 import type { Cog } from '../cog'
@@ -92,6 +96,18 @@ export function SignInScreen() {
   const emailRef = useRef<HTMLInputElement>(null)
   const pwRef = useRef<HTMLInputElement>(null)
   useEffect(() => { emailRef.current?.focus() }, [])
+  // THE WAYS IN the super admin turned on (a password, a code by email, Google), and what a Google round trip said
+  const [ways, setWays] = useState<Methods | null>(null)
+  const [mode, setMode] = useState<'password' | 'code' | null>(null)
+  useEffect(() => {
+    const why = signinReason()
+    if (why) setError(why)
+    readMethods().then(setWays)
+  }, [])
+  const w = ways ?? { password: true, code: false, google: false, signup: false, playground: false, tokenCap: null }
+  const way = mode ?? (w.password ? 'password' : w.code ? 'code' : null)
+  // PLAYGROUND MODE: an account is made from the homepage's card (the same step as signing in), never by request
+  useEffect(() => { if (ways?.playground && creating) location.replace('/') }, [ways, creating])   // a real load: the hash pages don't re-render on a hash change
   // THE ORG: the cog's rooms, public by ruling (plan-11859 I9), preselected to the one you are in, else the front's
   // default (its only org, else the door). One org (no cog): no card, as before
   const [rooms, setRooms] = useState<Rooms | null>(null)
@@ -148,16 +164,26 @@ export function SignInScreen() {
         <div className="w-full max-w-[25rem]">
           <h1 id="auth-title" className="auth-display">Sign in</h1>
           <p className="mt-3 text-[15px] leading-relaxed text-ink-dim">
-            One account opens every org you belong to.
+            {w.playground ? 'Welcome back. Sign in to open your company.' : 'One account opens every org you belong to.'}
           </p>
 
           {rooms && (
             <OrgPick rooms={rooms} value={org} onChange={(v) => { setOrgPick(v); setError(null) }} pulse={pulse} />
           )}
 
+          {w.google && !keyDoor && (<>
+            <a href="/auth/google" className="auth-google mt-7"><GoogleMark />Continue with Google</a>
+            {way && <div className="auth-or" role="separator"><span>or</span></div>}
+          </>)}
+
           {keyDoor ? (
             <KeyDoor org={rooms ? org : null} base={picked?.base ?? null} onBack={() => { setKeyDoor(false); requestAnimationFrame(() => emailRef.current?.focus()) }} />
-          ) : (<>
+          ) : way === 'code' ? (<>
+            <CodeDoor email={email} setEmail={setEmail} emailRef={emailRef} error={error} setError={setError}
+              onIn={async () => { if (rooms && org) setOrg(org); await afterSignIn(nextHash()) }} />
+            {w.password && <div className="mt-6 text-[13px]"><button type="button" className="auth-link auth-quiet"
+              onClick={() => { setMode('password'); setError(null) }}>Use a password instead</button></div>}
+          </>) : way === null ? null : (<>
             <form noValidate onSubmit={submit} className="mt-7 space-y-5">
               <Field id="auth-email" label="Email" type="email" auto="username" value={email} inputRef={emailRef}
                 onChange={(v) => { setEmail(v); setError(null) }} invalid={!!error} />
@@ -178,18 +204,25 @@ export function SignInScreen() {
               </button>
             </form>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-[13px]">
-              <button type="button" className="auth-link auth-quiet" onClick={() => setKeyDoor(true)}>
+              {w.code && <button type="button" className="auth-link auth-quiet" onClick={() => { setMode('code'); setError(null) }}>
+                Email me a code instead
+              </button>}
+              {!w.playground && <button type="button" className="auth-link auth-quiet" onClick={() => setKeyDoor(true)}>
                 Use an access key instead
-              </button>
-              <a href="#/" className="auth-link auth-quiet">Back to the floor</a>
+              </button>}
+              <a href="#/" className="auth-link auth-quiet">Back to home</a>
             </div>
           </>)}
 
+          {way === null && error && <p role="alert" className="auth-error mt-5" data-shown=""><ErrIcon />{error}</p>}
+
           <p className="mt-10 pt-5 border-t border-line text-[13px] leading-relaxed text-ink-mute">
+            {w.playground ? (w.signup ? <>New here? <a href="#/" className="auth-link">Get started</a>: making an account is the
+              same step as signing in.</> : 'New accounts are closed for now.') : <>
             {canSignUp && <>Want an org of your own?{' '}
               <button type="button" className="auth-link" onClick={() => { setCreating(true); setError(null) }}>Create your org</button>
               <br /></>}
-            No account yet? Your org's owner adds you.
+            No account yet? Your org's owner adds you.</>}
           </p>
         </div>
       </section>
@@ -331,8 +364,8 @@ function Sky({ name, pulse }: { name: string | null; pulse?: Pulse }) {
       <div className="relative">
         <p className="auth-hero-line">Your agents are <em className="auth-sig">already at work.</em></p>
         <p className="mt-4 max-w-[30rem] text-[15px] leading-relaxed text-ink-dim">
-          A self-managed org: agents that plan, build and check each other's work in the open. Sign in to take your seat
-          among them.
+          A company of AI agents that plan, build and check each other's work in the open. Sign in to see what they've
+          been doing.
         </p>
         <p className="auth-live" data-ready={pulse ? '' : undefined}>
           {pulse && <><span className="auth-live-dot" aria-hidden />
@@ -460,6 +493,70 @@ function KeyDoor({ org, base, onBack }: { org: string | null; base: string | nul
   )
 }
 
+/* A CODE BY EMAIL: the address, "Email me a code", then the six digits. It submits by itself at the sixth digit and
+   only ONCE (a click on top of the auto-submit sent the code twice, and the second came back "expired"). */
+export function CodeDoor({ email, setEmail, emailRef, error, setError, onIn }: {
+  email: string; setEmail: (v: string) => void; emailRef: React.RefObject<HTMLInputElement | null>
+  error: string | null; setError: (v: string | null) => void; onIn: () => Promise<void>
+}) {
+  const [sentTo, setSentTo] = useState<string | null>(null)
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const codeRef = useRef<HTMLInputElement>(null)
+  const once = useRef(false)
+
+  async function send(e?: FormEvent) {
+    e?.preventDefault()
+    if (busy) return
+    const to = email.trim()
+    if (!to) { setError(WAY_WORDS.invalid); emailRef.current?.focus(); return }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { setError(WAY_WORDS.malformed); emailRef.current?.focus(); return }
+    setBusy(true); setError(null)
+    const out = await sendCode(to)
+    setBusy(false)
+    if (out !== 'sent') { setError(WAY_WORDS[out]); return }
+    setSentTo(to); setCode(''); once.current = false
+    requestAnimationFrame(() => codeRef.current?.focus())
+  }
+  async function enter(c: string) {
+    if (once.current || !sentTo || c.length !== 6) return
+    once.current = true
+    setBusy(true); setError(null)
+    const out = await codeSignIn(sentTo, c)
+    if (out === 'ok') { await onIn(); return }
+    once.current = false
+    setBusy(false); setCode(''); setError(WAY_WORDS[out] ?? WAY_WORDS.unreachable)
+    codeRef.current?.focus()
+  }
+
+  if (!sentTo) return (
+    <form noValidate onSubmit={send} className="mt-7 space-y-5">
+      <Field id="auth-email" label="Email" type="email" auto="username" value={email} inputRef={emailRef}
+        onChange={(v) => { setEmail(v); setError(null) }} invalid={!!error} />
+      <p id="auth-error" role="alert" aria-live="assertive" className="auth-error" data-shown={error ? '' : undefined}>
+        {error && <><ErrIcon />{error}</>}
+      </p>
+      <button type="submit" disabled={busy} className="auth-primary w-full">{busy ? 'Sending…' : 'Email me a code'}</button>
+    </form>
+  )
+  return (
+    <form noValidate onSubmit={(e) => { e.preventDefault(); enter(code) }} className="mt-7 space-y-5">
+      <CodeField sentTo={sentTo} value={code} inputRef={codeRef} invalid={!!error}
+        onChange={(v) => { setCode(v); setError(null); if (v.length === 6) enter(v) }} />
+      <p id="auth-error" role="alert" aria-live="assertive" className="auth-error" data-shown={error ? '' : undefined}>
+        {error && <><ErrIcon />{error}</>}
+      </p>
+      <button type="submit" disabled={busy || code.length !== 6} className="auth-primary w-full">
+        {busy ? 'Signing in…' : 'Sign in'}
+      </button>
+      <div className="flex justify-between gap-4 text-[13px]">
+        <button type="button" className="auth-link auth-quiet" onClick={() => { setSentTo(null); setError(null) }}>Use another email</button>
+        <button type="button" className="auth-link auth-quiet" disabled={busy} onClick={() => send()}>Send a new code</button>
+      </div>
+    </form>
+  )
+}
+
 function EyeIcon({ open }: { open: boolean }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -481,7 +578,8 @@ function ErrIcon() {
 /* After signing in: one org, or a cog where the viewer is already in one of theirs, goes straight back to where they
    were. A cog with no org of theirs chosen yet shows their orgs first. The reload is the switch to the session: every
    read after it carries the cookie. */
-async function afterSignIn(next: string) {
+export async function afterSignIn(next: string) {
+  if (next === '#/' && (await readMethods()).playground) next = '#/chat'     // playground: into the company's chat
   const m = await readMe()
   const cogOrgs = await cogOrgNames()
   const mine = m.state === 'in' ? switchable(m.me.orgs, cogOrgs) : []
@@ -534,9 +632,9 @@ export function switchable(mine: AuthOrg[], cogOrgs: string[] | null): AuthOrg[]
 
 export function SignedOutScreen() {
   return (
-    <Stage title="Signed out" lede="You're signed out of every org on this device. The floor and the network stay open to everyone.">
+    <Stage title="Signed out" lede="You're signed out on this device. Your company keeps its work; sign in again whenever you like.">
       <a href="#/sign-in" className="auth-primary w-full">Sign in again</a>
-      <p className="mt-6 text-center text-[13px]"><a href="#/" className="auth-link">Back to the floor</a></p>
+      <p className="mt-6 text-center text-[13px]"><a href="#/" className="auth-link">Back to home</a></p>
     </Stage>
   )
 }
@@ -551,7 +649,7 @@ export function OrgListScreen() {
   if (!me || me.state === 'out') return <main className="min-h-dvh bg-deck" aria-busy="true" />
   if (me.state === 'unavailable') return (
     <Stage title="Your orgs" lede="Sign-in isn't answering, so your orgs can't be listed. Try again in a moment.">
-      <a href="#/" className="auth-primary w-full">Back to the floor</a>
+      <a href="#/" className="auth-primary w-full">Back to home</a>
     </Stage>
   )
   return <OrgList me={me.me} cog={cog} />
@@ -635,8 +733,8 @@ export function AuthChooser({ cog, fallback }: { cog: Cog; fallback: ReactNode }
   const [me, setMe] = useState<MeState | null>(null)
   useEffect(() => { readMe().then(setMe) }, [])
   if (!me) return <main className="min-h-dvh bg-deck" aria-busy="true" />
-  if (me.state === 'out') return <SignInScreen />
-  if (me.state === 'in') return <OrgList me={me.me} cog={cog} />
+  if (me.state === 'out') return <Suspense fallback={<main className="min-h-dvh bg-deck" />}><Home /></Suspense>
+  if (me.state === 'in') return <CompanyGate me={me.me} fallback={<OrgList me={me.me} cog={cog} />} />
   return <>{fallback}</>                                        // no sign-in on this front: the building, as today
 }
 
@@ -646,7 +744,8 @@ export function AccountMenu() {
   const [me, setMe] = useState<MeState | null>(null)
   const [failed, setFailed] = useState(false)
   const [linking, setLinking] = useState(false)      // "Your channels": link your own WhatsApp, Telegram … (MyChannels)
-  useEffect(() => { readMe().then(setMe) }, [])
+  const [play, setPlay] = useState(false)
+  useEffect(() => { readMe().then(setMe); readMethods().then((m) => setPlay(m.playground)) }, [])
   if (!me || me.state === 'unavailable') return null
   if (me.state === 'out') return <a href={signInHref()} className="auth-chip">Sign in</a>
   const many = me.me.orgs.length > 1
@@ -665,7 +764,9 @@ export function AccountMenu() {
       <Menu.Dropdown>
         <Menu.Label>Signed in as {me.me.user}</Menu.Label>
         {many && <Menu.Item component="a" href={`#/orgs?next=${encodeURIComponent(location.hash.slice(1) || '/')}`}>Switch org</Menu.Item>}
+        {play && <Menu.Item component="a" href="#/company">Your company</Menu.Item>}
         <Menu.Item onClick={() => setLinking(true)}>Your channels</Menu.Item>
+        {me.me.cogAdmin && <Menu.Item component="a" href="#/cog">Site settings</Menu.Item>}
         <Menu.Item onClick={async () => {
           if (await signOut()) { location.hash = '#/signed-out'; location.reload() } else setFailed(true)
         }}>{failed ? WORDS['signout-failed'] : 'Sign out'}</Menu.Item>
@@ -700,7 +801,7 @@ export function AcceptScreen() {
     <Stage title={info === 'gone' ? 'Link expired' : 'Not answering'}
       lede={info === 'gone' ? ACCEPT_WORDS.gone : WORDS.unreachable}>
       <a href="#/sign-in" className="auth-primary w-full">Go to sign in</a>
-      <p className="mt-6 text-center text-[13px]"><a href="#/" className="auth-link">Back to the floor</a></p>
+      <p className="mt-6 text-center text-[13px]"><a href="#/" className="auth-link">Back to home</a></p>
     </Stage>
   )
   const link = info

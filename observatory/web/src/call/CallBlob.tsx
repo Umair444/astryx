@@ -34,12 +34,12 @@ function safeBottom(): number {                        // env(safe-area-inset-bo
   return parseFloat(getComputedStyle(safeProbe).paddingBottom) || 0
 }
 
-/** Where the blob rests: beside / above a composer that sits at the bottom (the chat's, the wire's), else the page's
+/** Where the blob rests: beside / above the chat composer that sits at the bottom, else the page's
     lower-right corner. */
 export function place(vw: number, vh: number, vegaUp: boolean): Spot {
   const phone = vw < SHELL_PX
   const size = phone ? 48 : 56
-  const comp = [...document.querySelectorAll<HTMLElement>('main .ws-composer, main [data-wire-composer]')]
+  const comp = [...document.querySelectorAll<HTMLElement>('main .ws-composer')]
     .map((el) => ({ el, r: el.getBoundingClientRect() }))
     .find(({ r }) => r.width > 0 && r.bottom > vh - 240 && r.top < vh)
   if (comp) {

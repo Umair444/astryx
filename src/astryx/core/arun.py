@@ -30,6 +30,13 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 HUB_DEFAULT = "http://127.0.0.1:8471/mcp"
 RESIDENT_HARNESS = "claude-resident"
 RESIDENT_TURN_S = 4 * 3600          # a resident's real turns run past 15 min (review R2: p99 20 min, max < 1 h)
+# a resident whose charter names no Model: runs on the org's ASTRYX_DEFAULT_MODEL (a cog sets it in each org's .env from
+# its super admin's setting, cogsettings), else this. arun's harness must offer it, or the agent never warms.
+DEFAULT_MODEL = "opus"
+# how long an idle resident keeps its process: "forever" (a tmux body's way, the default), "default" (arun's
+# ARUN_KEEP_IDLE_S) or seconds. A cog sets ASTRYX_RESIDENT_KEEP in each org's .env from its super admin's setting
+# (cogsettings ASTRYX_AGENT_SLEEP_MIN): a resting agent has no process, and its next message wakes it on its session.
+RESIDENT_KEEP = re.compile(r"^(forever|default|[1-9][0-9]{1,6})$")
 
 # what arun holds as a resident's charter: the real one is CLAUDE.md in its home, read by the harness itself
 POINTER = ("You are {name}, a resident of this astryx org. Your charter, the org's law and your methods are CLAUDE.md in "
@@ -40,14 +47,17 @@ POINTER = ("You are {name}, a resident of this astryx org. Your charter, the org
 
 def resident_args(name: str, charter_path: Path, entry: dict) -> dict:
     """The hub `agent` arguments for a resident on arun: its home is its workspace, its own pool (one process, as a
-    tmux body was), forever, the charter's Model: line. The session is never touched here: arun_move.py adopts it."""
-    model = "opus"
+    tmux body was), kept for ASTRYX_RESIDENT_KEEP (forever unless a cog says otherwise), the charter's Model: line. The session is never touched here: arun_move.py adopts it."""
+    from astryx import config
+    model = config.get("ASTRYX_DEFAULT_MODEL", "") or DEFAULT_MODEL
+    keep = config.get("ASTRYX_RESIDENT_KEEP", "") or "forever"
+    keep = keep if RESIDENT_KEEP.match(keep) else "forever"
     for line in charter_path.read_text().splitlines():
         if line.startswith("Model:"):
             model = line.split(":", 1)[1].strip() or model
             break
     return {"name": name, "charter": POINTER.format(name=name), "harness": entry.get("harness") or RESIDENT_HARNESS,
-            "model": entry.get("model") or model, "keep": "forever", "pool": name, "max_turn_s": RESIDENT_TURN_S,
+            "model": entry.get("model") or model, "keep": keep, "pool": name, "max_turn_s": RESIDENT_TURN_S,
             # its record is astryx's (messages, steps, turns, its transcript); arun keeps no second copy of its words,
             # which may carry tier content the door released to it alone (review pass 18, S3)
             "retain": "none",
@@ -202,6 +212,18 @@ def agents(runtime: dict | None = None) -> dict[str, dict]:
             return {}
     return {n: e for n, e in (runtime or {}).items()
             if n != "*" and NAME.match(n) and isinstance(e, dict) and e.get("runtime") == "arun"}
+
+
+def awake(runtime: dict | None = None) -> set[str]:
+    """The agents on arun that are up: every arun entry the owner hasn't stopped. arun gives a body only for a turn
+    (and keeps a resident's warm a while after), so 'up' means a message reaches it, not that a process exists now.
+    The presence counters (observatory, canvas) add these to the tmux sessions, which an arun agent never has."""
+    if runtime is None:
+        try:
+            runtime = json.loads((paths.estate(__file__) / "runtime.json").read_text())
+        except (OSError, ValueError):
+            return set()
+    return {n for n in agents(runtime) if not stopped(n, runtime)}
 
 
 class HubError(RuntimeError):

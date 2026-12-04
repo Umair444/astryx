@@ -45,6 +45,15 @@ export function workspaceKey(): string {
 }
 export function signedOut() { try { sessionStorage.setItem(SIGNED_OUT, '1') } catch { /* private mode */ } }
 
+/* the signed-in account's name (the front's /auth/me: its email), or null where there is no front sign-in */
+export async function accountName(): Promise<string | null> {
+  try {
+    const r = await fetch('/auth/me', { credentials: 'same-origin', cache: 'no-store' })
+    const j = r.ok ? await r.json() : null
+    return typeof j?.user === 'string' && j.user ? j.user : null
+  } catch { return null }
+}
+
 /* the org's members, by account, as the org knows them: the front's /auth/people for the org this page sits under
    (/o/<org>/canvas/); [] where there is no front sign-in */
 export async function peopleHere(): Promise<{ uid: string; name: string }[]> {

@@ -20,7 +20,7 @@ export default function HarnessKeys() {
   const [changed, setChanged] = useState<Set<string>>(new Set())   // agents whose connection changed while they run
 
   if (error) return null                          // not the owner, or the API is down: the tab shows the agents only
-  if (!s) return <section className="mb-9"><SectionHead title="Harness and Keys" /><Skeleton className="h-40 rounded-2xl" /></section>
+  if (!s) return <section className="mb-9"><SectionHead title="What your agents run on" /><Skeleton className="h-40 rounded-2xl" /></section>
 
   const saved = (next: State, msg: string) => { setState(next); setNote(msg); setAdding(null); setEditing(null) }
   const own = s.agents.filter((a) => a.own)
@@ -31,12 +31,12 @@ export default function HarnessKeys() {
 
   return (
     <section className="mb-9 ax-controls">
-      <SectionHead title="Harness and Keys" count={s.keys.length || undefined}
+      <SectionHead title="What your agents run on" count={s.keys.length || undefined}
         right={<button onClick={() => setAdding(true)} className={quiet}>+ Add a key</button>} />
       <Panel className="p-0 overflow-hidden">
         {/* harnesses */}
         <div className="flex flex-wrap items-center gap-2 px-5 py-3.5 border-b border-line">
-          <span className="text-[12px] text-ink-mute mr-1">Harnesses</span>
+          <span className="text-[12px] text-ink-mute mr-1" title="The command-line app each agent's mind runs in (its harness)">Runs in</span>
           {s.harnesses.map((h) => <HarnessChip key={h.id} h={h} />)}
         </div>
 
@@ -156,7 +156,7 @@ function ConnRow({ s, agent, c, stale, open, onToggle, onSaved }: {
             <span className="whitespace-nowrap">{harnessOf(s, c).name}</span><span className="text-ink-mute">·</span>
             <Mark p={k ? s.providers[k.provider] : s.providers.claude} size={16} />
             <span className="truncate">{k ? k.name : orgWord(s)}</span>
-            {agent !== EVERYONE && !k && <span className="shrink-0 text-[11px] text-ink-mute rounded-full border border-line px-1.5" title="Its own: it stays on the org's login when everyone else moves">pinned</span>}
+            {agent !== EVERYONE && !k && <span className="shrink-0 text-[11px] text-ink-mute rounded-full border border-line px-1.5" title="Its own choice: it stays put when you change what everyone else runs on">own choice</span>}
             {c.model && <><span className="text-ink-mute">·</span><span className="font-mono text-[12px] shrink-0">{c.model}</span></>}
           </span>
         </span>

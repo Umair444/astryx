@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS users (
   pw       text NOT NULL,
   created  timestamptz NOT NULL DEFAULT now()
 );
+-- an account the super admin DISABLED signs in nowhere (its sessions stop answering); NULL: active
+ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled timestamptz;
 
 -- a session is a SERVER row, so signing out (or a password reset) revokes it for real (D7). The cookie carries a
 -- random token; only its sha256 is stored, so a read of this table can't sign anyone in
@@ -103,4 +105,44 @@ CREATE TABLE IF NOT EXISTS email_codes (
   sent     timestamptz NOT NULL DEFAULT now(),
   expires  timestamptz NOT NULL,
   tries    int NOT NULL DEFAULT 0
+);
+
+-- the cog's SETTINGS (src/astryx/cogsettings.py): what its super admin sets from the app. A row overrides the cog .env
+-- key of the same name; a secret's value is sealed ({"sealed": ...}), never stored plain.
+CREATE TABLE IF NOT EXISTS settings (
+  key      text PRIMARY KEY CHECK (key ~ '^[A-Z][A-Z0-9_]{1,63}$'),
+  value    jsonb NOT NULL,
+  updated  timestamptz NOT NULL DEFAULT now(),
+  by_uid   bigint REFERENCES users (id) ON DELETE SET NULL
+);
+
+-- ALLOWED EMAILS: with ASTRYX_COG_ALLOWLIST on, only an address one of these matches may make a new account.
+-- A pattern is one address, `*@domain`, or `*`.
+CREATE TABLE IF NOT EXISTS allowed_emails (
+  pattern  text PRIMARY KEY CHECK (pattern = lower(pattern) AND (pattern = '*' OR pattern LIKE '%_@_%')),
+  note     text NOT NULL DEFAULT '',
+  added    timestamptz NOT NULL DEFAULT now(),
+  by_uid   bigint REFERENCES users (id) ON DELETE SET NULL
+);
+
+-- PLAYGROUND MODE's companies (src/astryx/cog_life.py): one per account, made at sign-up, paused when idle. `key` is
+-- the org's registry name; `tokens` is what arun counted for it, `own_tokens` the part spent on the owner's own Claude
+-- login (outside the cap); `token_cap` NULL is the cog's setting. `own_login` is the owner's token, sealed.
+CREATE TABLE IF NOT EXISTS org_life (
+  key          text PRIMARY KEY CHECK (key ~ '^[a-z0-9][a-z0-9-]{0,62}$'),
+  uid          bigint NOT NULL UNIQUE REFERENCES users (id) ON DELETE CASCADE,
+  name         text NOT NULL DEFAULT '',
+  state        text NOT NULL DEFAULT 'creating' CHECK (state IN ('creating', 'running', 'paused', 'stopped', 'failed')),
+  stop_reason  text,
+  note         text,
+  created      timestamptz NOT NULL DEFAULT now(),
+  last_seen    timestamptz NOT NULL DEFAULT now(),
+  boot_at      timestamptz,
+  boot_kind    text CHECK (boot_kind IN ('fresh', 'resume')),
+  tokens       bigint NOT NULL DEFAULT 0,
+  own_tokens   bigint NOT NULL DEFAULT 0,
+  tokens_at    timestamptz,
+  token_cap    bigint CHECK (token_cap IS NULL OR token_cap >= 0),
+  login        text NOT NULL DEFAULT 'shared' CHECK (login IN ('own', 'shared')),
+  own_login    jsonb
 );

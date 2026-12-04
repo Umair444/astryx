@@ -13,6 +13,10 @@ the arms test the bridge's plumbing, which is everything astryx owns.
   T  a standalone's put carries its keep and sets back what a resident set
   G  a row handed back twice goes out under a new key each time (its generation survives delivery)
   K  one vault both ways: a vault key becomes arun credentials; deleted from the vault, they are retired in arun
+  W  a RESTING resident (ASTRYX_RESIDENT_KEEP not forever: no process, so no ear): rest_watch sends its pending row
+     through its own ear run once (ASTRYX_EAR_ONCE, from its home's .mcp.json), rendered as a <channel> tag from
+     astryx-ear; a watched agent's step reaches it too (key axs-<watcher>-<step>); nothing goes while the company is
+     paused (var/paused); kept forever, rest_watch does nothing
   M  conversations (arun 1.7): an entry's `threads` reaches the runtime; a step the hook writes inside a conversation
      carries the runtime's thread (ARUN_THREAD), and the progress line and the steps privacy rule go by it, never by
      the transcript's message ids
@@ -265,6 +269,56 @@ async def arms(fx_url, tenant):
         task.cancel()
         n = await B.pool.fetchval("SELECT count(*) FROM messages WHERE rt_id=$1", rid)
         check("D redelivery inserts nothing (exactly once on the wire)", n == 1, n)
+        # W: a resting resident's mail through its ear run once
+        env_rt = {**os.environ, "ARUN_DSN": RT_DSN, "ARUN_HUB": f"127.0.0.1:{port}"}
+        ear_tok = subprocess.run([BIN, "client", tenant, "astryx-ear"], env=env_rt, check=True, capture_output=True,
+                                 text=True).stdout.strip()
+        await B.hub.tool("agent", {"name": "probe-rs", "charter": "r", "harness": "opencode", "model": "gpt-5.4-nano"})
+        est = Path(tempfile.mkdtemp(prefix="ax-rest-"))
+        (est / "homes" / "probe-rs").mkdir(parents=True)
+        (est / "var").mkdir()
+        (est / "homes" / "probe-rs" / ".mcp.json").write_text(json.dumps({"mcpServers": {"astryx": {
+            "command": "node", "args": [str(REPO / "channel" / "server.mjs")],
+            "env": {"ASTRYX_AGENT": "probe-rs", "ASTRYX_EAR": "arun", "ASTRYX_HOME": str(REPO), "ASTRYX_DSN": fx_url,
+                    "ARUN_HUB_URL": f"http://127.0.0.1:{port}/mcp", "ARUN_EAR_TOKEN": ear_tok}}}}))
+        B.ESTATE, B.RESIDENTS = est, {"probe-rs"}
+        os.environ["ASTRYX_RESIDENT_KEEP"] = "forever"
+        idle = asyncio.create_task(B.rest_watch(0.1))
+        await asyncio.sleep(0.5)
+        check("W kept forever: rest_watch has nothing to watch (it returns)", idle.done(), idle)
+        os.environ["ASTRYX_RESIDENT_KEEP"] = "900"
+        (est / "var" / "paused").touch()
+        mw = await B.pool.fetchval("INSERT INTO messages (from_agent, to_agent, body, ts) VALUES "
+                                   "('owner','probe-rs','are you there', now() - interval '10 s') RETURNING id")
+        watch = asyncio.create_task(B.rest_watch(0.1))
+        await asyncio.sleep(1.5)
+        check("W paused: the row waits", await B.pool.fetchval("SELECT status FROM messages WHERE id=$1", mw) == "pending")
+        (est / "var" / "paused").unlink()
+
+        async def sent():
+            return await B.pool.fetchval("SELECT status FROM messages WHERE id=$1", mw) == "delivered"
+        ok = await until(sent, 30, "the resting resident's row")
+        rw = rt.execute("SELECT from_agent, body FROM rt.message WHERE tenant=%s AND to_agent='probe-rs' ORDER BY id",
+                        (tenant,)).fetchall()
+        check("W resting: the row went out through its ear once, a <channel> tag from astryx-ear",
+              ok and len(rw) == 1 and rw[0][0] == "astryx-ear" and rw[0][1].startswith('<channel source="astryx"')
+              and "are you there" in rw[0][1], rw)
+        await B.pool.execute("INSERT INTO subscriptions (watcher, target, filter) VALUES ('probe-rs','probe-ax','all')")
+        await asyncio.sleep(0.5)                 # rest_watch sets its step mark first
+        B.REST_GAP_S = 0
+        sid = await B.pool.fetchval("INSERT INTO steps (agent, kind, content) VALUES ('probe-ax','milestone','shipped it') RETURNING id")
+
+        async def stepped():
+            return rt.execute("SELECT count(*) FROM rt.message WHERE tenant=%s AND to_agent='probe-rs' AND body LIKE %s",
+                              (tenant, '%shipped it%')).fetchone()[0] >= 1
+        ok = await until(stepped, 30, "the watched step")
+        await asyncio.sleep(1)
+        n = rt.execute("SELECT count(*) FROM rt.message WHERE tenant=%s AND to_agent='probe-rs' AND body LIKE %s",
+                       (tenant, '%shipped it%')).fetchone()[0]
+        check(f"W a watched step (#{sid}) reaches the resting watcher, once", ok and n == 1, n)
+        watch.cancel()
+        B.REST_GAP_S = 20
+        os.environ.pop("ASTRYX_RESIDENT_KEEP", None)
         # E
         os.killpg(proc.pid, 15); proc.wait()
         mid2 = await B.pool.fetchval("INSERT INTO messages (from_agent, to_agent, body) VALUES ('seed','probe-ax','while down') RETURNING id")
@@ -289,6 +343,7 @@ if __name__ == "__main__":
     if not RT_DSN or not Path(BIN).exists():
         print("SKIP: test_arun_bridge needs ARUN_TEST_DSN and the arun binary (ARUN_BIN)"); sys.exit(77)
     print("test_arun_bridge")
+    import logging; logging.basicConfig(level=logging.WARNING, format="  log: %(message)s")
     try:
         with fixture_db() as fx:
             asyncio.run(arms(fx["url"], f"axtest-{os.getpid()}"))

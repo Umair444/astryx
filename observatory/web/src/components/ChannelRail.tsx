@@ -59,10 +59,13 @@ export default function ChannelRail() {
         sm:right-3 sm:top-3 sm:bottom-3 sm:rounded-2xl ${shut ? 'sm:w-14' : 'sm:w-[320px]'}`}
       style={{ background: 'color-mix(in srgb, var(--t-panel) 94%, transparent)', backdropFilter: 'blur(16px)' }}>
       <div className="flex items-center gap-2 px-3 h-12 shrink-0 border-b border-line">
-        {!shut && <span className="text-[13px] font-semibold text-ink flex-1">Channels</span>}
+        {/* a phone folds it to a bar along the bottom: the bar names itself (a lone "‹" there read as broken) */}
+        <button type="button" onClick={() => setShut((x) => !x)} tabIndex={-1} aria-hidden
+          className={`text-[13px] font-semibold text-ink flex-1 text-left ${shut ? 'sm:hidden' : ''}`}>Channels</button>
         <button onClick={() => setShut((x) => !x)} aria-expanded={!shut} title={shut ? 'Show the channels' : 'Fold the channels away'}
           className="w-7 h-7 grid place-items-center rounded-lg text-ink-mute hover:text-ink hover:bg-deck-3/60" aria-label={shut ? 'show channels' : 'fold channels'}>
-          {shut ? '‹' : '›'}
+          <span className="sm:hidden">{shut ? '▴' : '▾'}</span>
+          <span className="max-sm:hidden">{shut ? '‹' : '›'}</span>
         </button>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1.5" style={{ overscrollBehavior: 'contain' }}>

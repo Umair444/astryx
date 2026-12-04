@@ -145,7 +145,8 @@ function agentEl(a: AgentRow, mood: Mood, p: Presence | undefined, now: number, 
       className="ax-net-agent w-full h-full flex flex-col items-center gap-1.5 pt-1 cursor-pointer bg-transparent">
       <span className={`relative rounded-full transition-transform ${mood === 'working' ? 'ax-net-bob' : ''}`} style={{ boxShadow: RING[mood] }}>
         <AgentFace name={a.agent} size={54} dim={mood === 'asleep'} />
-        {a.type && a.type !== 'resident' && (
+        {/* the runtime is a badge only where it tells agents apart: "arun" is every agent on a playground, so no badge */}
+        {a.type && a.type !== 'resident' && a.type !== 'arun' && (
           <span className="absolute -top-1 -right-3 text-[8px] font-mono uppercase tracking-wide px-1 py-px rounded-full border border-warn/40 bg-deck text-warn/90">
             {a.type}
           </span>
@@ -154,8 +155,9 @@ function agentEl(a: AgentRow, mood: Mood, p: Presence | undefined, now: number, 
       <span className={`text-[12.5px] font-medium leading-tight truncate max-w-full ${mood === 'asleep' ? 'text-ink-mute' : 'text-ink'}`}>
         {displayName(a.agent)}
       </span>
-      <span className={`text-[10px] font-mono leading-tight truncate max-w-full ${mood === 'working' ? 'text-cyan' : 'text-ink-mute'}`}>
-        {mood === 'working' ? line : `${fmtTokens(a.tokens_in + a.tokens_out)} tok${a.model ? ` · ${shortModel(a.model)}` : ''}`}
+      {/* the model by its family ("opus"), as an alias and a pinned id would otherwise read differently; the id in the title */}
+      <span title={a.model ?? undefined} className={`text-[11px] leading-tight truncate max-w-full ${mood === 'working' ? 'text-cyan' : 'text-ink-dim'}`}>
+        {mood === 'working' ? line : `${fmtTokens(a.tokens_in + a.tokens_out)} tokens${a.model ? ` · ${shortModel(a.model).split(' ')[0]}` : ''}`}
       </span>
     </button>
   )
@@ -187,7 +189,9 @@ export default function NetworkView({ onOpenAgent }: { onOpenAgent: (n: string) 
      the door checks run, so the picture splits them by the cog's own list (/api/cog), never by that row: siblings are
      rooms inside this org's cog, federation peers stay out on the orbit. One org: no siblings, the picture as before. */
   const cog = useCog()
-  const siblings = useMemo(() => (cog.cog ? cog.orgs.filter((o) => o.name !== overview?.org) : []), [cog, overview?.org])
+  // none until the overview names this org: before it, this org would count as its own sibling for a moment, and the
+  // map would be built, torn down and refit around it (the graph seemed to vanish)
+  const siblings = useMemo(() => (cog.cog && overview ? cog.orgs.filter((o) => o.name !== overview.org) : []), [cog, overview])
   const sibNames = useMemo(() => new Set(siblings.map((o) => o.name)), [siblings])
   const fedPeers = useMemo(() => peers.filter((p) => !sibNames.has(p.org)), [peers, sibNames])
   // each sibling's people (the building's shared read, through its own base) and the focused org's ties to them
@@ -591,6 +595,13 @@ export default function NetworkView({ onOpenAgent }: { onOpenAgent: (n: string) 
   // and the whole network sits off-screen until you zoom out by hand.
   // an opened sibling's people are not a new layout: they appear in place, never a remount and refit of the whole map
   const layoutKey = useMemo(() => flow.nodes.filter((n) => !n.id.startsWith('sib:')).map((n) => n.id).join('|'), [flow.nodes])
+  // ...and fit it ourselves once it has drawn: React Flow's own `fitView` waits for every node to be measured, which
+  // never happens for a node it hasn't drawn, so a remounted map could stay off-screen under the header
+  useEffect(() => {
+    if (!rf) return
+    const t = setTimeout(() => rf.fitView({ padding: 0.2 }), 80)
+    return () => clearTimeout(t)
+  }, [rf, layoutKey])
 
   const working = agents.filter((a) => moods[a.agent] === 'working')
   const liveLine = (
@@ -773,7 +784,6 @@ export default function NetworkView({ onOpenAgent }: { onOpenAgent: (n: string) 
           zoomOnDoubleClick={false}
           preventScrolling={false}
           onMove={(_e, vp) => adopt({ x: vp.x, y: vp.y, k: vp.zoom })}
-          onlyRenderVisibleElements
           nodesDraggable={false}
           nodesConnectable={false}
           proOptions={{ hideAttribution: true }}

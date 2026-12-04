@@ -35,7 +35,7 @@ export function registry(env = process.env) {
   try { text = readFileSync(p, 'utf8') } catch (e) { if (e.code === 'ENOENT') return null; throw new Error(`org registry ${p} unreadable`) }
   let orgs
   try { orgs = JSON.parse(text).orgs } catch { orgs = null }
-  if (!orgs || typeof orgs !== 'object' || Array.isArray(orgs) || !Object.keys(orgs).length)
+  if (!orgs || typeof orgs !== 'object' || Array.isArray(orgs))      // empty: a cog with no orgs yet (orgs.load agrees)
     throw new Error(`org registry ${p} is malformed`)
   // orgs.load's rules, each one (a2 #58917 A-1: a registry python refuses, node must refuse too; tests/org_registry_cases.json
   // holds the cases both runtimes must classify identically)
@@ -81,13 +81,14 @@ export function registry(env = process.env) {
   return out
 }
 
-export const multi = (env = process.env) => { const r = registry(env); return !!r && Object.keys(r).length > 1 }
+// several orgs, or any that isn't the checkout's own (a cog of equals has no primary): orgs.multi's rule
+export const multi = (env = process.env) => { const r = registry(env); return !!r && (Object.keys(r).length > 1 || Object.values(r).some(e => !e.primary)) }
 
 /** The home directory as a file URL ending in '/'. */
 export function homeUrl(env = process.env) {
   const h = given(env.ASTRYX_HOME)
   const reg = registry(env)
-  if (reg && Object.keys(reg).length > 1) {
+  if (reg && multi(env)) {
     if (!h || !Object.values(reg).some(e => e.home === real(h)))
       throw new Error('this cog runs several orgs and ASTRYX_HOME names no registered HOME: refusing the checkout')
   }

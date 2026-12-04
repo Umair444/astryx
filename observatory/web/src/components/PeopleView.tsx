@@ -66,7 +66,7 @@ function CharacterCard({ a, mood, beat, now, onOpen }: { a: AgentRow; mood: Mood
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="text-[16px] font-semibold text-ink truncate">{displayName(a.agent)}</span>
-            {a.type && a.type !== 'resident' && (
+            {a.type && a.type !== 'resident' && a.type !== 'arun' && (
               <span className="text-[9px] font-mono uppercase tracking-wide px-1.5 py-px rounded-full border border-warn/40 text-warn/90">{a.type}</span>
             )}
           </div>
@@ -661,7 +661,7 @@ export default function PeopleView() {
 
   return (
     <ScrollArea className="h-full">
-      <div className="px-5 sm:px-8 py-7 max-w-[1240px] mx-auto">
+      <div className="px-5 sm:px-8 pt-7 pb-24 max-w-[1240px] mx-auto">{/* pb: the call blob rests in the corner; the last row scrolls clear of it */}
         <ViewHeader
           kicker="the cast"
           title="The people of the org"

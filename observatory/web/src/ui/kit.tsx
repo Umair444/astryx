@@ -199,11 +199,31 @@ export function Empty({ title, hint, tone = 'accent' }: { title: string; hint?: 
 /* ---------------------------------------------------------------- controls */
 
 /** Pill tabs with a sliding indicator. */
+/** A sideways-scrolling row that says so: its clipped edge fades (index.css .ax-edge-fade) while there is more that way. */
+export function useEdgeFade<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const f = () => {
+      el.dataset.fadeL = el.scrollLeft > 2 ? '1' : '0'
+      el.dataset.fadeR = el.scrollLeft + el.clientWidth < el.scrollWidth - 2 ? '1' : '0'
+    }
+    f()
+    el.addEventListener('scroll', f, { passive: true })
+    const ro = new ResizeObserver(f)
+    ro.observe(el)
+    return () => { el.removeEventListener('scroll', f); ro.disconnect() }
+  }, [])
+  return ref
+}
+
 export function Tabs<T extends string>({ items, value, onChange, id }: {
   items: readonly { id: T; label: ReactNode }[]; value: T; onChange: (v: T) => void; id: string
 }) {
+  const fade = useEdgeFade<HTMLDivElement>()
   return (
-    <div className="ax-panel inline-flex max-w-full overflow-x-auto [scrollbar-width:none] gap-0.5 p-1 rounded-xl">
+    <div ref={fade} className="ax-panel ax-edge-fade inline-flex max-w-full overflow-x-auto [scrollbar-width:none] gap-0.5 p-1 rounded-xl">
       {items.map((t) => (
         <button key={t.id} onClick={() => onChange(t.id)}
           className={`relative shrink-0 px-3.5 py-1.5 text-[13px] rounded-lg whitespace-nowrap transition-colors ${value === t.id ? 'text-ink' : 'text-ink-mute hover:text-ink-dim'}`}>

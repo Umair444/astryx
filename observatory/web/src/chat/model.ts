@@ -1,5 +1,6 @@
 import { api, obsKey } from '../api'
 import { isHuman, type Msg, type Step } from '../types'
+import { authPeople } from '../auth'
 
 /* /chat's data layer (plan-11884). A chat is ONE wire thread, `chat:<id>`. Nothing here writes a message except
    through the store's send (POST /api/messages): one row per recipient, all on the same thread (R4). */
@@ -168,12 +169,10 @@ export interface Project {
   yours?: boolean                         // the viewer made it, or is the owner: theirs to share (server-set)
 }
 /* who a project can be shared with: the org's members table, each by account (uid), named as the org knows them (the
-   sign-in's local part); /auth/people is the front's, asked for this org */
+   sign-in's local part); the front's list (auth.ts authPeople), asked for this org */
 export interface Person { uid: string; name: string }
 export async function loadPeople(org: string): Promise<Person[]> {
-  const r = await fetch(`/auth/people?org=${encodeURIComponent(org)}`, { credentials: 'same-origin', cache: 'no-store' })
-  if (!r.ok) return []
-  return ((await r.json())?.people ?? []) as Person[]
+  return (await authPeople(org)) as Person[]
 }
 export interface Projects { etag: string; projects: Project[] }
 export const loadProjects = () => api<Projects>('/chat/projects')

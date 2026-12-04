@@ -1,3 +1,4 @@
+import { LOGIN } from './auth'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { obsKey } from './api'
@@ -68,15 +69,22 @@ export const focusBase = () => FOCUS
 async function fetchCog(): Promise<Cog> {
   const key = obsKey()
   const headers: Record<string, string> = key ? { 'x-obs-key': key } : {}
-  const w = await fetch('/api/whoami', { headers })
-  if (w.status !== 409 && !(await w.json().catch(() => ({}))).owner) return NONE
+  // a front with sign-in is a cog whatever /api/whoami says (it may answer for an org picked by default): the viewer's
+  // own orgs decide, and with none the chooser is the homepage
   const r = await fetch('/api/cog', { headers })
+  const signin = LOGIN && r.ok && (await r.clone().json().catch(() => ({}))).signin != null
+  if (!signin) {
+    const w = await fetch('/api/whoami', { headers })
+    if (w.status !== 409 && !(await w.json().catch(() => ({}))).owner) return NONE
+  }
   if (r.status === 403 || r.status === 404) return NONE
   const j = await r.json().catch(() => ({}))
   if (!r.ok) return { ...NONE, error: j.error ?? `cog registry unreadable (HTTP ${r.status})` }   // fails closed, and SAYS so
   const orgs = (Array.isArray(j.orgs) ? j.orgs : []).filter((o: CogOrg) => o && typeof o.name === 'string' && safeBase(o.base))
   const door = typeof j.door === 'string' && orgs.some((o: CogOrg) => o.org === j.door) ? j.door : null
-  return { cog: j.cog === true && orgs.length > 0, home: j.home ?? null, orgs, door }
+  // a cog with sign-in (`signin`) is a cog even when this viewer sees no org yet: signed out, the chooser is the homepage;
+  // signed in with none, it is where their company is made (AuthScreens AuthChooser)
+  return { cog: j.cog === true && (orgs.length > 0 || (j.signin != null && LOGIN)), home: j.home ?? null, orgs, door }
 }
 
 /* Canvas is each org's own in a cog (forge #60765): served at /o/<org>/canvas/ with its session cookie on that Path, so a

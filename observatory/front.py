@@ -47,6 +47,7 @@ import asyncio
 import concurrent.futures
 import http.cookiejar
 import json
+import os
 import re
 import secrets
 import sys
@@ -64,7 +65,7 @@ ROOT = Path(__file__).resolve().parent                 # observatory/
 REPO = ROOT.parent
 DIST = ROOT / "web" / "dist"
 sys.path.insert(0, str(REPO / "src"))
-from astryx import cog_provision, cogauth, config, mail, orgs  # noqa: E402
+from astryx import cog_life, cog_provision, cogauth, cogsettings, config, mail, orgs  # noqa: E402
 from astryx.security import identity, relay  # noqa: E402   the ONE relay header policy (plan-11859 D3)
 
 BACKEND = "astryx-observatory-org"     # the per-org backend's stem (data/org_units.json): its port is the registry's
@@ -89,6 +90,42 @@ def _cog() -> dict[str, dict]:
 
 
 app = FastAPI(title="astryx cog observatory")
+
+
+# A PAGE, NOT JSON, for an address nobody serves: a person who mistypes a link gets a way home. API callers (/api, /auth,
+# /o/…, anything not asking for HTML) still get FastAPI's JSON 404.
+from starlette.exceptions import HTTPException as _HTTPError  # noqa: E402
+
+_NOT_FOUND = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Not found · astryx</title><style>
+:root{color-scheme:light dark;--bg:#eff1f5;--ink:#4c4f69;--dim:#6c6f85;--acc:#8839ef}
+@media (prefers-color-scheme:dark){:root{--bg:#1e1e2e;--ink:#cdd6f4;--dim:#a6adc8;--acc:#cba6f7}}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;background:var(--bg);color:var(--ink);
+font:15px/1.6 Inter,system-ui,sans-serif;text-align:center;padding:16px}
+h1{font:400 44px/1.1 Georgia,serif;margin:0 0 12px}p{color:var(--dim);margin:0 0 28px}
+a{display:inline-block;background:var(--acc);color:#fff;text-decoration:none;padding:12px 28px;border-radius:12px;font-weight:600}
+</style></head><body><main><h1>Nothing here</h1><p>That address doesn't lead anywhere. It may have moved.</p>
+<a href="/">Go to astryx</a></main></body></html>"""
+
+
+@app.exception_handler(_HTTPError)
+async def _not_found_page(request: Request, exc: _HTTPError):
+    from fastapi.exception_handlers import http_exception_handler
+    path = request.url.path
+    if (exc.status_code == 404 and request.method == "GET" and "text/html" in request.headers.get("accept", "")
+            and not path.startswith(("/api/", "/auth/", "/o/", "/canvas/", "/ear/", "/brain/"))):
+        return Response(_NOT_FOUND, status_code=404, media_type="text/html")
+    return await http_exception_handler(request, exc)
+
+
+@app.middleware("http")
+async def _fresh_settings(request: Request, call_next):
+    """The cog's settings, current (at most TTL seconds old) before any route reads them: sign-in, the cog listing, and
+    the default org every root request is routed by (none in playground mode)."""
+    a = auth()
+    if a is not None:
+        await a.conf()
+    return await call_next(request)
 _http: httpx.AsyncClient | None = None
 
 
@@ -132,13 +169,10 @@ class _Auth:
         self.key = identity.load_signer(c["home"])
         # the ORIGINS the cog is signed in on, CONFIGURED (a4 X1): never read from a forwarded header
         self.origins = {o.strip().rstrip("/") for o in env.get("ASTRYX_COG_ORIGINS", "").split(",") if o.strip()}
-        # PUBLIC SIGN-UP (cog-rebuild Phase 3) is OFF unless the cog .env turns it on; read once, so a change is a front
-        # restart (the owner's act). Its caps are the cog's too: sign-ups per client per hour, requests per 24 h.
-        self.signup = env.get("ASTRYX_COG_SIGNUP", "").strip().lower() in ("1", "true", "yes", "on")
-        self.signup_per_client = _count(env.get("ASTRYX_COG_SIGNUP_PER_IP"), SIGNUP_PER_CLIENT)
-        self.signup_daily = _count(env.get("ASTRYX_COG_SIGNUP_DAILY"), SIGNUP_DAILY)
-        # the cog's MAILBOX (src/astryx/mail.py): with one, a NEW account first proves its email by a mailed code
-        self.mail = {k: v for k, v in env.items() if k.startswith("MAIL_")} if mail.configured(env) else None
+        # THE COG'S SETTINGS (src/astryx/cogsettings.py): the super admin's, from the app, over this .env. PUBLIC
+        # SIGN-UP (cog-rebuild Phase 3) stays OFF unless one of them turns it on; its caps, the mailbox, the sign-in
+        # methods and the allowlist are read through them too, at most TTL seconds stale (no restart)
+        self.settings = cogsettings.Settings(env, cogsettings.seal_key(self.key))
         try:     # the cog store's DSN, through the ONE resolver (file only; it refuses an org's database)
             self.dsn = config.dsn(c["home"] / ".env", env_first=False)
         except (LookupError, config.ForeignDSN) as e:
@@ -149,6 +183,45 @@ class _Auth:
         self.conn = None
         self.lock = asyncio.Lock()
         cogauth.dummy()          # made NOW, so the first unknown email doesn't pay for making it (its latency, F8)
+
+    # the settings, read through (the old attribute names: every caller below keeps them)
+    @property
+    def signup(self) -> bool:
+        return self.settings.get("ASTRYX_COG_SIGNUP")
+
+    @property
+    def signup_per_client(self) -> int:
+        return self.settings.get("ASTRYX_COG_SIGNUP_PER_IP")
+
+    @property
+    def signup_daily(self) -> int:
+        return self.settings.get("ASTRYX_COG_SIGNUP_DAILY")
+
+    @property
+    def mail(self) -> dict | None:
+        """The cog's MAILBOX (src/astryx/mail.py): with one, a NEW account first proves its email by a mailed code."""
+        return self.settings.mail()
+
+    @property
+    def life(self) -> "cog_life.Life":
+        """Playground mode's companies (src/astryx/cog_life.py), on this store and arun's database."""
+        if getattr(self, "_life", None) is None:
+            self._life = cog_life.Life(self.db, self.settings, self.settings.env.get("ASTRYX_ARUN_DSN", ""))
+        return self._life
+
+    def playground(self) -> bool:
+        return bool(self.dsn) and self.settings.get("ASTRYX_PLAYGROUND")
+
+    async def conf(self) -> "cogsettings.Settings":
+        """The settings, reloaded from the store when stale. A store without the tables (not yet migrated) or
+        unreachable keeps the last copy, else the .env alone."""
+        if self.dsn:
+            try:
+                await self.db(self.settings.refresh)
+            except Exception as e:  # noqa: BLE001 — the reason to the journal; the .env still answers
+                self.settings.loaded = time.monotonic()
+                print(f"front: the cog's settings could not be read: {type(e).__name__}", file=sys.stderr)
+        return self.settings
 
     async def db(self, fn, *args):
         """fn(conn, *args) on the store's one connection, reconnecting once if it dropped."""
@@ -165,16 +238,7 @@ class _Auth:
                         raise
 
 
-SIGNUP_PER_CLIENT, SIGNUP_DAILY, SIGNUP_WINDOW = 3, 20, 3600.0
-
-
-def _count(v, default: int) -> int:
-    """A cap from the cog .env: a non-negative integer, else the default (a typo never lifts a cap)."""
-    try:
-        n = int(str(v).strip())
-    except (TypeError, ValueError):
-        return default
-    return n if 0 <= n <= 100000 else default
+SIGNUP_WINDOW = 3600.0     # the caps themselves are settings (src/astryx/cogsettings.py)
 
 
 _auth_state: list = []
@@ -308,6 +372,8 @@ async def login(request: Request):
     a = auth()
     if a is None:
         return _nope(404, b'{"error":"this cog has no sign-in"}')
+    if not a.settings.get("ASTRYX_SIGNIN_PASSWORD"):
+        return _nope(404, b'{"error":"password sign-in is off"}')
     o = _origin(request, a)
     if o is None:
         return _nope(403, b'{"error":"sign in from this cog\'s own page"}')
@@ -369,6 +435,246 @@ async def logout(request: Request):
     r = Response(b'{"ok":true}', media_type="application/json", headers={"cache-control": "no-store"})
     r.delete_cookie(SESSION, path="/", httponly=True, samesite="strict")
     return r
+
+
+# ---------------------------------------------------------------- more ways in: Google and an email code
+# The super admin turns each method on in the cog's settings (cogsettings: ASTRYX_SIGNIN_PASSWORD | _CODE | _GOOGLE).
+# Either one signs in an account that exists; it makes a NEW account only while sign-up is on (ASTRYX_COG_SIGNUP) and
+# the address may join (the allowlist), and the new account's password is a random one nobody knows (users.pw is a
+# PHC string, never NULL): it signs in by Google or a code, or sets one through a reset link.
+OAUTH = "astryx_oauth"
+GOOGLE_BACK = "/auth/google"       # Google's way back: the start's own path (google_start)
+GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
+# the token and userinfo endpoints; ASTRYX_GOOGLE_API names a stand-in for both (tests/test_signin_ways.py), else Google's
+_GAPI = os.environ.get("ASTRYX_GOOGLE_API", "").rstrip("/")
+GOOGLE_TOKEN = f"{_GAPI}/token" if _GAPI else "https://oauth2.googleapis.com/token"
+GOOGLE_USER = f"{_GAPI}/userinfo" if _GAPI else "https://openidconnect.googleapis.com/v1/userinfo"
+CODE_REPEAT = 60.0               # a right code sent twice (a double submit) still signs in, this long after its first
+_spent: dict[str, tuple[bytes, float]] = {}
+
+
+def methods(a: _Auth | None) -> dict:
+    """Which ways in the sign-in screen shows."""
+    if a is None or not a.dsn:
+        return {"password": False, "code": False, "google": False}
+    st = a.settings
+    return {"password": st.get("ASTRYX_SIGNIN_PASSWORD"),
+            "code": bool(st.get("ASTRYX_SIGNIN_CODE") and st.mail()),
+            "google": bool(st.get("ASTRYX_SIGNIN_GOOGLE") and st.get("GOOGLE_CLIENT_ID") and st.get("GOOGLE_CLIENT_SECRET"))}
+
+
+def _public_origin(request: Request, a: _Auth) -> str | None:
+    """The configured origin this request arrived on (its Host), never one built from a forwarded header."""
+    host = (request.headers.get("host") or "").lower()
+    for o in sorted(a.origins):
+        if o.partition("://")[2].lower() == host:
+            return o
+    return None
+
+
+async def _accounts_today(conn) -> int:
+    cur = await conn.execute("SELECT count(*) FROM users WHERE created > now() - interval '1 day'")
+    return (await cur.fetchone())[0]
+
+
+async def _make_account(conn, email: str, phc: str) -> int | None:
+    cur = await conn.execute("INSERT INTO users (email, pw) VALUES (%s, %s) ON CONFLICT (email) DO NOTHING RETURNING id",
+                             (email, phc))
+    row = await cur.fetchone()
+    return row[0] if row else None
+
+
+async def _account_any(conn, email: str):
+    """(id, disabled) of the account, disabled or not, or None."""
+    cur = await conn.execute("SELECT id, disabled IS NOT NULL FROM users WHERE email = %s", (email,))
+    return await cur.fetchone()
+
+
+async def joined(a: _Auth, uid: int, email: str, name: str | None = None) -> None:
+    """A NEW account was just made: what the cog does for it. Playground mode: its own company, at once."""
+    if a.playground():
+        await a.life.create(uid, email, name)
+
+
+async def _enter(a: _Auth, email: str, name: str | None = None) -> tuple[int, str] | str:
+    """(uid, a new session token) for this PROVEN email, making the account when it may; else the refusal's word:
+    'disabled', 'closed' (no sign-ups), 'not_allowed' (the allowlist), 'full' (today's cap)."""
+    acct = await a.db(_account_any, email)
+    new = False
+    if acct and acct[1]:
+        return "disabled"
+    if acct is None:
+        if not a.signup:
+            return "closed"
+        if not a.settings.may_join(email):
+            return "not_allowed"
+        if await a.db(_accounts_today) >= a.signup_daily:
+            return "full"
+        uid = await a.db(_make_account, email, await _check(cogauth.hash_password, secrets.token_urlsafe(24)))
+        if uid is None:                  # made by a racing request a moment ago
+            acct = await a.db(_account_any, email)
+            if not acct or acct[1]:
+                return "disabled"
+            uid = acct[0]
+        else:
+            new = True
+    else:
+        uid = acct[0]
+    tok = secrets.token_urlsafe(32)
+    await a.db(cogauth._open_session, uid, cogauth.digest(tok))
+    if new:
+        try:
+            await joined(a, uid, email, name)
+        except Exception as e:  # noqa: BLE001 — the account stands; the journal says what didn't
+            print(f"front: after a new account: {type(e).__name__}: {e}", file=sys.stderr)
+    return uid, tok
+
+
+def _landing(path: str, token: str | None = None, origin: str = "", clear_state: bool = False) -> Response:
+    """A page that moves the browser on by itself (so the next load is a same-origin navigation, which sends the
+    SameSite=Strict session cookie), carrying the new session when there is one."""
+    body = (f'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url={path}">'
+            f'<script>location.replace({json.dumps(path)})</script>').encode()
+    r = Response(body, media_type="text/html", headers={"cache-control": "no-store", "referrer-policy": "no-referrer"})
+    if token:
+        r.set_cookie(SESSION, token, max_age=cogauth.SESSION_DAYS * 86400, path="/", httponly=True,
+                     samesite="strict", secure=origin.startswith("https://"))
+    if clear_state:
+        r.delete_cookie(OAUTH, path="/auth/google")
+    return r
+
+
+@app.get("/auth/methods")
+async def signin_methods():
+    """The ways in, whether new accounts are open, and (playground mode) the free allowance the homepage states."""
+    a = auth()
+    play = bool(a and a.playground())
+    return {**methods(a), "signup": bool(a and a.signup and a.dsn), "playground": play,
+            **({"token_cap": a.settings.get("ASTRYX_PLAYGROUND_TOKEN_CAP")} if play else {})}
+
+
+@app.get("/auth/google")
+async def google_start(request: Request, code: str = "", state: str = "", error: str = ""):
+    """The start, and Google's way back (code/state, or error): one path, so the redirect URI is {origin}/auth/google."""
+    if code or state or error:
+        return await google_back(request, code, state)
+    a = auth()
+    if not methods(a)["google"]:
+        return _nope(404, b'{"error":"Google sign-in is off"}')
+    o = _public_origin(request, a)
+    if o is None:
+        return _nope(403, b'{"error":"sign in from this cog\'s own page"}')
+    state = secrets.token_urlsafe(24)
+    from urllib.parse import urlencode
+    q = urlencode({"client_id": a.settings.get("GOOGLE_CLIENT_ID"), "redirect_uri": f"{o}{GOOGLE_BACK}",
+                   "response_type": "code", "scope": "openid email profile", "state": state, "prompt": "select_account"})
+    r = Response(status_code=302, headers={"location": f"{GOOGLE_AUTH}?{q}", "cache-control": "no-store"})
+    # Lax, not Strict: Google's redirect back is a cross-site navigation, and the state must ride on it
+    r.set_cookie(OAUTH, state, max_age=600, path="/auth/google", httponly=True, samesite="lax",
+                 secure=o.startswith("https://"))
+    return r
+
+
+async def google_back(request: Request, code: str = "", state: str = ""):
+    a = auth()
+    if not methods(a)["google"]:
+        return _landing("/?signin=google_off")
+    o = _public_origin(request, a)
+    want = request.cookies.get(OAUTH) or ""
+    if o is None or not (code and state and want and secrets.compare_digest(want, state)):
+        return _landing("/?signin=google_failed", clear_state=True)
+    ck = "c:" + (request.client.host if request.client else "?")
+    if _limited(ck, "g:" + ck):
+        return _landing("/?signin=too_many", clear_state=True)
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            t = await c.post(GOOGLE_TOKEN, data={
+                "code": code, "client_id": a.settings.get("GOOGLE_CLIENT_ID"),
+                "client_secret": a.settings.get("GOOGLE_CLIENT_SECRET"),
+                "redirect_uri": f"{o}{GOOGLE_BACK}", "grant_type": "authorization_code"})
+            t.raise_for_status()
+            u = await c.get(GOOGLE_USER, headers={"authorization": f"Bearer {t.json()['access_token']}"})
+            u.raise_for_status()
+            info = u.json()
+    except Exception as e:  # noqa: BLE001 — the reason to the journal, never to the page
+        _fails[ck].append(time.monotonic())
+        print(f"front: Google sign-in failed: {type(e).__name__}", file=sys.stderr)
+        return _landing("/?signin=google_failed", clear_state=True)
+    email = info.get("email")
+    if not (info.get("email_verified") is True and cogauth.one_address(email)):
+        return _landing("/?signin=unverified", clear_state=True)
+    try:
+        got = await _enter(a, cogauth.norm_email(email), info.get("name"))
+    except Exception:  # noqa: BLE001
+        return _landing("/?signin=unavailable", clear_state=True)
+    if isinstance(got, str):
+        return _landing(f"/?signin={got}", clear_state=True)
+    return _landing("/", got[1], o, clear_state=True)
+
+
+@app.post("/auth/code/send")
+async def code_send(request: Request):
+    """{email} → 202 {code: sent} whether or not that address may sign in here (the reply says nothing about the
+    account); a code is mailed only when it may."""
+    a = auth()
+    if not methods(a)["code"]:
+        return _nope(404, b'{"error":"email codes are off"}')
+    if _origin(request, a) is None:
+        return _nope(403, b'{"error":"sign in from this cog\'s own page"}')
+    j = await _body(request) or {}
+    email = j.get("email")
+    if not cogauth.one_address(email):
+        return _json({"error": "enter your email", "field": "email"}, 400)
+    email = cogauth.norm_email(email)
+    ck = "c:" + (request.client.host if request.client else "?")
+    if _limited(ck, "a:" + email):
+        return _nope(429, b'{"error":"too many tries"}')
+    try:
+        acct = await a.db(_account_any, email)
+        may = (acct is not None and not acct[1]) or (acct is None and a.signup and a.settings.may_join(email))
+    except Exception:  # noqa: BLE001
+        return _nope(503, b'{"error":"sign-in is unavailable"}')
+    if not may:
+        return _json(CODE_SENT, 202)
+    return await _prove_email(a, email, None, ck) or _json(CODE_SENT, 202)
+
+
+@app.post("/auth/code")
+async def code_signin(request: Request):
+    """{email, code} → 200 + the session cookie | 400 {field: code} | 403 {error: <reason>} | 429."""
+    a = auth()
+    if not methods(a)["code"]:
+        return _nope(404, b'{"error":"email codes are off"}')
+    o = _origin(request, a)
+    if o is None:
+        return _nope(403, b'{"error":"sign in from this cog\'s own page"}')
+    j = await _body(request) or {}
+    email, code = j.get("email"), j.get("code")
+    if not (cogauth.one_address(email) and isinstance(code, str) and code.strip()):
+        return _json({"error": "enter the code from your email", "field": "code"}, 400)
+    email, code = cogauth.norm_email(email), "".join(code.split())
+    ck = "c:" + (request.client.host if request.client else "?")
+    if _limited(ck, "a:" + email):
+        return _nope(429, b'{"error":"too many tries"}')
+    dig, now = cogauth._code_digest(email, code), time.monotonic()
+    for k in [k for k, (_, t) in _spent.items() if now - t > CODE_REPEAT]:
+        del _spent[k]
+    try:
+        ok = await a.db(cogauth.code_check, email, code)
+        if not ok:            # the same right code again (a double submit): it was spent a moment ago
+            prev = _spent.get(email)
+            ok = bool(prev and secrets.compare_digest(prev[0], dig))
+        if not ok:
+            _fails[ck].append(now)
+            _fails["a:" + email].append(now)
+            return _json({"error": "that code is wrong or has expired", "field": "code"}, 400)
+        _spent[email] = (dig, now)
+        got = await _enter(a, email)
+    except Exception:  # noqa: BLE001
+        return _nope(503, b'{"error":"sign-in is unavailable"}')
+    if isinstance(got, str):
+        return _json({"error": got}, 403)
+    return _signed_in(got[1], o)
 
 
 @app.get("/auth/me")
@@ -930,6 +1236,9 @@ async def signup(request: Request):
         if await a.db(_signups_today) >= a.signup_daily:
             return _nope(429, b'{"error":"this cog takes no more sign-ups today"}')
         acct = await a.db(cogauth._account, email)
+        if not acct and not a.settings.may_join(email):      # the allowlist (cogsettings): before any code is mailed
+            _signups[ck].append(time.monotonic())
+            return _json({"error": "this email can't sign up here", "field": "email"}, 403)
         # every validated attempt counts, so probing keys is capped too; only a NEW email's code step on a cog that
         # mails codes does not (its guesses count as failed sign-ins). A code sent anywhere else changes nothing
         if acct or not (a.mail and j.get("code")):
@@ -950,6 +1259,17 @@ async def signup(request: Request):
         phc = None if acct else await _check(cogauth.hash_password, pw)
     finally:
         _inflight -= 1
+    if a.playground():               # playground mode: the account and its own company now, no request to approve
+        try:
+            uid = acct[0] if acct else await a.db(_make_account, email, phc)
+            if uid is None:
+                return _nope(409, b'{"error":"that email was just registered: sign in, then try again"}')
+            row = await a.life.create(uid, email, name)
+        except Exception:  # noqa: BLE001
+            return _nope(503, b'{"error":"sign-up is unavailable"}')
+        tok = secrets.token_urlsafe(32)
+        await a.db(cogauth._open_session, uid, cogauth.digest(tok))
+        return _signed_in(tok, o, json.dumps({"ok": True, "company": {"key": row["key"], "state": row["state"]}}).encode())
     import psycopg
     try:
         uid, rid = await a.db(_file_request, acct[0] if acct else None, email, phc, key, name)
@@ -1107,19 +1427,349 @@ async def cog_reject(rid: int, request: Request):
 
 
 
+# ---------------------------------------------------------------- the super admin's settings (cog admins only)
+#   GET  /auth/cog/settings           {settings: {KEY: {value | set, hint, source}}, allowed: [...], redirect_uris: [...]}
+#   PUT  /auth/cog/settings           {KEY: value | null, ...} → the new view | 400 {errors: {KEY: why}}
+#   POST /auth/cog/allowed            {pattern, note?} → {pattern} | 400;  POST /auth/cog/allowed/remove {pattern}
+#   POST /auth/cog/mail/test          → a mail to the admin's own address | 400 (no mailbox) | 502 (it didn't go)
+#   GET  /auth/cog/users              every account: {id, email, created, disabled, cog_admin, sessions}
+#   POST /auth/cog/users/{id}/disable|enable|signout
+SIGNIN_KEYS = ("ASTRYX_SIGNIN_PASSWORD", "ASTRYX_SIGNIN_CODE", "ASTRYX_SIGNIN_GOOGLE")
+
+
+def _settings_view(a: _Auth) -> dict:
+    return {**a.settings.view(), "redirect_uris": [f"{o}{GOOGLE_BACK}" for o in sorted(a.origins)],
+            "methods": methods(a)}
+
+
+@app.get("/auth/cog/settings")
+async def cog_settings(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    return _json(_settings_view(got[0]))
+
+
+@app.put("/auth/cog/settings")
+async def cog_settings_put(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a, _, n = got
+    j = await _body(request)
+    if not j:
+        return _json({"error": "send {KEY: value}"}, 400)
+    st = a.settings
+    # never every way in off at once (the super admin would lock everyone out, themself too)
+    after = [st.would_be(k, j[k]) if k in j else st.get(k) for k in SIGNIN_KEYS]
+    if not any(after):
+        return _json({"errors": {"ASTRYX_SIGNIN_PASSWORD": "keep at least one way to sign in on"}}, 400)
+    model_was, sleep_was = st.get("ASTRYX_DEFAULT_MODEL"), st.get("ASTRYX_AGENT_SLEEP_MIN")
+    try:
+        errors = await a.db(st.put, j, n)
+    except Exception:  # noqa: BLE001
+        return _nope(503, b'{"error":"the account store is unavailable"}')
+    if errors:
+        return _json({"errors": errors}, 400)
+    if "ASTRYX_DEFAULT_MODEL" in j:
+        model = cogsettings.SPEC["ASTRYX_DEFAULT_MODEL"][0](j["ASTRYX_DEFAULT_MODEL"])
+        if model != model_was:            # every company's agents move onto it, one company at a time
+            _MODEL_MOVES.add(t := asyncio.create_task(a.life.set_model(model)))
+            t.add_done_callback(_MODEL_MOVES.discard)
+    if "ASTRYX_AGENT_SLEEP_MIN" in j:
+        mins = cogsettings.SPEC["ASTRYX_AGENT_SLEEP_MIN"][0](j["ASTRYX_AGENT_SLEEP_MIN"])
+        if mins != sleep_was:             # every company's agents take the new rest, one company at a time
+            _MODEL_MOVES.add(t := asyncio.create_task(a.life.set_keep(mins)))
+            t.add_done_callback(_MODEL_MOVES.discard)
+    return _json(_settings_view(a))
+
+
+_MODEL_MOVES: set = set()    # the default-model and agent-rest moves in flight (held, so a task is never collected mid-way)
+
+
+@app.post("/auth/cog/allowed")
+async def cog_allow(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a, _, n = got
+    j = await _body(request) or {}
+    pat, note = j.get("pattern"), j.get("note") or ""
+    if not isinstance(pat, str) or not isinstance(note, str):
+        return _json({"error": "send {pattern}"}, 400)
+    p = await a.db(a.settings.allow, pat, n, note)
+    if p is None:
+        return _json({"error": "an email, *@domain, or *", "field": "pattern"}, 400)
+    return _json({"pattern": p, "allowed": a.settings.allowed})
+
+
+@app.post("/auth/cog/allowed/remove")
+async def cog_disallow(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a = got[0]
+    j = await _body(request) or {}
+    if not isinstance(j.get("pattern"), str):
+        return _json({"error": "send {pattern}"}, 400)
+    gone = await a.db(a.settings.disallow, j["pattern"])
+    return _json({"removed": gone, "allowed": a.settings.allowed}, 200 if gone else 404)
+
+
+@app.post("/auth/cog/mail/test")
+async def cog_mail_test(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a, who, n = got
+    box = a.settings.mail()
+    if box is None:
+        return _json({"error": "set the mailbox first (from and SMTP server)"}, 400)
+    cur_email = await a.db(_email_of, n)
+    try:
+        await asyncio.to_thread(lambda: mail.send(box, cur_email, "astryx: your mailbox works",
+                                                  "This is a test from your astryx settings. Sign-in codes will be "
+                                                  "sent from this address.\n", one=True))
+    except Exception as e:  # noqa: BLE001 — the kind of failure, never a credential
+        return _json({"error": f"the mail did not go: {type(e).__name__}: {str(e)[:160]}"}, 502)
+    return _json({"sent": cur_email})
+
+
+async def _email_of(conn, uid: int) -> str:
+    cur = await conn.execute("SELECT email FROM users WHERE id = %s", (uid,))
+    return (await cur.fetchone())[0]
+
+
+async def _users(conn) -> list[dict]:
+    cur = await conn.execute(
+        "SELECT u.id, u.email, u.created, u.disabled, EXISTS (SELECT 1 FROM cog_grants g WHERE g.uid = u.id), "
+        "(SELECT count(*) FROM sessions s WHERE s.uid = u.id AND s.revoked IS NULL AND s.expires > now()), "
+        "(SELECT max(created) FROM sessions s WHERE s.uid = u.id) FROM users u ORDER BY u.id")
+    return [{"id": r[0], "email": r[1], "created": _iso(r[2]), "disabled": _iso(r[3]), "cog_admin": r[4],
+             "sessions": r[5], "last_sign_in": _iso(r[6])} for r in await cur.fetchall()]
+
+
+@app.get("/auth/cog/users")
+async def cog_users(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    return _json({"users": await got[0].db(_users)})
+
+
+async def _user_act(conn, uid: int, act: str) -> bool:
+    if act == "disable":
+        cur = await conn.execute("UPDATE users SET disabled = now() WHERE id = %s AND disabled IS NULL", (uid,))
+    elif act == "enable":
+        cur = await conn.execute("UPDATE users SET disabled = NULL WHERE id = %s AND disabled IS NOT NULL", (uid,))
+    else:
+        cur = await conn.execute("UPDATE sessions SET revoked = now() WHERE uid = %s AND revoked IS NULL", (uid,))
+        return True
+    return cur.rowcount > 0
+
+
+@app.post("/auth/cog/users/{uid}/{act}")
+async def cog_user_act(uid: int, act: str, request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a, _, n = got
+    if act not in ("disable", "enable", "signout"):
+        return _nope(404, b'{"error":"disable, enable or signout"}')
+    if uid == n and act != "signout":
+        return _json({"error": "that is your own account"}, 409)
+    ok = await a.db(_user_act, uid, act)
+    if act != "enable" and ok:
+        await on_user_off(a, uid, act)
+    return _json({"ok": ok})
+
+
+async def on_user_off(a: _Auth, uid: int, act: str) -> None:
+    """An account was disabled or signed out everywhere: its company pauses (playground mode)."""
+    row = await a.db(cog_life.of_user, uid)
+    if row and row["state"] == "running":
+        try:
+            await a.life.pause(row["key"], "admin" if act == "disable" else "signed_out")
+        except cog_life.LifeError as e:
+            print(f"front: pausing {row['key']}: {e}", file=sys.stderr)
+
+
+# ---------------------------------------------------------------- your company (playground mode)
+#   GET  /auth/org/state      {state: none|creating|running|paused|stopped|failed, key, agents, live, staff, pages,
+#                              tokens, cap, tokens_out, idle_min, ...} | 404 (not playground mode)
+#   POST /auth/org/create     {mission?}: your company, when you have none (or its making failed)
+#   POST /auth/org/wake | seen | pause      POST /auth/org/delete {confirm: its name}
+#   POST /auth/org/claude-login {token}    POST /auth/org/claude-login/remove     your own Claude login (outside the cap)
+async def _mine(request: Request) -> tuple | Response:
+    """(auth, account id, email, its company row or None), or the refusal."""
+    a = auth()
+    if a is None or not a.playground():
+        return _nope(404, b'{"error":"this site has no playground companies"}')
+    v = await viewer_id(request, a)
+    n = _account_n(a, v[0]) if v else None
+    if n is None:
+        return _nope(401, b'{"error":"signed out"}')
+    return a, n, v[2], await a.db(cog_life.of_user, n)
+
+
+@app.get("/auth/org/state")
+async def org_state(request: Request):
+    got = await _mine(request)
+    if isinstance(got, Response):
+        return got
+    a, _, _, row = got
+    if row is None:
+        return _json({"state": "none"})
+    return _json(await a.life.state(row))
+
+
+@app.post("/auth/org/create")
+async def org_create(request: Request):
+    got = await _mine(request)
+    if isinstance(got, Response):
+        return got
+    a, n, email, row = got
+    if row and row["state"] != "failed":
+        return _json(await a.life.state(row))
+    j = await _body(request) or {}
+    mission = j.get("mission") if isinstance(j.get("mission"), str) else ""
+    row = await a.life.create(n, email, None, mission[:2000])
+    return _json(await a.life.state(row))
+
+
+@app.post("/auth/org/{act}")
+async def org_act(act: str, request: Request):
+    if act not in ("wake", "seen", "pause", "delete", "claude-login"):
+        return _nope(404, b'{"error":"no such act"}')
+    got = await _mine(request)
+    if isinstance(got, Response):
+        return got
+    a, n, _, row = got
+    if row is None:
+        return _nope(404, b'{"error":"you have no company"}')
+    key, life = row["key"], a.life
+    try:
+        if act == "seen":
+            await a.db(cog_life.seen, key)
+            return _json({"ok": True})
+        if act == "wake":
+            out = await life.wake(row)
+            st = await life.state(await a.db(cog_life.of_key, key))
+            return _json({**st, **({"refused": out} if out != "ok" else {})}, 200 if out == "ok" else 409)
+        if act == "pause":
+            if row["state"] == "running":
+                await life.pause(key, "owner")
+            return _json(await life.state(await a.db(cog_life.of_key, key)))
+        j = await _body(request) or {}
+        if act == "delete":
+            if j.get("confirm") not in (row["name"], key):
+                return _json({"error": "type your company's name to delete it", "field": "confirm"}, 400)
+            await life.remove(key)
+            return _json({"ok": True})
+        token = "".join(str(j.get("token") or "").split())
+        if not cog_life.LOGIN_SHAPE.fullmatch(token):
+            return _json({"error": "that doesn't look like a Claude login token (sk-ant-oat01-…)", "field": "token"}, 400)
+        await a.db(cog_life.save_login, key, token, a.settings)
+        if row["state"] in ("running", "paused"):
+            await cog_life.tool("login", key, stdin=token)
+        return _json(await life.state(await a.db(cog_life.of_key, key)))
+    except cog_life.LifeError as e:
+        print(f"front: {act} {key}: {e}", file=sys.stderr)
+        return _json({"error": "that didn't work; try again in a moment"}, 502)
+
+
+@app.post("/auth/org/claude-login/remove")
+async def org_login_remove(request: Request):
+    got = await _mine(request)
+    if isinstance(got, Response):
+        return got
+    a, _, _, row = got
+    if row is None:
+        return _nope(404, b'{"error":"you have no company"}')
+    await a.db(cog_life.save_login, row["key"], None, a.settings)
+    shared = a.settings.get("CLAUDE_CODE_OAUTH_TOKEN")
+    if shared and row["state"] in ("running", "paused"):
+        try:
+            await cog_life.tool("login", row["key"], stdin=shared)
+        except cog_life.LifeError as e:
+            print(f"front: login {row['key']}: {e}", file=sys.stderr)
+    return _json(await a.life.state(await a.db(cog_life.of_key, row["key"])))
+
+
+# the super admin's view of every company
+@app.get("/auth/cog/orgs")
+async def cog_orgs(request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a = got[0]
+    rows = await a.db(cog_life.every)
+    for r in rows:
+        r["created"], r["last_seen"], r["boot_at"] = _iso(r["created"]), _iso(r["last_seen"]), _iso(r["boot_at"])
+        r["cap"] = a.life.cap(r)
+        r["tokens_out"] = a.life.tokens_out(r)
+    return _json({"orgs": rows, "playground": a.playground(),
+                  "max_awake": a.settings.get("ASTRYX_PLAYGROUND_MAX_AWAKE")})
+
+
+@app.post("/auth/cog/orgs/{key}/{act}")
+async def cog_org_act(key: str, act: str, request: Request):
+    got = await _cog_admin(request)
+    if isinstance(got, Response):
+        return got
+    a = got[0]
+    if act not in ("pause", "wake", "stop", "delete", "tokens"):
+        return _nope(404, b'{"error":"pause, wake, stop, delete or tokens"}')
+    row = await a.db(cog_life.of_key, key)
+    if row is None:
+        return _nope(404, b'{"error":"no such company"}')
+    try:
+        if act == "pause":
+            await a.life.pause(key, "admin")
+        elif act == "stop":
+            await a.life.shutdown(key, "admin")
+        elif act == "wake":
+            out = await a.life.wake(row)
+            if out != "ok":
+                return _json({"refused": out}, 409)
+        elif act == "delete":
+            await a.life.remove(key)
+        else:
+            await a.db(_more_tokens, key, a.settings.get("ASTRYX_PLAYGROUND_TOKEN_CAP"))
+    except cog_life.LifeError as e:
+        print(f"front: admin {act} {key}: {e}", file=sys.stderr)
+        return _json({"error": str(e)[-200:]}, 502)
+    return _json({"ok": True})
+
+
+async def _more_tokens(conn, key: str, step: int) -> None:
+    await conn.execute("UPDATE org_life SET token_cap = coalesce(token_cap, %s) + %s WHERE key = %s", (step, step, key))
+
+
 @app.get("/api/cog")
-async def cog():
+async def cog(request: Request):
     # `door`: the org a viewer with no choice lands in (default()), so the app can preselect it (sign-in's dropdown).
     # `signup`: whether this cog takes public sign-ups (the app shows "Create your org" only then)
+    # The playground: only the orgs the signed-in viewer holds a role in (each org's backend answers), so nobody
+    # reads the list of everyone's companies; signed out, none.
     a = auth()
-    return {"cog": True, "home": None, "door": default(), "signup": bool(a and a.signup and a.dsn),
-            "orgs": [{k: r[k] for k in ("org", "name", "base")} for r in rooms()]}
+    who = await viewer(request, a)
+    rs = rooms()
+    roles = await asyncio.gather(*(_role_in(a, who, r) for r in rs)) if who and a else [None] * len(rs)
+    mine = [r for r, role in zip(rs, roles) if role]
+    door = default()
+    return {"cog": True, "home": None, "door": door if any(r["org"] == door for r in mine) else None,
+            "signup": bool(a and a.signup and a.dsn), "signin": methods(a), "orgs": [{k: r[k] for k in ("org", "name", "base")} for r in mine]}
 
 
 def default() -> str | None:
     """The org a request that names none goes to (cog front parity, owner 11-13): the cog's ONLY org, else the
     registry's `door` (the primary's: the bare root was its own before the cog, orgs.load), else None (409). A
-    property of the registry, never of the request: nothing a caller sends picks it."""
+    property of the registry, never of the request: nothing a caller sends picks it. In PLAYGROUND MODE there is none:
+    every company is someone's own, so a request that names none (a signed-out visitor) reaches no one's."""
+    a = auth()
+    if a is not None and a.playground():
+        return None
     c = _cog()
     if len(c) == 1:
         return next(iter(c))

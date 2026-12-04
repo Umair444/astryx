@@ -77,9 +77,8 @@ out of this conversation; it runs on an outside service."""
 
 def _tools(owner: bool = True) -> list[dict]:
     ask = {"type": "function", "name": "ask_agent",
-           "description": "Hand a request to one of the org's agents (the agent this call is with is the default; seed hosts, forge builds tools, "
-                          "painter does design, steward runs infrastructure, canopus careers, memory knows the org's "
-                          "past). In an open chat it is posted on that conversation and the answer is shown there; the answer is read back to "
+           "description": "Hand a request to one of the org's agents (the agent this call is with is the default; seed runs the org and hires, memory knows the org's "
+                          "past, the abstractors refine plans, scout is the org on Moltbook). In an open chat it is posted on that conversation and the answer is shown there; the answer is read back to "
                           "you when it comes, to tell the owner briefly. Use it for anything that is "
                           "real work, not a screen change.",
            "parameters": {"type": "object", "additionalProperties": False, "required": ["agent", "message"],

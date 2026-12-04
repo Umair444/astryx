@@ -172,7 +172,7 @@ async def sign_in(run, email: str, pw: str, check=None) -> tuple[int, str] | Non
 
 
 async def _account(conn, email: str):
-    cur = await conn.execute("SELECT id, pw FROM users WHERE email = %s", (email,))
+    cur = await conn.execute("SELECT id, pw FROM users WHERE email = %s AND disabled IS NULL", (email,))
     return await cur.fetchone()
 
 
@@ -184,7 +184,8 @@ async def _open_session(conn, uid: int, dig: bytes) -> None:
 async def session_of(conn, token: str) -> tuple[int, str] | None:
     """(uid, email) of a live session (not revoked, not expired), or None."""
     cur = await conn.execute("SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.uid "
-                             "WHERE s.digest = %s AND s.revoked IS NULL AND s.expires > now()", (digest(token),))
+                             "WHERE s.digest = %s AND s.revoked IS NULL AND s.expires > now() AND u.disabled IS NULL",
+                             (digest(token),))
     row = await cur.fetchone()
     return (row[0], row[1]) if row else None
 

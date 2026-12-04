@@ -487,12 +487,12 @@ function UsageTab({ econ }: { econ: Economy | null }) {
    live, instead of a nightly rollup whose table stayed empty. */
 const TABS = [
   { id: 'mind', label: 'Mind' },
-  { id: 'equations', label: 'Equations' },
+  { id: 'equations', label: 'Rules' },
   { id: 'dynamics', label: 'System dynamics' },
   { id: 'energy', label: 'Energy' },
-  { id: 'thermo', label: 'Thermo' },
+  { id: 'thermo', label: 'Heat and waste' },
   { id: 'market', label: 'Market' },
-  { id: 'game', label: 'Game theory' },
+  { id: 'game', label: 'Incentives' },
   { id: 'simulation', label: 'Simulation' },
   { id: 'usage', label: 'Usage' },
 ] as const
@@ -525,7 +525,7 @@ export default function EconomyView() {
     <ScrollArea className="h-full">
       <div className="px-5 sm:px-8 py-7 max-w-[1240px] mx-auto">
         <ViewHeader
-          kicker="what the org wants, understands and spends"
+          kicker="what your agents want, learn and spend"
           title="Economy"
           live={econ ? <>
             <span className="flex items-center gap-1.5"><LiveDot state={econ.summary.turns_24h ? 'working' : 'awake'} />{econ.summary.turns_24h.toLocaleString()} turns today</span>
@@ -535,7 +535,7 @@ export default function EconomyView() {
           </> : <Skeleton className="h-4 w-72" />}
           faces={spenders}
         />
-        <div className="mb-5 -mx-5 px-5 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none]"><div className="w-max"><Tabs id="econ" items={TABS} value={tab} onChange={setTab} /></div></div>
+        <div className="mb-5"><Tabs id="econ" items={TABS} value={tab} onChange={setTab} /></div>
 
         <div className="space-y-3">
           {tab === 'mind' && sys && <MindLoop s={sys} />}

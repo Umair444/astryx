@@ -439,7 +439,7 @@ export type WireEvent =
 
 /* GET /api/system — host stats for the Monitor tab */
 export interface SysInfo {
-  specs: { hostname: string; os: string; cpu: string; cores: number; threads: number; ram_total: number; boot_time: number }
+  specs: { hostname?: string; os?: string; cpu: string; cores: number; threads: number; ram_total: number; boot_time?: number }   // a shared host omits its identity
   cpu: { percent: number; per_core: number[]; freq_mhz: number | null; load: number[] }
   mem: { total: number; used: number; available: number; percent: number; swap_total: number; swap_used: number; swap_percent: number }
   disks: { mount: string; fstype: string; total: number; used: number; percent: number }[]
@@ -450,7 +450,7 @@ export interface SysInfo {
   uptime: number
   ts: number
 }
-export interface Proc { pid: number; name: string; user: string; cpu: number; mem: number }
+export interface Proc { pid: number; name: string; user: string | null; cpu: number; mem: number }
 
 /* SQL workbench (Monitor's DBeaver-like sibling) */
 export interface DbList { databases: string[]; current: string }

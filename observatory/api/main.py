@@ -618,6 +618,13 @@ async def _account_seen(request: Request) -> None:
         print(f"observatory: an account's email was not linked yet: {type(e).__name__}", file=sys.stderr)
 
 
+# THE SQL CONSOLE (System → SQL, /api/db/*, /api/sqlfile*) is the operator's tool, on the org's own superuser DSN, so
+# on a host of several orgs it reaches every one of them, the cog's account store and arun's runtime: off there (a
+# company's owner is not the host's operator; the operator has psql). One org on its own host keeps it.
+_SQL_OFF = orgs.multi()
+_SQL_PATH = re.compile(r"^/api/(db/|sqlfiles?$)")
+
+
 @app.middleware("http")
 async def privacy_gate(request: Request, call_next):
     request.state.uid, request.state.role = await _who(request)
@@ -632,6 +639,9 @@ async def privacy_gate(request: Request, call_next):
             and not (m == "GET" and p in MEMBER_FILE and insider(request) and await member_file(request))
             and not (request.state.role == "admin" and (m, p) in _admin.ADMIN_ROUTES)):
         return Response(status_code=403)
+    if _SQL_OFF and _SQL_PATH.match(p):
+        return JSONResponse({"error": "the SQL console is off on a host of several companies", "sql_off": True},
+                            status_code=403)
     if _DEV_NO_WIRE and m != "GET" and _WIRE_WRITE.match(p):
         return JSONResponse({"error": "dev server: wire writes are disabled (ASTRYX_DEV_NO_WIRE)"}, status_code=503)
     return await call_next(request)
@@ -688,13 +698,22 @@ def goal(r) -> dict:
 
 
 def tmux_alive() -> set[str]:
-    """Which ax-* sessions exist right now. Empty set if tmux is absent."""
+    """Which agents are up: the ax-* tmux sessions, plus the agents on arun the owner hasn't stopped (they never have
+    a tmux session; without them an org on arun showed '0 of 5 agents awake')."""
+    from astryx.core import arun as _arun
+    if (ESTATE / "var" / "paused").exists():      # a cog's paused company (astryx-org pause): its agents are held down
+        return set()
+    try:
+        rt = json.loads((ESTATE / "runtime.json").read_text())
+    except (OSError, ValueError):
+        rt = {}
+    up = _arun.awake(rt)
     try:
         out = subprocess.run([*orgs.tmux(), "ls", "-F", "#{session_name}"],
                              capture_output=True, text=True, timeout=3).stdout
-        return {s[3:] for s in out.split() if s.startswith("ax-")}
+        return up | {s[3:] for s in out.split() if s.startswith("ax-")}
     except Exception:
-        return set()
+        return up
 
 
 # ---------------------------------------------------------------- endpoints
@@ -1645,6 +1664,8 @@ async def services():
                             "--format", "{{.State.Status}} {{.State.StartedAt}}"],
                            capture_output=True, text=True, timeout=5)
         status, _, since = r.stdout.strip().partition(" ")
+        if not status:          # no wacli container: this org has no WhatsApp, so there is no service to count as down
+            return out
         out.append({"unit": "wacli-sync (docker)", "active": status == "running",
                     "state": status or "absent",
                     "description": "WhatsApp sync daemon (wacli)", "since": since or None})
@@ -2446,11 +2467,13 @@ async def system():
         load = list(psutil.getloadavg())
     except Exception:
         load = [0, 0, 0]
+    specs = {"cpu": _cpu_model(), "cores": psutil.cpu_count(logical=False),
+             "threads": psutil.cpu_count(logical=True), "ram_total": vm.total}
+    if not _SQL_OFF:        # a host of several companies keeps its identity (name, kernel, boot) from each owner
+        specs.update(hostname=platform.node(), os=f"{platform.system()} {platform.release()}",
+                     boot_time=psutil.boot_time())
     return {
-        "specs": {"hostname": platform.node(), "os": f"{platform.system()} {platform.release()}",
-                  "cpu": _cpu_model(), "cores": psutil.cpu_count(logical=False),
-                  "threads": psutil.cpu_count(logical=True), "ram_total": vm.total,
-                  "boot_time": psutil.boot_time()},
+        "specs": specs,
         "cpu": {"percent": psutil.cpu_percent(interval=None),
                 "per_core": psutil.cpu_percent(interval=None, percpu=True),
                 "freq_mhz": freq.current if freq else None, "load": load},
@@ -2485,7 +2508,7 @@ async def processes(sort: str = "cpu", limit: int = 40):
             cpu = proc.cpu_percent(None) / ncpu   # normalize to whole-machine %
         except Exception:
             cpu = 0.0
-        procs.append({"pid": pid, "name": p.info["name"], "user": p.info["username"],
+        procs.append({"pid": pid, "name": p.info["name"], "user": None if _SQL_OFF else p.info["username"],
                       "cpu": round(cpu, 1), "mem": round(p.info["memory_percent"] or 0, 1)})
     for dead in set(_PROC_CACHE) - seen:          # prune exited processes
         _PROC_CACHE.pop(dead, None)

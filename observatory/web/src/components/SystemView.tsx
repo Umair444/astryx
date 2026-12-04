@@ -21,6 +21,14 @@ export default function SystemView() {
   const [monHidden, setMonHidden] = useState(() => localStorage.getItem('sys_monHidden') === '1')
   useEffect(() => { localStorage.setItem('sys_monH', String(topH)) }, [topH])
   useEffect(() => { localStorage.setItem('sys_monHidden', monHidden ? '1' : '0') }, [monHidden])
+  // a host of several companies has no SQL console (api/main.py _SQL_OFF): the monitor alone, full height
+  const [sqlOff, setSqlOff] = useState(false)
+  useEffect(() => {
+    fetch('/api/db/databases').then(async (r) => {
+      if (r.status === 403 && (await r.json().catch(() => ({})))?.sql_off) setSqlOff(true)
+    }).catch(() => {})
+  }, [])
+  if (sqlOff) return <div className="h-full"><MonitorView /></div>
 
   // pointer events, so a finger drags the split too (mouse events alone left a touch screen with a fixed split)
   function startDrag(e: React.PointerEvent) {

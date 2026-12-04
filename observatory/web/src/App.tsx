@@ -1,8 +1,9 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { AppShell, Burger, Group, Popover, Text, TextInput, Tooltip } from '@mantine/core'
 import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import { saveObsKey } from './api'
-import { LOGIN, signInHref } from './auth'
+import { LOGIN, readMethods, signInHref } from './auth'
 import { canAdmin, useMe, whoLabel } from './me'
 import { StoreProvider, useStore } from './store'
 import { can, talks } from './types'
@@ -23,7 +24,7 @@ import RoomLayer from './ui/room'
 import Palette from './components/Palette'
 import { PilotHost } from './pilot'
 import PilotConfirm from './pilot/Confirm'
-import { Orb } from './ui/kit'
+import { Orb, useEdgeFade } from './ui/kit'
 import { DESK_SHELL } from './ui/shell'
 
 /* every view is its own chunk (iteration 8 of the chat workspace): /chat downloads none of them, and a tab downloads
@@ -38,7 +39,6 @@ const ToolsView = lazy(() => import('./components/ToolsView'))
 const SystemView = lazy(() => import('./components/SystemView'))
 const TheatreView = lazy(() => import('./components/TheatreView'))
 const MemoryView = lazy(() => import('./components/MemoryView'))
-const GrowbotView = lazy(() => import('./components/GrowbotView'))
 const FaceView = lazy(() => import('./components/FaceView'))
 const AdminView = lazy(() => import('./components/AdminView'))
 
@@ -51,6 +51,9 @@ const Auth = LOGIN ? {
   Account: lazy(() => import('./components/AuthScreens').then((m) => ({ default: m.AccountMenu }))),
   Chooser: lazy(() => import('./components/AuthScreens').then((m) => ({ default: m.AuthChooser }))),
   Accept: lazy(() => import('./components/AuthScreens').then((m) => ({ default: m.AcceptScreen }))),
+  Cog: lazy(() => import('./components/CogAdminView')),
+  Company: lazy(() => import('./components/Company')),
+  Team: lazy(() => import('./components/TeamArriving')),
 } : null
 
 /* the sign-in pages are whole screens, outside the shell (as the face is) */
@@ -58,7 +61,7 @@ function authPage() {
   if (!Auth) return null
   const p = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0]
   const Page = p === 'sign-in' || p === 'sign-up' ? Auth.SignIn : p === 'signed-out' ? Auth.SignedOut : p === 'orgs' ? Auth.Orgs
-    : p === 'accept' ? Auth.Accept : null
+    : p === 'accept' ? Auth.Accept : p === 'cog' ? Auth.Cog : p === 'company' ? Auth.Company : null
   return Page ? <Suspense fallback={<div className="min-h-dvh bg-deck" />}><Page /></Suspense> : null
 }
 
@@ -72,7 +75,6 @@ export type Route =
   | { tab: 'monitor' }
   | { tab: 'theatre' }
   | { tab: 'memory' }
-  | { tab: 'growbot' }
   | { tab: 'face' }
   | { tab: 'floor' }
   | { tab: 'chat'; thread?: string }
@@ -90,7 +92,6 @@ function parseHash(): Route {
   if (tab === 'theatre') return { tab: 'theatre' }
   if (tab === 'mind') return { tab: 'economy' }
   if (tab === 'memory') return { tab: 'memory' }
-  if (tab === 'growbot') return { tab: 'growbot' }
   if (tab === 'face') return { tab: 'face' }
   if (tab === 'network') return { tab: 'network' }
   if (tab === 'chat') return { tab: 'chat', thread: a || undefined }
@@ -116,7 +117,6 @@ const TABS: { key: Route['tab']; label: string; icon: string }[] = [
   { key: 'tools', label: 'Tools', icon: 'ƒ' },
   { key: 'theatre', label: 'Theatre', icon: '❝' },
   { key: 'memory', label: 'Memory', icon: '⬢' },
-  { key: 'growbot', label: 'GrowBot', icon: '🤖' },
   { key: 'monitor', label: 'System', icon: '❐' },
   { key: 'admin', label: 'Admin', icon: '◈' },
 ]
@@ -249,6 +249,11 @@ function LockPanel() {
 
 function Shell() {
   const [route, setRoute] = useState<Route>(parseHash())
+  // PLAYGROUND MODE: a bare visit (no #) opens the company's chat, its front door, not the Floor
+  useEffect(() => {
+    if (!LOGIN || location.hash.replace(/^#\/?/, '') !== '') return
+    readMethods().then((m) => { if (m.playground && location.hash.replace(/^#\/?/, '') === '') location.hash = '#/chat' })
+  }, [])
   const [agentOpen, setAgentOpen] = useState<string | null>(null)
   // plan-11860 S2: clicking an agent opens a conversation with it in place (?agent=<name>); a visitor gets its profile
   const [talking, setTalking] = useState<string | null>(() => new URLSearchParams(location.search).get('agent'))
@@ -277,6 +282,7 @@ function Shell() {
     .filter((t) => t.key !== 'admin' || admin)
   const locked = !who.owner && route.tab !== 'network' && route.tab !== 'floor' && !(route.tab === 'admin' && admin)
   const openAgent = (n: string) => (who.owner ? setTalking(n) : setAgentOpen(n))
+  const navFade = useEdgeFade<HTMLDivElement>()   // the phone's tab rail fades where more tabs are
 
   useEffect(() => {
     const f = () => {
@@ -336,8 +342,8 @@ function Shell() {
                 </span>
               </>
             )}
-            <CallButton />
-            {who.owner && <EarControl view={route.tab} />}
+            {/* a phone has no room for these: the header wrapped onto a second line over every page's title */}
+            <span className="hidden sm:contents"><CallButton />{who.owner && <EarControl view={route.tab} />}</span>
             {Auth && <Suspense fallback={null}><Auth.Account /></Suspense>}
             <KeyBadge />
           </span>
@@ -348,7 +354,8 @@ function Shell() {
         <Sidebar route={route} onOpenAgent={openAgent} />
       </AppShell.Navbar>
 
-      <AppShell.Main className="h-dvh relative" style={{ display: 'flex', flexDirection: 'column' }}>
+      {/* clip: nothing a page holds may grow the document past the window (Theatre and Tools captured larger than it) */}
+      <AppShell.Main className="h-dvh relative [overflow:clip]" style={{ display: 'flex', flexDirection: 'column' }}>
         <div className="ax-aurora"><i /><i /><i /></div>
         <div className="relative z-[1] flex-1 min-h-0">
           {locked ? (
@@ -367,7 +374,6 @@ function Shell() {
               {route.tab === 'monitor' && <SystemView />}
               {route.tab === 'theatre' && <TheatreView />}
               {route.tab === 'memory' && <MemoryView />}
-              {route.tab === 'growbot' && <GrowbotView />}
               {route.tab === 'admin' && <AdminView />}
             </Suspense>
           )}
@@ -378,7 +384,7 @@ function Shell() {
       <AppShell.Footer hiddenFrom="md" className="!bg-deck-2 !border-line">
         {/* 10 tabs never fit 390px as flex-1 — the labels smear into each other.
             Scrollable rail with fixed-width cells; the active tab keeps itself in view. */}
-        <div className="flex h-full pb-[env(safe-area-inset-bottom)] overflow-x-auto [scrollbar-width:none]">
+        <div ref={navFade} className="ax-edge-fade flex h-full pb-[env(safe-area-inset-bottom)] overflow-x-auto [scrollbar-width:none]">
           {tabs.map((t) => (
             <button
               key={t.key}
@@ -404,6 +410,7 @@ function Shell() {
       </AnimatePresence>
       {agentOpen && <AgentDrawer name={agentOpen} onClose={() => setAgentOpen(null)}
         onTalk={who.owner ? () => { setTalking(agentOpen); setAgentOpen(null) } : undefined} />}
+      {Auth && <Suspense fallback={null}><Auth.Team /></Suspense>}
       {who.owner && <DesktopOverlay />}
       {who.owner && <RoomLayer />}
       {/* VEGA is the PUBLIC concierge and floats bottom-right on every view; the Memory
@@ -417,12 +424,23 @@ function Shell() {
   )
 }
 
+/* the chooser's place, re-read on every address change: a link from the homepage to #/sign-in opens it in place */
+function HashPage({ fallback }: { fallback: ReactNode }) {
+  const [, setHash] = useState(location.hash)
+  useEffect(() => {
+    const on = () => setHash(location.hash)
+    addEventListener('hashchange', on)
+    return () => removeEventListener('hashchange', on)
+  }, [])
+  return authPage() ?? <>{fallback}</>
+}
+
 export default function App() {
   return (
     <CogProvider chooser={(cog) => Auth
-      // a one-time link (#/accept) is opened before any org is chosen: it names its own org, and walks into it after
-      ? <Suspense fallback={null}>{/^#\/accept\b/.test(location.hash) ? <Auth.Accept />
-        : <Auth.Chooser cog={cog} fallback={<CogChooser cog={cog} />} />}</Suspense>
+      // before any org is chosen: a whole-screen page the address names (sign-in, a one-time link, your company, the
+      // site settings) shows as itself; else the chooser (signed out: the homepage)
+      ? <HashPage fallback={<Suspense fallback={null}><Auth.Chooser cog={cog} fallback={<CogChooser cog={cog} />} /></Suspense>} />
       : <CogChooser cog={cog} />}>
       <StoreProvider>
         <Shell />

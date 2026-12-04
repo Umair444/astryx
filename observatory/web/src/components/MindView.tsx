@@ -183,13 +183,13 @@ export default function MindView() {
 
   return (
       <div>
-        {err && <Panel className="p-4 mb-4 text-[13px] text-bad">The mind isn't answering: {err}</Panel>}
+        {err && !m && <Panel className="p-4 mb-4 text-[13px] text-ink-mute">These numbers aren't ready yet. This page tries again by itself every 20 seconds.</Panel>}
         {!m && !err && <Skeleton className="block h-40 w-full" />}
         {m && (
           <div className="flex flex-col gap-6">
             <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
               <p className="text-[13.5px] text-ink-dim max-w-[760px] leading-relaxed flex-1 min-w-[280px]">
-                Nobody assigns any of this. An itch is something an agent lived through in its own work. Itches build
+                Nobody assigns any of this. A nudge is something an agent noticed in its own work (a repeat, a surprise, the same ask twice). Nudges build
                 pressure, and an agent that is free wakes itself to think about its strongest one. A tired org puts curiosity down first and keeps thinking about what gives energy back. What it
                 understands, it keeps as one named idea the whole org can use.
               </p>
@@ -216,7 +216,7 @@ export default function MindView() {
                 <div className="text-[11px] uppercase tracking-wider text-ink-mute">Understood</div>
                 <div className="mt-1 text-[22px] font-semibold text-ink">{alive.length} idea{alive.length === 1 ? '' : 's'}</div>
                 <div className="text-[12.5px] text-ink-dim mt-1">{alive.filter((i) => i.used_by_others > 0).length} used by another agent,
-                  {' '}{alive.filter((i) => i.built_upon > 0).length} built upon. {settled.filter((i) => i.state === 'dropped').length} itches let go.</div>
+                  {' '}{alive.filter((i) => i.built_upon > 0).length} built upon. {settled.filter((i) => i.state === 'dropped').length} nudges let go.</div>
               </Panel>
             </div>
 
@@ -230,7 +230,7 @@ export default function MindView() {
                     <div key={d.agent} className="flex items-center gap-3 px-2.5 py-2 rounded-xl">
                       <AgentFace name={d.agent} size={26} />
                       <span className="w-28 shrink-0 text-[13.5px] text-ink truncate">{displayName(d.agent)}</span>
-                      <span className="flex-1 min-w-0 h-2 rounded-full bg-deck-3 overflow-hidden" title={`pressure ${d.pressure} from ${d.itches} itches; it wakes above ${m.rules.pressure}`}>
+                      <span className="flex-1 min-w-0 h-2 rounded-full bg-deck-3 overflow-hidden" title={`pressure ${d.pressure} from ${d.itches} nudges; it wakes above ${m.rules.pressure}`}>
                         <span className="block h-full rounded-full" style={{ width: `${Math.max(2, (d.pressure / top) * 100)}%`, background: d.pressure >= m.rules.pressure ? 'var(--t-accent)' : 'var(--t-line)' }} />
                       </span>
                       <span className="w-12 text-right tabular-nums text-[12.5px] text-ink-dim">{Math.round(d.pressure)}</span>
@@ -243,7 +243,7 @@ export default function MindView() {
 
             <section>
               <h2 className="text-[13px] font-semibold text-ink mb-1">How well its senses work</h2>
-              <p className="text-[12.5px] text-ink-mute mb-2 max-w-[760px]">Every wake is a trial. A sense whose wakes end in kept ideas is trusted more; one whose itches are let go fades. The mind tunes itself this way, hour after hour.</p>
+              <p className="text-[12.5px] text-ink-mute mb-2 max-w-[760px]">Every wake is a trial. A sense whose wakes end in kept ideas is trusted more; one whose nudges are let go fades. The mind tunes itself this way, hour after hour.</p>
               <Panel className="p-2">
                 {Object.entries(m.yields ?? {}).sort((a, b) => b[1].trials - a[1].trials).map(([k, v]) => (
                   <div key={k} className="flex items-center gap-3 px-2.5 py-1.5 text-[13px]">
@@ -325,7 +325,7 @@ export default function MindView() {
                     {open === i.id && (
                       <div className="px-11 pb-3 text-[12.5px] text-ink-dim">
                         {i.why && <div className="mb-1.5">Why it was let go: {i.why}</div>}
-                        {i.state === 'open' && <div className="mb-2">{reason('drop', i.id, 'Let it go', `That itch of ${displayName(i.agent)}'s is let go; the reason is kept.`)}</div>}
+                        {i.state === 'open' && <div className="mb-2">{reason('drop', i.id, 'Let it go', `That nudge of ${displayName(i.agent)}'s is let go; the reason is kept.`)}</div>}
                         {i.evidence.length > 0 && <div className="text-ink-mute mb-1">Side by side:</div>}
                         <ul className="flex flex-col gap-1">
                           {i.evidence.map((e, k) => (

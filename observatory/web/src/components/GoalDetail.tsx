@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from 'motion/react'
-import { api, displayName, fmtAgo } from '../api'
+import { api, displayName, fmtAgoWords } from '../api'
 import type { Goal, Msg, Step } from '../types'
 import AgentFace from './AgentFace'
 import Md from './Md'
@@ -26,7 +26,7 @@ const STATE_TONE: Record<string, string> = {
   proposed: 'var(--t-mute)', active: 'var(--t-accent)', shipped: 'var(--t-good)', done: 'var(--t-warn)',
   hibernated: 'var(--t-accent2)', refused: 'var(--t-bad)',
 }
-const ago = (t: string | null) => (t ? `${fmtAgo(t)} ago` : '—')
+const ago = (t: string | null) => (t ? fmtAgoWords(t) : '—')
 
 export default function GoalDetail({ id, onClose, onOpen }: { id: number; onClose: () => void; onOpen: (id: number) => void }) {
   const [d, setD] = useState<Detail | null>(null)

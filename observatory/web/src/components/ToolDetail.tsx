@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { motion } from 'motion/react'
 import { ReactFlow, Position, type Node, type Edge } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { api, displayName, fmtAgo } from '../api'
+import { api, displayName, fmtAgoWords } from '../api'
 import AgentFace from './AgentFace'
 import { Empty, LiveDot, Panel, SectionHead, Skeleton } from '../ui/kit'
 import { useTheme } from '../theme'
@@ -290,7 +290,7 @@ function Code({ text, max = 'max-h-80' }: { text: string; max?: string }) {
   return <pre className={`${max} overflow-auto rounded-xl bg-deck/70 border border-line/60 px-3.5 py-2.5 text-[11.5px] font-mono text-ink-dim whitespace-pre-wrap break-words`}>{text}</pre>
 }
 
-const ago = (t: string | null) => (t ? `${fmtAgo(t)} ago` : 'never')
+const ago = (t: string | null) => (t ? fmtAgoWords(t) : 'never')
 
 interface ToolInfo {
   doc: string; source: string | null; returns: string | null

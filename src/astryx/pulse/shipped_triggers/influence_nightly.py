@@ -98,9 +98,14 @@ def influence_nightly(ctx):
     if at and now - at <= STALE_H * 3600:
         st["nagged"] = 0
     if say == "fail":
-        st["told"] = now
         log = _estate() / "var" / "runners" / "influence.log"
         tail = log.read_text(errors="replace")[-600:] if log.exists() else "(no log)"
+        if "cached 0 edges" in tail:
+            # nothing to measure yet (a new org: no tool calls, no merges, no goals): the run finished and had nothing
+            # to write, which is not a failure worth a wake (2026-12-04: a new company's seed was told so every 40 h)
+            st["fails"] = 0
+            return None
+        st["told"] = now
         return (f"influence compute wrote nothing ({st['fails']} failed run(s) in a row; the next try waits "
                 f"{DUE_H * 2 ** st['fails']} h). Log tail:\n{tail}")
     if say == "stale":

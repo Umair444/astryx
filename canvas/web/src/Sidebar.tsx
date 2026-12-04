@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { post, signedOut } from './api'
+import { accountName, post, signedOut } from './api'
 import { go, workspaceHref } from './nav'
 import { useStore } from './store'
 import type { Route } from './types'
@@ -13,6 +13,9 @@ export function Sidebar({ route }: { route: Route }) {
   const canvases = useStore(s => s.canvases)
   const online = useStore(s => s.online)
   const [newCanvas, setNewCanvas] = useState(false)
+  // the owner by their account (email), not a bare "Owner"; "Owner" where there is no sign-in (the key alone)
+  const [account, setAccount] = useState<string | null>(null)
+  useEffect(() => { if (me.owner) accountName().then(setAccount) }, [me.owner])
 
   async function logout() {
     await post('/logout').catch(() => {})
@@ -53,9 +56,9 @@ export function Sidebar({ route }: { route: Route }) {
       </div>
 
       <div className="border-t border-line px-3 py-3 flex items-center gap-2">
-        <Avatar name={me.owner ? 'owner' : me.wire} size={30} />
+        <Avatar name={me.owner ? 'owner' : me.wire} size={30} letter={account?.[0]} />
         <div className="flex-1 min-w-0">
-          <div className="text-sm font-medium truncate">{me.owner ? 'Owner' : me.name}</div>
+          <div className="text-sm font-medium truncate" title={account ?? undefined}>{me.owner ? account ?? 'Owner' : me.name}</div>
           <div className="text-[11px] text-fg-mute">{me.owner ? 'full access' : `${me.agents.length} agent${me.agents.length === 1 ? '' : 's'}`}</div>
         </div>
         <ThemePicker compact />

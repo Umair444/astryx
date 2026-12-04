@@ -194,6 +194,12 @@ export function fmtAgo(ts: string | null): string {
   return `${Math.round(s / 86400)}d`
 }
 
+/** fmtAgo as words: "just now", "5m ago" (never "now ago") */
+export function fmtAgoWords(ts: string | null): string {
+  const a = fmtAgo(ts)
+  return a === 'now' ? 'just now' : a === '—' ? a : `${a} ago`
+}
+
 export function fmtTokens(n: number | null | undefined): string {
   const v = n ?? 0
   if (v >= 1e9) return (v / 1e9).toFixed(1) + 'B'
