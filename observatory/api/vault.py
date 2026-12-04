@@ -69,9 +69,35 @@ def _write_runtime(d: dict) -> None:
 
 
 # ── what a key can do ────────────────────────────────────────────────────────────────────────────────────────────────
-def _usable(e: dict, harness: dict, has_value: bool, cat: dict) -> str | None:
+_ON_ARUN: dict = {"at": 0.0, "names": frozenset()}
+
+
+async def _on_arun() -> frozenset:
+    """The harnesses the runtime can run right now (the hub's rt://harnesses), read at most once a minute; none when
+    this org has no arun client. A catalog row whose `arun` name is here is ready, whatever the tmux launcher says."""
+    import time
+    if time.monotonic() - _ON_ARUN["at"] < 60:
+        return _ON_ARUN["names"]
+    names: frozenset = frozenset()
+    env = config.read_env(ESTATE / ".env")
+    if env.get("ARUN_CLIENT_TOKEN"):
+        from astryx.core import arun
+        try:
+            got = await arun.Hub(env.get("ARUN_HUB_URL") or arun.HUB_DEFAULT, env["ARUN_CLIENT_TOKEN"]).resource("rt://harnesses")
+            names = frozenset(h.get("name") for h in got or [] if isinstance(h, dict))
+        except Exception:  # noqa: BLE001 — a runtime that doesn't answer runs nothing new; the tab says not ready
+            names = frozenset()
+    _ON_ARUN.update(at=time.monotonic(), names=names)
+    return names
+
+
+def _ready(harness: dict, on_arun: frozenset) -> bool:
+    return harness.get("launcher") is True or (harness.get("arun") or "") in on_arun
+
+
+def _usable(e: dict, harness: dict, has_value: bool, cat: dict, on_arun: frozenset = frozenset()) -> str | None:
     """Why an agent on `harness` can't run on this key now, or None: it can."""
-    if not harness.get("launcher"):
+    if not _ready(harness, on_arun):
         return f"{harness['name']} isn't ready to run agents yet"
     if not C.fits(harness, e["provider"], e, cat):
         return f"{harness['name']} can't use {cat[e['provider']]['name']}"
@@ -82,8 +108,8 @@ def _usable(e: dict, harness: dict, has_value: bool, cat: dict) -> str | None:
     return None
 
 
-def _harnesses(cat: dict) -> list[dict]:
-    return [{"id": h, "name": r.get("name", h), "by": r.get("by", ""), "ready": r.get("launcher") is True,
+def _harnesses(cat: dict, on_arun: frozenset = frozenset()) -> list[dict]:
+    return [{"id": h, "name": r.get("name", h), "by": r.get("by", ""), "ready": _ready(r, on_arun),
              "why": r.get("why"), "speaks": r.get("speaks", []), "logins": r.get("logins", []),
              "signin": (r.get("signin") or {}).get("provider")} for h, r in C.harnesses().items()]
 
@@ -116,6 +142,7 @@ async def _view() -> dict:
         env, vault, rt = config.read_env(ESTATE / ".env"), V.load(ESTATE), _runtime()
         return env, vault, rt, C.providers(), C.harnesses(), RE.org_login(env)
     env, vault, rt, cat, rows, org = await asyncio.to_thread(read)
+    on = await _on_arun()
     uses = V.used_by(rt)
     energy = await _energy([n for n, e in vault.items() if e["kind"] == "login"])
     spend = await _spent([n for n, e in vault.items() if e["kind"] == "key"])
@@ -124,12 +151,12 @@ async def _view() -> dict:
         has = bool(env.get(V.PREFIX + V.slug(n)))
         keys.append({"name": n, **e, "has_value": has, "used_by": uses.get(n, []),
                      "fits": [h for h, r in rows.items() if C.fits(r, e["provider"], e, cat)],
-                     "why_not": {h: _usable(e, r, has, cat) for h, r in rows.items() if C.fits(r, e["provider"], e, cat)},
+                     "why_not": {h: _usable(e, r, has, cat, on) for h, r in rows.items() if C.fits(r, e["provider"], e, cat)},
                      "energy": energy.get(n) if e["kind"] == "login" else None,
                      "spent_today": spend.get(n, 0.0) if e["kind"] == "key" else None})
     roster = sorted(_roster()) if _roster else []
     alive = _alive() if _alive else set()
-    return {"harnesses": _harnesses(cat), "providers": cat, "keys": keys,
+    return {"harnesses": _harnesses(cat, on), "providers": cat, "keys": keys,
             "org": {"billing": org["billing"], "harness": org["cli"], "energy": energy.get(None)},
             "default": {k: v for k, v in (rt.get("*") or {}).items() if k in ("harness", "credential", "model", "effort")},
             "agents": [{"name": a, "own": a in rt, "alive": a in alive,
@@ -230,32 +257,42 @@ async def connection_put(agent: str, body: Connection, request: Request):
     if agent != "*" and agent not in (_roster() if _roster else set()):
         return _err("no such agent", 404)
     c = {k: v.strip() for k, v in body.model_dump().items() if isinstance(v, str) and v.strip()}
+    on = await _on_arun()
 
     def run():
         rows, cat, vault = C.harnesses(), C.providers(), V.load(ESTATE)
         h = c.get("harness") or "claude"
         if h not in rows:
             return _err("no such harness")
+        # a harness only the runtime starts (Codex, OpenCode, DeepSeek, Pi): the agent moves onto arun with it, one
+        # agent at a time ("everyone else" stays on a harness this host launches, so a default never moves the org)
+        on_arun = not rows[h].get("launcher") and rows[h].get("arun") in on
+        if on_arun and agent == "*":
+            return _err(f"connect agents to {rows[h].get('name', h)} one at a time: everyone else stays on Claude Code", 409)
         if c.get("credential"):
             e = vault.get(c["credential"])
             if e is None:
                 return _err("no such key")
             has = bool(config.read_env(ESTATE / ".env").get(V.PREFIX + V.slug(c["credential"])))
-            if (why := _usable(e, rows[h], has, cat)):
+            if (why := _usable(e, rows[h], has, cat, on)):
                 return _err(f"{c['credential']}: {why}", 409)
             if e["kind"] == "key" and not body.confirm_billing \
                     and V.connection(_runtime(), agent).get("credential") != c["credential"]:
                 return JSONResponse({"error": f"{c['credential']} is billed per token, up to "
                                      f"{e['cap_tokens_day']:,} tokens a day", "needs_billing": True}, status_code=409)
-        elif not rows[h].get("launcher"):
+        elif not _ready(rows[h], on):
             return _err(f"{rows[h].get('name', h)} isn't ready to run agents yet", 409)
         if c.get("model") and not C.MODEL.fullmatch(c["model"]):
             return _err("a model name is letters, digits and . _ : / @ -")
         if c.get("effort", "") not in EFFORTS:
             return _err(f"effort is one of {', '.join(e for e in EFFORTS if e)}")
         rt = _runtime()
+        if on_arun:
+            c["runtime"] = "arun"
+        # what the tab doesn't edit stays as it was: an agent already on arun (a resident, its pool) keeps its body
+        kept = {k: v for k, v in (rt.get(agent) or {}).items() if k in ("runtime", "resident", "keep", "pool", "threads")}
         if c:
-            rt[agent] = c
+            rt[agent] = {**kept, **c}
         else:
             rt.pop(agent, None)
         _write_runtime(rt)

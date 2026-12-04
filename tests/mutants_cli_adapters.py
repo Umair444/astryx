@@ -23,6 +23,6 @@ MUTANTS = {
         ('"{resume}": ["--resume", resume] if resume else []', '"{resume}": [f"--resume {resume}"] if resume else []'),
     "C6 a non-launcher row needs no why":
         ('            if not r.get("why"):\n', "            if False:\n"),
-    "C7 LAUNCHERS counts every row (gemini and codex launch)":
+    "C7 LAUNCHERS counts every row (pi and codex launch)":
         ('    return {c for c, r in rows.items() if r.get("launcher") is True}', "    return set(rows)"),
 }

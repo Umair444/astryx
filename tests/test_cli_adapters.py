@@ -16,7 +16,7 @@ charters use, and ONE argument for a value that isn't shell-safe.
      excluded), but the plugin hook, the declared mirror (A5). A planted copy of the old literal line is accused
   A5 the plugin hook (standard library only: it runs in any project and can't import astryx) mirrors the row: its
      channel flag, channel server and permission flag ARE the row's
-  A6 DERIVATION: runtime_env.CLIS and LAUNCHERS are the table's (gemini's and codex's keys declared, neither a
+  A6 DERIVATION: runtime_env.CLIS and LAUNCHERS are the table's (pi's and codex's keys declared, neither a
      launcher); a fixture table with a new CLI and key is CLIS by itself, with no code edit
   A7 a CLI with no launcher: --launch exits 3 and names its why; nothing on stdout
   A8 a table that can't launch on the wire is refused at LOAD, and --launch prints no line (rc ≠ 0): no channel flag,
@@ -206,11 +206,11 @@ def run(t):
         return json.loads(p.stdout) if p.returncode == 0 else {"err": p.stderr[-300:]}
     table = json.loads((REPO / "src/astryx/data/cli_adapters.json").read_text())["adapters"]
     got = derived()
-    check("runtime_env.CLIS is every row's credentials, LAUNCHERS every launcher row's (gemini and codex keys "
+    check("runtime_env.CLIS is every row's credentials, LAUNCHERS every launcher row's (pi and codex keys "
           "declared, neither a launcher)",
           got.get("clis") == {c: r["credentials"] for c, r in table.items()}
           and got.get("launchers") == sorted(c for c, r in table.items() if r.get("launcher") is True)
-          and "gemini" in got.get("clis", {}) and "codex" in got.get("clis", {}) and got.get("launchers") == ["claude"],
+          and "pi" in got.get("clis", {}) and "codex" in got.get("clis", {}) and got.get("launchers") == ["claude"],
           str(got)[:300])
     fx = json.loads(json.dumps(table))
     fx["fxcli"] = {"launcher": False, "why": "fx: not built", "credentials": {"subscription": [], "metered": ["FX_CLI_KEY"]}}
@@ -242,7 +242,7 @@ def run(t):
     broken("no {mcp}", lambda b: b["claude"]["launch"].remove("{mcp}"))
     broken("a permission flag without {perm}", lambda b: b["claude"]["launch"].remove("{perm}"))
     broken("credentials malformed", lambda b: b["claude"]["credentials"].pop("metered"))
-    broken("a non-launcher with no why", lambda b: b["gemini"].pop("why"))
+    broken("a non-launcher with no why", lambda b: b["pi"].pop("why"))
 
 
 if __name__ == "__main__":
