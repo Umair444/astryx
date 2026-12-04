@@ -108,6 +108,9 @@ export function CogProvider({ children, chooser }: { children: ReactNode; choose
   // orgs: the viewer's choice, as before (a door only routes requests that name none; it never hides the building).
   const only = cog.cog && cog.orgs.length === 1 ? cog.orgs[0].org : null
   if (only && chosenOrg() !== only) setOrg(only)
+  // the address names a room (/o/<org>/): that is the choice, when it is one of this viewer's
+  const named = location.pathname.match(/^\/o\/([^/]+)\//)?.[1]
+  if (named && cog.orgs.some(o => o.org === named) && chosenOrg() !== named) setOrg(named)
   const pick = chosenOrg()
   const choosing = cog.cog && !cog.orgs.some(o => o.org === pick)
   const base = cog.cog ? cog.orgs.find(o => o.org === pick)?.base : undefined

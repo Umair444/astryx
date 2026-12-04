@@ -708,6 +708,17 @@ async def me(request: Request):
                         headers={"cache-control": "no-store"})
 
 
+async def _key_owns(key: str, r: dict) -> bool:
+    """Whether org r's backend calls the holder of this owner key its owner (its own OBS_KEY, checked there)."""
+    if r["port"] is None:
+        return False
+    try:
+        resp = await client().get(f"http://127.0.0.1:{r['port']}/api/whoami", timeout=3, headers={"x-obs-key": key})
+        return resp.status_code == 200 and resp.json().get("owner") is True
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
+
+
 async def _role_in(a: "_Auth", who: str, r: dict) -> str | None:
     """The role `who` holds in org r, as THAT org's backend answers (its members table, asked with a token for it)."""
     if r["port"] is None:
@@ -1757,6 +1768,11 @@ async def cog(request: Request):
     rs = rooms()
     roles = await asyncio.gather(*(_role_in(a, who, r) for r in rs)) if who and a else [None] * len(rs)
     mine = [r for r, role in zip(rs, roles) if role]
+    # the owner key is a door of its own (the front holds none): each org's backend judges the key it was handed, and
+    # the orgs that call its holder their owner are theirs too, signed in or not
+    if (k := request.headers.get("x-obs-key", "")):
+        owned = await asyncio.gather(*(_key_owns(k, r) for r in rs))
+        mine = [r for r, role, own in zip(rs, roles, owned) if role or own]
     door = default()
     return {"cog": True, "home": None, "door": door if any(r["org"] == door for r in mine) else None,
             "signup": bool(a and a.signup and a.dsn), "signin": methods(a), "orgs": [{k: r[k] for k in ("org", "name", "base")} for r in mine]}
