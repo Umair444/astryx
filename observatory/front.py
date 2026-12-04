@@ -1464,7 +1464,7 @@ async def cog_settings_put(request: Request):
     after = [st.would_be(k, j[k]) if k in j else st.get(k) for k in SIGNIN_KEYS]
     if not any(after):
         return _json({"errors": {"ASTRYX_SIGNIN_PASSWORD": "keep at least one way to sign in on"}}, 400)
-    model_was = st.get("ASTRYX_DEFAULT_MODEL")
+    model_was, sleep_was = st.get("ASTRYX_DEFAULT_MODEL"), st.get("ASTRYX_AGENT_SLEEP_MIN")
     try:
         errors = await a.db(st.put, j, n)
     except Exception:  # noqa: BLE001
@@ -1476,10 +1476,15 @@ async def cog_settings_put(request: Request):
         if model != model_was:            # every company's agents move onto it, one company at a time
             _MODEL_MOVES.add(t := asyncio.create_task(a.life.set_model(model)))
             t.add_done_callback(_MODEL_MOVES.discard)
+    if "ASTRYX_AGENT_SLEEP_MIN" in j:
+        mins = cogsettings.SPEC["ASTRYX_AGENT_SLEEP_MIN"][0](j["ASTRYX_AGENT_SLEEP_MIN"])
+        if mins != sleep_was:             # every company's agents take the new rest, one company at a time
+            _MODEL_MOVES.add(t := asyncio.create_task(a.life.set_keep(mins)))
+            t.add_done_callback(_MODEL_MOVES.discard)
     return _json(_settings_view(a))
 
 
-_MODEL_MOVES: set = set()    # the default-model moves in flight (held, so a task is never collected mid-way)
+_MODEL_MOVES: set = set()    # the default-model and agent-rest moves in flight (held, so a task is never collected mid-way)
 
 
 @app.post("/auth/cog/allowed")

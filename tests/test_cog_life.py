@@ -6,7 +6,8 @@ create, puts the company in a registry whose ports are this test's listening soc
   L1 CREATE: a row at once (creating, its key u<uid>-xxxxx), the tool's create in the background on the SHARED login
      (stdin), then running; a second create for the same account returns the same company; a refused create is
      `failed` with the tool's words, and creating again replaces it
-  L2 STATE: agents at their desks only with a session and a process WARM_S old; staff from arun; pages from the ports
+  L2 STATE: an agent with a process is at its desk only with a session and the process WARM_S old; one with no
+     process is resting, at its desk too (awake counts processes); staff from arun; pages from the ports
   L3 WAKE: a paused company with its pages up: `start` only (no new login); one whose pages are down: `login` first;
      a full cog (max awake) refuses with 'full'; a capped one with 'tokens_out'
   L4 OWN LOGIN: saved sealed; the next wake hands the tool the OWN token and the row says own; removing it, shared again
@@ -14,7 +15,9 @@ create, puts the company in a registry whose ports are this test's listening soc
      tokens; turns spent on the own login are own_tokens, outside the cap
   L6 REAP: idle past IDLE_MIN → paused; paused past SHUTDOWN_HOURS → stopped; unvisited past EXPIRE_DAYS → removed
      (the tool's delete, the row gone); a super admin's company is never idle-paused or removed; a company whose
-     services are not up → stopped
+     services are not up → stopped. Only the owner's visits count: an agent's recent turn (a heartbeat) doesn't keep it
+     awake, but a turn in progress holds the pause
+  L7 REST: the agent-rest setting goes to the tool as arun's keep (minutes → seconds, 0 → forever), every company
 Exit 0 · 1 · 77 (no database).
 """
 import asyncio
@@ -40,7 +43,8 @@ CREATE SCHEMA IF NOT EXISTS rt;
 CREATE TABLE rt.agent (tenant text, name text, model text, pool text, stopped_at timestamptz, session_id text);
 CREATE TABLE rt.proc (tenant text, pool text, started_at timestamptz);
 CREATE TABLE rt.turn (tenant text, started_at timestamptz DEFAULT now(), tokens_in bigint DEFAULT 0,
-                      tokens_cached bigint DEFAULT 0, tokens_out bigint DEFAULT 0);
+                      tokens_cached bigint DEFAULT 0, tokens_out bigint DEFAULT 0,
+                      ended_at timestamptz DEFAULT now(), lease_until timestamptz);
 """
 
 TOOL = r'''#!/usr/bin/env python3
@@ -138,7 +142,13 @@ async def run(store: str, arun_dsn: str, t: Path):
                 " (%s,'p3',now() - interval '1 s')", key, key, key)
     s = await life.state(await db(cog_life.of_key, key))
     check("at their desks: a session AND a process WARM_S old (1 of 3)", s.get("agents") == 3 and s.get("live") == 1
-          and [x["name"] for x in s["staff"]] == ["memory", "scout", "seed"] and s["pages"] is True, s)
+          and s.get("awake") == 3 and [x["name"] for x in s["staff"]] == ["memory", "scout", "seed"]
+          and s["pages"] is True, s)
+    await a_sql("DELETE FROM rt.proc WHERE tenant = %s AND pool = 'p3'", key)
+    s = await life.state(await db(cog_life.of_key, key))
+    check("scout resting (no process): at its desk, not awake (2 of 3 live, 2 awake)", s.get("live") == 2
+          and s.get("awake") == 2, s)
+    await a_sql("INSERT INTO rt.proc VALUES (%s,'p3',now() - interval '1 s')", key)
 
     print("L3 WAKE")
     await life.pause(key, "idle")
@@ -211,9 +221,15 @@ async def run(store: str, arun_dsn: str, t: Path):
     await conn.execute("UPDATE org_life SET login = 'shared', tokens = 0, own_tokens = 0, state = 'running', "
                        "last_seen = now() - interval '2 hours' WHERE key = %s", (key,))
     await a_sql("DELETE FROM rt.turn WHERE tenant = %s", key)
+    await a_sql("INSERT INTO rt.turn (tenant, started_at, ended_at, lease_until) VALUES "
+                "(%s, now() - interval '3 min', NULL, now() + interval '1 min')", key)
     running.write_text(f"{key}\n{k3}\n")
+    await life.reap()
+    check("idle, but a turn in progress: not paused", (await db(cog_life.of_key, key))["state"] == "running")
+    await a_sql("UPDATE rt.turn SET ended_at = now(), started_at = now() - interval '1 min' WHERE tenant = %s", key)
     out = await life.reap()
-    check("idle past 30 min: paused", (await db(cog_life.of_key, key))["state"] == "paused" and out["paused"] >= 1, out)
+    check("idle past 30 min, a heartbeat turn a minute ago: paused all the same",
+          (await db(cog_life.of_key, key))["state"] == "paused" and out["paused"] >= 1, out)
     await conn.execute("UPDATE org_life SET last_seen = now() - interval '7 hours' WHERE key = %s", (key,))
     await life.reap()
     check("paused past 6 h: stopped", (await db(cog_life.of_key, key))["state"] == "stopped")
@@ -229,6 +245,16 @@ async def run(store: str, arun_dsn: str, t: Path):
     running.write_text("")
     await life.reap()
     check("services not up: stopped", (await db(cog_life.of_key, k3))["state"] == "stopped")
+
+    print("L7 REST")
+    n = len(calls())
+    await life.set_keep(20, gap_s=0)
+    await life.set_keep(0, gap_s=0)
+    got = [x["args"] for x in calls()[n:]]
+    check("20 min → keep 1200; 0 → forever; to every company", ["keep", k3, "1200"] in got
+          and ["keep", k3, "forever"] in got, got)
+    check("keep_of", cog_life.keep_of(15) == "900" and cog_life.keep_of(0) == "forever" and cog_life.keep_of(None)
+          == "forever")
     await conn.close()
     for s in socks:
         s.close()

@@ -320,7 +320,7 @@ export function signinReason(): string | null {
    has no playground companies; the caller then stays out of the way. */
 export interface Company {
   key?: string; name?: string; state: 'none' | 'creating' | 'running' | 'paused' | 'stopped' | 'failed'
-  stop_reason?: string | null; note?: string | null; pct?: number; agents?: number; live?: number
+  stop_reason?: string | null; note?: string | null; pct?: number; agents?: number; live?: number; awake?: number
   staff?: { name: string; model: string }[]; pages?: boolean; tokens?: number; cap?: number; tokens_out?: boolean
   login?: 'own' | 'shared'; idle_min?: number; refused?: 'full' | 'tokens_out' | 'busy'
 }

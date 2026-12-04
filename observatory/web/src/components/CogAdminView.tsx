@@ -185,10 +185,11 @@ function PlaygroundSection({ view, onSaved }: { view: View; onSaved: (v: View) =
       ]} />
     <div className="mt-10" />
     <SettingsForm view={view} onSaved={onSaved} title="Agents"
-      intro="The model every company's agents run on, unless an agent's own charter names one. Changing it moves every company over, one at a time; each one's agents take about half a minute to wake on the new model."
+      intro="The model every company's agents run on, unless an agent's own charter names one, and how soon an idle agent rests. Changing either moves every company over, one at a time; each one's agents take about half a minute to wake again."
       fields={[
         { key: 'ASTRYX_DEFAULT_MODEL', label: 'Default model', kind: 'choice', help: 'The newest model of that family the agents runtime has installed.',
           options: [{ value: 'sonnet', label: 'Sonnet' }, { value: 'opus', label: 'Opus' }, { value: 'haiku', label: 'Haiku' }] },
+        { key: 'ASTRYX_AGENT_SLEEP_MIN', label: 'Agents rest after idle', kind: 'int', unit: 'minutes', help: 'An agent with nothing to do lets go of its memory; its next message wakes it in a few seconds, where it left off. 0: never rest.' },
       ]} />
   </>)
 }

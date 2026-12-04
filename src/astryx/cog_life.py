@@ -149,16 +149,19 @@ class Arun:
                         raise
 
     async def warm(self, key: str, warm_s: float) -> dict:
-        """{agents, live, stopped}: its agents on arun, how many are at their desks, whether all are held down.
-        arun records no "warm" moment: an agent counts as at its desk once it has a process, a session (a NEW one's id
-        is written only when its warm finishes) and that process is warm_s old (a woken agent resumes its session)."""
+        """{agents, live, awake, stopped}: its agents on arun; how many are at their desks (`live`: not held down and
+        not mid-arrival); how many hold a process (`awake`); whether all are held down. A resting agent (no process:
+        its idle one let go, ASTRYX_AGENT_SLEEP_MIN) is at its desk: its next message wakes it on its session in
+        seconds. One with a process is arriving until it has a session (a NEW one's id is written only when its warm
+        finishes) and the process is warm_s old (arun records no "warm" moment; a woken one resumes its session)."""
         rows = await self.q(
             "SELECT a.stopped_at IS NOT NULL, a.session_id IS NOT NULL, extract(epoch FROM now() - p.started_at)"
             " FROM rt.agent a LEFT JOIN (SELECT pool, min(started_at) AS started_at FROM rt.proc WHERE tenant = %s"
             " GROUP BY pool) p ON p.pool = a.pool WHERE a.tenant = %s", key, key)
         n = len(rows)
-        live = sum(1 for down, sess, age in rows if not down and sess and age is not None and float(age) >= warm_s)
-        return {"agents": n, "live": live, "stopped": n > 0 and all(r[0] for r in rows)}
+        live = sum(1 for down, sess, age in rows if not down and (age is None or (sess and float(age) >= warm_s)))
+        awake = sum(1 for down, _, age in rows if not down and age is not None)
+        return {"agents": n, "live": live, "awake": awake, "stopped": n > 0 and all(r[0] for r in rows)}
 
     async def staff(self, key: str) -> list[dict]:
         return [{"name": r[0], "model": r[1]} for r in
@@ -171,8 +174,10 @@ class Arun:
         i, c, o = (int(x) for x in r[0])
         return i + c // 10 + o
 
-    async def last_turn(self, key: str):
-        return (await self.q("SELECT max(started_at) FROM rt.turn WHERE tenant = %s", key))[0][0]
+    async def turning(self, key: str) -> bool:
+        """An agent of it is mid-turn now (a lease still held)."""
+        return bool((await self.q("SELECT count(*) FROM rt.turn WHERE tenant = %s AND ended_at IS NULL"
+                                  " AND lease_until > now()", key))[0][0])
 
 
 # ---------------------------------------------------------------- the record (the cog store's org_life)
@@ -288,7 +293,8 @@ class Life:
                     mfile = f.name
                 os.chmod(mfile, 0o644)
             model = str(self.st.get("ASTRYX_DEFAULT_MODEL") or "")
-            await tool("create", key, email, str(BUDGET), oname, mfile or "", model, stdin=token)
+            await tool("create", key, email, str(BUDGET), oname, mfile or "", model,
+                       keep_of(self.st.get("ASTRYX_AGENT_SLEEP_MIN")), stdin=token)
             await self.db(set_state, key, "running", None, {"boot_at": _now(), "boot_kind": "fresh", "login": used})
         except Exception as e:  # noqa: BLE001 — named on the row and in the journal; the person can try again
             print(f"cog_life: creating {key} failed: {e}", file=sys.stderr)
@@ -337,13 +343,20 @@ class Life:
     async def set_model(self, model: str, gap_s: float = 10) -> None:
         """The super admin's default model, onto every company in turn. Each running one restarts its arun bridge (its
         agents re-warm on the model); `gap_s` apart, so arun never holds two sets of one company's processes at once."""
+        await self._each("model", model, gap_s)
+
+    async def set_keep(self, minutes: int, gap_s: float = 10) -> None:
+        """The super admin's agent rest (ASTRYX_AGENT_SLEEP_MIN), onto every company in turn, as set_model."""
+        await self._each("keep", keep_of(minutes), gap_s)
+
+    async def _each(self, cmd: str, value: str, gap_s: float) -> None:
         for r in await self.db(every):
             if r["state"] in ("creating", "failed"):
                 continue
             try:
-                await tool("model", r["key"], model, timeout=120)
+                await tool(cmd, r["key"], value, timeout=120)
             except LifeError as e:
-                print(f"cog_life: model {r['key']}: {e}", file=sys.stderr)
+                print(f"cog_life: {cmd} {r['key']}: {e}", file=sys.stderr)
             await asyncio.sleep(gap_s)
 
     async def remove(self, key: str) -> None:
@@ -398,9 +411,16 @@ class Life:
                     print(f"cog_life: pausing {row['key']} at its cap: {e}", file=sys.stderr)
         return n
 
+    async def _turning(self, key: str) -> bool:
+        try:
+            return await self.arun.turning(key)
+        except Exception:  # noqa: BLE001 — arun unreachable: never pause blind
+            return True
+
     async def reap(self) -> dict:
         """Idle running → paused; paused past SHUTDOWN_HOURS → stopped; unvisited past EXPIRE_DAYS → removed (never a
-        super admin's); one whose services died → stopped. Activity is a visit (last_seen) or an agent's turn."""
+        super admin's); one whose services died → stopped. Activity is the owner's (a visit or a message: last_seen); the
+        agents' own turns are not (a heartbeat every 30 min would keep it awake for ever), but none pauses mid-turn."""
         idle, hours, days = (self.st.get(k) for k in ("ASTRYX_PLAYGROUND_IDLE_MIN", "ASTRYX_PLAYGROUND_SHUTDOWN_HOURS",
                                                          "ASTRYX_PLAYGROUND_EXPIRE_DAYS"))
         out = {"paused": 0, "stopped": 0, "removed": 0}
@@ -413,12 +433,7 @@ class Life:
             key = row["key"]
             if key in self.busy or row["state"] in ("creating", "failed"):
                 continue
-            try:
-                turn = await self.arun.last_turn(key)
-            except Exception:  # noqa: BLE001
-                turn = None
-            last = max(t for t in (row["last_seen"], turn) if t is not None)
-            quiet = (now - last).total_seconds()
+            quiet = (now - (row["last_seen"] or row["created"])).total_seconds()
             try:
                 if days and not row["cog_admin"] and quiet > days * 86400:
                     await self.remove(key)
@@ -426,7 +441,8 @@ class Life:
                 elif row["state"] in ("running", "paused") and key not in up:
                     await self.db(set_state, key, "stopped", row["stop_reason"] or "died")
                     out["stopped"] += 1
-                elif row["state"] == "running" and not row["cog_admin"] and quiet > idle * 60:
+                elif row["state"] == "running" and not row["cog_admin"] and quiet > idle * 60 \
+                        and not await self._turning(key):
                     await self.pause(key, "idle")
                     out["paused"] += 1
                 elif row["state"] == "paused" and quiet > hours * 3600:
@@ -435,6 +451,12 @@ class Life:
             except LifeError as e:
                 print(f"cog_life: reaping {key}: {e}", file=sys.stderr)
         return out
+
+
+def keep_of(minutes) -> str:
+    """An agent-rest setting (minutes, 0 = never) as a resident's arun keep (arun.py RESIDENT_KEEP)."""
+    m = int(minutes or 0)
+    return str(m * 60) if m > 0 else "forever"
 
 
 def _now():

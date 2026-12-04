@@ -70,6 +70,9 @@ SPEC: dict[str, tuple] = {
     "ASTRYX_PLAYGROUND_WARM_S": (_int(0, 600), 15, False),
     # the model every company's agents run on, unless an agent's charter names its own (Model:)
     "ASTRYX_DEFAULT_MODEL": (_model, "opus", False),
+    # an idle agent's process is let go after this many minutes (0: never); its next message wakes it on its session
+    # in seconds. Each warm agent holds ~0.5 GB of arun's memory, so resting agents are what lets companies fit.
+    "ASTRYX_AGENT_SLEEP_MIN": (_int(0, 1440), 15, False),
     # sign-up and sign-in
     "ASTRYX_COG_SIGNUP": (_bool, False, False),
     "ASTRYX_COG_SIGNUP_DAILY": (_int(0, 100000), 20, False),

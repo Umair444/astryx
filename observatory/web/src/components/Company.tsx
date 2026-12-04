@@ -153,7 +153,7 @@ export default function CompanyScreen() {
         <a href="#/chat" className="text-[13px] text-ink-mute hover:text-ink" onClick={(e) => { e.preventDefault(); enter(c) }}>← Back to the chat</a>
         <h1 className="mt-4 text-[28px] sm:text-[32px] font-semibold tracking-[-0.02em]">{c.name || 'Your company'}</h1>
         <p className="mt-1.5 text-[14px] text-ink-dim">
-          {c.state === 'running' ? `Awake${c.agents ? ` · ${c.live ?? 0} of ${c.agents} at their desks` : ''}.`
+          {c.state === 'running' ? `Awake${c.agents ? ` · ${c.live ?? 0} of ${c.agents} at their desks${c.awake !== undefined && c.awake < (c.live ?? 0) ? `, ${(c.live ?? 0) - c.awake} resting until there\u2019s work` : ''}` : ''}.`
             : c.state === 'creating' ? 'Being set up.' : `${c.state === 'paused' ? 'Paused' : 'Shut down'}. ${WHY[c.stop_reason ?? ''] ?? ''}`}
           {c.state === 'running' && c.idle_min ? ` It pauses after ${c.idle_min} minutes without you, and wakes when you open it.` : ''}
         </p>
