@@ -502,6 +502,12 @@ a.auth-chip { padding: 0 12px; }
 .ta-tip { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--t-line); border-radius: 12px; min-height: 84px; }
 .ta-tip h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
 .ta-tip p { color: var(--t-dim); }
+.ta-opt { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--t-mute); }
+.ta-chans { margin: 10px 0 0; display: grid; gap: 6px; }
+.ta-chans li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.ta-chans li > span { flex: 1; display: flex; align-items: baseline; gap: 6px; }
+.ta-chans i { font-style: normal; font-size: 11px; color: var(--t-accent2); }
+.ta-chans .ta-btn { padding: 4px 12px; font-size: 12.5px; }
 .ta-foot { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
 .ta-dots { display: flex; gap: 5px; margin-right: auto; }
 .ta-dots button { width: 7px; height: 7px; padding: 0; border-radius: 50%; background: var(--t-line2); }

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { company } from '../auth'
 import type { Company } from '../auth'
 import { chosenOrg } from '../cog'
+import { ApiError, apiSend } from '../api'
+import { PluginSetup } from './PluginsView'
+import type { CatalogEntry } from './PluginsView'
 
 /* THE TEAM IS ARRIVING (playground mode). A company opens in its chat as soon as its pages answer, while its agents
    are still warming (~15 s on arun); this covers that wait with "n of N at their desks", the staff on a first visit,
@@ -10,6 +13,9 @@ import { chosenOrg } from '../cog'
      - tells the site the owner is here (a click, a key, a scroll: at most once a minute), so the idle pause counts real
        use of the chat,
      - says so when the free tokens are used up.
+   On a first visit it also offers to CONNECT A CHANNEL (optional): the site's recommended channel plugins this company
+   may install (/api/plugins/catalog), one installed and set up right here (its settings, turning it on, its pairing:
+   PluginsView's PluginSetup). Skipped, it waits on the Plugins page.
    It stays out of the way on any page that isn't the viewer's own playground company (/auth/org/state: 404, none, or
    another org's key). */
 
@@ -44,6 +50,11 @@ export default function TeamArriving() {
   const [full, setFull] = useState(false)
   const [tip, setTip] = useState(0)
   const [first] = useState(() => !store.get(firstKey))
+  const [chans, setChans] = useState<CatalogEntry[]>([])
+  const [setup, setSetup] = useState<string | null>(null)
+  const [chanSaid, setChanSaid] = useState<string | null>(null)
+  const settingUp = useRef(false)
+  settingUp.current = setup !== null
   const polling = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const goRef = useRef<HTMLButtonElement>(null)
@@ -79,7 +90,7 @@ export default function TeamArriving() {
     if (s.state === 'running' && (s.agents ?? 0) > 0 && (s.live ?? 0) >= (s.agents ?? 0)) {
       setWaking(false)
       polling.current = false
-      setTimeout(() => setOpen(false), 1400)
+      setTimeout(() => { if (!settingUp.current) setOpen(false) }, 1400)
       return
     }
     if (s.state === 'creating' || s.state === 'running') {
@@ -119,6 +130,18 @@ export default function TeamArriving() {
     return () => clearTimeout(t)
   }, [open, tip])
   useEffect(() => { if (open) setTimeout(() => goRef.current?.focus(), 50) }, [open])
+  // a first visit: the recommended channels this company may install (none, or no catalog: the step isn't shown)
+  useEffect(() => {
+    if (!open || !first) return
+    apiSend<{ plugins: CatalogEntry[] }>('GET', '/plugins/catalog')
+      .then((r) => setChans(r.plugins.filter((p) => p.kind === 'channel' && p.recommended && !p.blocked && !p.installed).slice(0, 3)))
+      .catch(() => setChans([]))
+  }, [open, first])
+  async function connect(id: string) {
+    setChanSaid(null)
+    try { await apiSend('POST', '/plugins/install', { id }); setSetup(id) }
+    catch (e) { setChanSaid(e instanceof ApiError ? e.message : "Couldn't install it.") }
+  }
   useEffect(() => {
     if (!open) return
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
@@ -162,6 +185,19 @@ export default function TeamArriving() {
             {staff.map((a) => <li key={a}><b>{a}</b><span>{ROLES[a] ?? 'on your staff'}</span></li>)}
           </ul>
         )}
+        {setup ? (
+          <div className="ta-tip"><PluginSetup id={setup} onDone={() => { setSetup(null); setChans((cs) => cs.filter((c) => c.id !== setup)) }} /></div>
+        ) : chans.length > 0 ? (
+          <div className="ta-tip">
+            <h3>Connect a channel <span className="ta-opt">optional</span></h3>
+            <p>Reach your company from an app you already use. You can do this later on the Plugins page.</p>
+            <ul className="ta-chans">
+              {chans.map((p) => <li key={p.id}><span><b>{p.name}</b>{p.verified ? <i>verified</i> : null}</span>
+                <button type="button" className="ta-btn" onClick={() => connect(p.id)}>Connect</button></li>)}
+            </ul>
+            {chanSaid && <p role="status">{chanSaid}</p>}
+          </div>
+        ) : null}
         <div className="ta-tip" aria-live="polite"><h3>{TIPS[tip].h}</h3><p>{TIPS[tip].p}</p></div>
         <div className="ta-foot">
           <div className="ta-dots">

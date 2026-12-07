@@ -24,8 +24,8 @@ interface Installed {
   settings: Record<string, unknown>; secrets: Record<string, { set: boolean; last4: string }>; missing: string[]
   state?: SetupState
 }
-interface CatalogEntry {
-  id: string; name: string; publisher: string; description: string; runtime: string; verified: boolean
+export interface CatalogEntry {
+  id: string; kind: string; name: string; publisher: string; description: string; runtime: string; verified: boolean
   recommended: boolean; latest: string; channel: string; settings: Setting[]; setup: string
   permissions: { hosts?: string[]; webhook?: boolean }; installed: string | null; update: boolean; blocked: string | null
 }
@@ -411,5 +411,56 @@ function Sideload({ busy, act }: { busy: string | null; act: Act }) {
           className="rounded-lg border border-line bg-deck-3 px-3.5 py-1.5 text-ink hover:border-line-2 disabled:opacity-40">Install</button></div>
       </div>
     </details>
+  )
+}
+
+/* ONE PLUGIN'S SETUP, on its own: its settings, turning it on, and its pairing, for a place outside this page (the
+   team-arriving modal's "Connect a channel" step). The same parts the detail page uses. */
+export function PluginSetup({ id, onDone }: { id: string; onDone: () => void }) {
+  const [inst, setInst] = useState<Installed | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [said, setSaid] = useState<string | null>(null)
+  const load = useCallback(async () => {
+    try {
+      const m = await apiSend<{ plugins: Installed[] }>('GET', '/plugins')
+      setInst(m.plugins.find((p) => p.id === id) ?? null)
+    } catch (e) { setSaid(errText(e, "Couldn't read the plugin.")) }
+  }, [id])
+  useEffect(() => { load() }, [load])
+  const settling = inst?.enabled && inst.state?.state !== 'ready'
+  useEffect(() => {
+    if (!settling) return
+    const t = setInterval(load, 3000)
+    return () => clearInterval(t)
+  }, [settling, load])
+  const act: Act = async (pid, what, fn, done) => {
+    setBusy(pid + what); setSaid(null)
+    let ok = false
+    try { await fn(); ok = true; if (done) setSaid(done); await load() } catch (e) { setSaid(errText(e, 'That didn\'t work.')) }
+    setBusy(null)
+    return ok
+  }
+  if (!inst) return <p className="text-[13px] text-ink-mute">{said ?? 'Installing…'}</p>
+  const ready = inst.enabled && inst.state?.state === 'ready'
+  return (
+    <div className="flex flex-col gap-3 text-left">
+      <div className="flex items-center gap-2.5">
+        <Monogram name={inst.manifest.name} />
+        <div className="min-w-0 flex-1 text-[14px] font-medium text-ink">{inst.manifest.name}</div>
+        <StatePill s={inst.enabled ? inst.state : { state: 'disabled' }} />
+      </div>
+      {!inst.enabled && (inst.manifest.settings?.length ?? 0) > 0 && <SettingsForm inst={inst} busy={busy} act={act} />}
+      {inst.enabled && inst.state && <Pairing s={inst.state} />}
+      {said && <p role="status" className="text-[12.5px] text-ink-dim">{said}</p>}
+      <div className="flex items-center gap-2">
+        {!inst.enabled && (
+          <Action disabled={busy !== null || inst.missing.length > 0}
+            onClick={() => act(id, 'enable', () => apiSend('POST', `/plugins/${id}/enable`, { on: true }))}>
+            {busy === id + 'enable' ? 'Turning on…' : 'Turn on'}</Action>
+        )}
+        <button type="button" onClick={onDone} className="ml-auto text-[13px] text-ink-mute hover:text-ink">
+          {ready ? 'Done' : 'Finish later on the Plugins page'}</button>
+      </div>
+    </div>
   )
 }
