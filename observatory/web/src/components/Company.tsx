@@ -51,7 +51,9 @@ export function CompanyGate({ me, fallback }: { me: Me; fallback: ReactNode }) {
       if (!r.data) { t = setTimeout(tick, 3000); return }
       setC(r.data)
       if (r.data.state === 'paused' || r.data.state === 'stopped') {
-        if (r.data.tokens_out) { enter(r.data); return }      // its pages are up; the chat says what to do
+        // out of free tokens: a paused company's pages are still up and its chat says what to do; a shut-down one has no
+        // chat to open (entering it only reloads back here, a loop), so this screen says it and points to the way on
+        if (r.data.tokens_out) { if (r.data.pages) enter(r.data); return }
         const w = await company('wake')
         if (!live) return
         if (w.data?.refused === 'full') { setError('The site is full right now: every seat is taken. Try again in a few minutes.'); t = setTimeout(tick, 15000); return }
@@ -86,6 +88,13 @@ export function CompanyGate({ me, fallback }: { me: Me; fallback: ReactNode }) {
         {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
         <button type="submit" disabled={busy} className="auth-primary w-full">{busy ? 'Starting…' : 'Make my company'}</button>
       </form>
+    </Frame>
+  )
+  if (c.tokens_out && !c.pages) return (
+    <Frame title="Its free tokens are used up"
+      lede={<>Your company used its {c.cap ? fmt(c.cap) : ''} free tokens and was shut down. Nothing it made is lost.
+        Add your own Claude login and it wakes on your subscription.</>}>
+      <button className="auth-primary w-full" onClick={() => { location.hash = '#/company'; location.reload() }}>Add my Claude login</button>
     </Frame>
   )
   const pct = c.state === 'creating' ? Math.max(4, c.pct ?? 0) : 96
