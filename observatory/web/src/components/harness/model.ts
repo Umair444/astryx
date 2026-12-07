@@ -41,7 +41,7 @@ export const keyOf = (s: State, c: Connection) => s.keys.find((k) => k.name === 
 
 /** The org's own login, in words: what an agent with no key of its own runs on. */
 export const orgWord = (s: State) =>
-  s.org.billing === 'subscription' ? 'Shared Claude login' : s.org.billing === 'metered' ? 'Shared API key' : "This machine's login"
+  s.org.billing === 'subscription' ? 'Company Claude login' : s.org.billing === 'metered' ? 'Company API key' : "This machine's login"
 
 /** How much of a login's limits is left, the tighter window first ("54% left"), or null when unread. */
 export function left(e: Energy | null): { pct: number; window: string; reset: string | null } | null {
