@@ -98,7 +98,8 @@ class Invalid(ValueError):
     pass
 
 
-def install(m: dict, *, endpoint: str = "", source: str = "", base: Path | None = None) -> dict:
+def install(m: dict, *, endpoint: str = "", source: str = "", base: Path | None = None,
+            extra: dict | None = None) -> dict:
     """Install (or update in place) plugin manifest `m`: validated first, a fresh token on first install, its settings
     kept across an update. Returns the installed entry."""
     errs = M.validate(m)
@@ -112,6 +113,7 @@ def install(m: dict, *, endpoint: str = "", source: str = "", base: Path | None 
              "enabled": (old or {}).get("enabled", False), "endpoint": endpoint or (old or {}).get("endpoint", ""),
              "settings": {k: v for k, v in ((old or {}).get("settings") or {}).items() if k in keys},
              "installed": (old or {}).get("installed") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    entry.update(extra or {})                      # the market's own facts (verified), in the same write
     (b / m["id"] / "data").mkdir(parents=True, exist_ok=True)
     sec = secrets(m["id"], b)
     if not sec.get("token"):
@@ -120,6 +122,12 @@ def install(m: dict, *, endpoint: str = "", source: str = "", base: Path | None 
     _write(b / m["id"] / "secrets.json", sec, 0o600)
     _save([r for r in rows if r["id"] != m["id"]] + [entry], b)
     return entry
+
+
+def put(entry: dict, base: Path | None = None) -> None:
+    """Put an entry back exactly as it was (the market's undo of an update whose container would not start)."""
+    b = base or root()
+    _save([r for r in read(b) if r["id"] != entry["id"]] + [entry], b)
 
 
 def uninstall(pid: str, base: Path | None = None) -> bool:
@@ -201,7 +209,7 @@ def missing(entry: dict, base: Path | None = None) -> list[str]:
 def public(entry: dict, base: Path | None = None) -> dict:
     """What the API shows: the entry, each secret setting only as set/unset and its last four characters."""
     sec = secrets(entry["id"], base).get("settings") or {}
-    return {**entry, "secrets": {k: {"set": bool(sec.get(k)), "last4": str(sec.get(k, ""))[-4:] if sec.get(k) else ""}
+    return {**entry, "secrets": {k: {"set": bool(sec.get(k)), "last4": str(sec[k])[-4:] if len(str(sec.get(k) or "")) >= 12 else ""}
                                  for k in M.secret_keys(entry["manifest"])},
             "missing": missing(entry, base)}
 

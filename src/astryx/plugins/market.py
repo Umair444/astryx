@@ -14,6 +14,8 @@ Functions here are synchronous (they fetch, unpack and call the root tool); the 
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import shutil
 import subprocess
 import tempfile
@@ -39,7 +41,10 @@ class CogRunner(Runner):
         self.key = key
 
     def _tool(self, *args: str) -> None:
-        r = subprocess.run(["sudo", "-n", ROOT_TOOL, "plugin", *args], capture_output=True, text=True, timeout=600)
+        try:
+            r = subprocess.run(["sudo", "-n", ROOT_TOOL, "plugin", *args], capture_output=True, text=True, timeout=600)
+        except (subprocess.SubprocessError, OSError) as e:
+            raise C.Refused(f"the root tool did not answer ({type(e).__name__})")
         if r.returncode != 0:
             raise C.Refused((r.stderr or r.stdout or "the root tool refused").strip().splitlines()[-1][:300])
 
@@ -60,11 +65,14 @@ class LocalRunner(Runner):
     def up(self, entry: dict) -> None:
         try:
             runtime.container_up(self.key, entry, self.base)
-        except (subprocess.CalledProcessError, OSError) as e:
+        except (subprocess.SubprocessError, OSError) as e:
             raise C.Refused(f"docker refused: {(getattr(e, 'stderr', '') or str(e)).strip()[:300]}")
 
     def down(self, pid: str) -> None:
-        runtime.container_down(self.key, pid)
+        try:
+            runtime.container_down(self.key, pid)
+        except (subprocess.SubprocessError, OSError) as e:
+            raise C.Refused(f"docker did not answer ({type(e).__name__})")
 
 
 def runner() -> Runner:
@@ -93,10 +101,40 @@ def _put_code(pid: str, pkg: dict | None, base: Path | None) -> None:
         runtime.unpack(pid, top, base)
 
 
+@contextlib.contextmanager
+def _locked(base: Path | None):
+    """One change to a company's plugins at a time (the API runs each in its own thread, and there may be several
+    observatory processes): without it a sideload and a catalog install of one id could interleave, and the
+    sideloaded manifest end up recorded as the catalog's verified one."""
+    b = base or store.root()
+    b.mkdir(parents=True, exist_ok=True)
+    with open(b / ".lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
 def _record(m: dict, *, source: str, verified: bool, base: Path | None) -> dict:
-    """The store's install, then what only the market knows: where it came from, and whether it was verified."""
-    store.install(m, source=source, base=base)
-    return store._update(m["id"], base, lambda e: e.update(verified=verified, source=source))
+    """The store's install with what only the market knows (where it came from, whether it was verified), in the
+    store's ONE write: no reader ever sees the new manifest under the old entry's verified flag."""
+    return store.install(m, source=source, base=base, extra={"verified": verified, "source": source})
+
+
+def _swap(old: dict | None, entry: dict, run: Runner, base: Path | None) -> None:
+    """After an update of a RUNNING container plugin: start the new one; if it won't start, put the old entry back and
+    start that again, so a bad image never leaves the channel down with the new version recorded."""
+    if not (old and old.get("enabled") and _is_container(entry)):
+        return
+    try:
+        run.up(entry)
+    except C.Refused as e:
+        store.put(old, base)
+        if _is_container(old):
+            with contextlib.suppress(C.Refused):
+                run.up(old)
+        raise C.Refused(f"{entry['id']}: the new version would not start, so the old one is back ({e})")
 
 
 def install(pid: str, version: str = "", *, pol: C.Policy | None = None, plugins: list | None = None,
@@ -110,15 +148,16 @@ def install(pid: str, version: str = "", *, pol: C.Policy | None = None, plugins
     if why:
         raise C.Refused(f"{pid}: {why}")
     run = run or runner()
-    first = not store.read(base)
-    if first:
-        run.host()                     # a company's first plugin: its astryx-channels unit (made once, in a cog)
-    old = store.get(pid, base)
-    _put_code(pid, v["package"], base)
-    entry = _record(v["manifest"], source="catalog", verified=p["verified"], base=base)
-    if old and old.get("enabled") and _is_container(entry):
-        run.up(entry)                  # an update of a running container: the new image
-    return entry
+    with _locked(base):
+        if not store.read(base):
+            run.host()                 # a company's first plugin: its astryx-channels unit (made once, in a cog)
+        old = store.get(pid, base)
+        if old and old.get("source") == "sideload":
+            raise C.Refused(f"{pid}: a sideload holds that name; uninstall it first")
+        _put_code(pid, v["package"], base)
+        entry = _record(v["manifest"], source="catalog", verified=p["verified"], base=base)
+        _swap(old, entry, run, base)
+        return entry
 
 
 def sideload(m: dict, *, pol: C.Policy | None = None, base: Path | None = None, run: Runner | None = None) -> dict:
@@ -130,16 +169,16 @@ def sideload(m: dict, *, pol: C.Policy | None = None, base: Path | None = None, 
     why = C.judge(m, False, pol)
     if why:
         raise C.Refused(f"{m.get('id', 'the plugin')}: {why}")
-    old = store.get(m["id"], base)
-    if old and old.get("source") == "catalog":
-        raise C.Refused(f"{m['id']}: installed from the catalog; uninstall it first")
     run = run or runner()
-    if not store.read(base):
-        run.host()
-    entry = _record(m, source="sideload", verified=False, base=base)
-    if old and old.get("enabled") and _is_container(entry):
-        run.up(entry)
-    return entry
+    with _locked(base):
+        old = store.get(m["id"], base)
+        if old and old.get("source") == "catalog":
+            raise C.Refused(f"{m['id']}: installed from the catalog; uninstall it first")
+        if not store.read(base):
+            run.host()
+        entry = _record(m, source="sideload", verified=False, base=base)
+        _swap(old, entry, run, base)
+        return entry
 
 
 def updates(plugins: list[dict], base: Path | None = None) -> dict[str, str]:
@@ -165,10 +204,15 @@ def enable(pid: str, on: bool, *, pol: C.Policy | None = None, base: Path | None
            run: Runner | None = None) -> dict:
     """Turn a plugin on (judged again against today's policy, and only once its required settings are set) or off.
     A container is started or stopped here; a process plugin by the host, which sees installed.json change."""
+    run = run or runner()
+    with _locked(base):
+        return _enable(pid, on, pol, base, run)
+
+
+def _enable(pid: str, on: bool, pol: C.Policy | None, base: Path | None, run: Runner) -> dict:
     e = store.get(pid, base)
     if e is None:
         raise C.Refused(f"{pid}: not installed")
-    run = run or runner()
     if on:
         why = C.judge(e["manifest"], _verified(e), pol or C.policy())
         if why:
@@ -195,17 +239,18 @@ def enable(pid: str, on: bool, *, pol: C.Policy | None = None, base: Path | None
 def uninstall(pid: str, *, purge: bool = False, base: Path | None = None, run: Runner | None = None) -> bool:
     """Stop it, forget it (its token and secrets go; the home channel falls back to the web chat), and with `purge`
     its data and code too. Its old threads stay readable: the channel's name stays reserved by its wire rows."""
-    e = store.get(pid, base)
-    if e is None:
-        return False
-    if e.get("enabled") and _is_container(e):
-        (run or runner()).down(pid)
-    store.uninstall(pid, base)
-    if purge:
-        store.purge(pid, base)
-    else:
-        shutil.rmtree(runtime.code_dir(pid, base), ignore_errors=True)   # code is the catalog's to give again
-    return True
+    with _locked(base):
+        e = store.get(pid, base)
+        if e is None:
+            return False
+        if e.get("enabled") and _is_container(e):
+            (run or runner()).down(pid)
+        store.uninstall(pid, base)
+        if purge:
+            store.purge(pid, base)
+        else:
+            shutil.rmtree(runtime.code_dir(pid, base), ignore_errors=True)   # code is the catalog's to give again
+        return True
 
 
 def view(base: Path | None = None) -> dict:

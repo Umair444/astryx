@@ -193,7 +193,7 @@ def unpack(pid: str, src: Path, base: Path | None = None, limit: int = 64 * 1024
     for p in files:
         out = tmp / p.relative_to(src)
         out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(p, out)
+        shutil.copy(p, out)                        # the mode too: a plugin's own executable stays one
     shutil.rmtree(dst, ignore_errors=True)
     tmp.rename(dst) if tmp.exists() else dst.mkdir(parents=True, exist_ok=True)
     return dst

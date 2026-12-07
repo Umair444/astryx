@@ -140,6 +140,24 @@ arm("a package over http drops that version; newest first",
     [v["version"] for v in got[0]["versions"]] == ["0.2.0", "0.1.0"] and got[0]["latest"] == "0.2.0")
 arm("semver order", C.newer("0.10.0", "0.9.9") and C.newer("1.0.0", "1.0.0-rc1") and not C.newer("1.0.0", "1.0.0"))
 arm("not an index: refused", raises(C.parse, b'{"schema": 2, "plugins": []}') != "")
+arm("a malformed entry never crashes the parse", C.parse(index([{"id": "echo", "versions": 5}, {"id": "echo-box", "versions": [7]},
+                                                               {"id": "echo-box", "versions": [{"manifest": CONTAINER}]}])) != [])
+from astryx.plugins import manifest as MF  # noqa: E402
+arm("a manifest with wrong TYPES is invalid, never a crash",
+    all(MF.validate(m) for m in ({**MAN, "kind": []}, {**MAN, "setup": {}}, {**MAN, "channel": {**MAN["channel"], "markup": []}},
+                                 {**MAN, "settings": [{"key": [], "type": [], "label": "x"}]},
+                                 {**MAN, "runtime": {"type": []}}, {**CONTAINER, "runtime": {**CONTAINER["runtime"], "cpus": True}})))
+url = publish([{"id": "echo", "verified": True, "versions": [ECHO_V1]}])
+two = C.Policy(catalog=url, keys=[PUB, C.public_key(other)], allowed=["*"])
+C.fetch(two)
+arm("a key the super admin removed stops being trusted at once (no cached index under it)",
+    "signature" in raises(C.fetch, C.Policy(catalog=url, keys=[C.public_key(other)], allowed=["*"])))
+(work / "marketplace.json.sig").write_text("AAAA")
+arm("a refused catalog is remembered briefly, then asked for again when told to",
+    "signature" in raises(C.fetch, C.Policy(catalog=url, keys=[C.public_key(other)], allowed=["*"]))
+    and C.fetch(two) != [] and "signature" in raises(C.fetch, two, fresh=True))
+arm("a loopback or private host is never fetched", not C._public_host("127.0.0.1") and not C._public_host("10.0.0.5")
+    and "public" in raises(_real_get, "https://127.0.0.1/m.json", 10) and "public" in raises(_real_get, "https://169.254.169.254/", 10))
 
 print("M2 policy")
 arm("a cog that set nothing allows nothing", not C.policy_from({}, one_org=False).allows("echo"))
@@ -167,6 +185,10 @@ for name, files, top in (("a path out of it", {"../../evil": b"x"}, ""), ("a lin
                          ("an absolute path", {"/etc/evil": b"x"}, "")):
     d = Path(tempfile.mkdtemp(dir=work))
     arm(f"{name} is refused", raises(C.extract, tgz(files, top), d) != "" and not (work.parent / "evil").exists())
+for name, blob in (("a truncated archive", pkg_bytes[:len(pkg_bytes) // 2]), ("not an archive", b"hello"),
+                   ("a file and a folder of one name", tgz({"a": b"x", "a/b": b"y"}, ""))):
+    d = Path(tempfile.mkdtemp(dir=work))
+    arm(f"{name} is refused, not a crash", raises(C.extract, blob, d) != "")
 d = Path(tempfile.mkdtemp(dir=work))
 root = C.extract(pkg_bytes, d)
 arm("one top folder is stepped into", root.name == "echo-0.1.0" and (root / "server.py").is_file())
@@ -245,6 +267,37 @@ arm("uninstall: code gone, data kept, home back to the web chat",
 MK.uninstall("side-box", purge=True, base=base, run=run)
 arm("purge: its folder gone", not (base / "side-box").exists())
 
+class BadImage(FakeRunner):
+    def up(self, entry):
+        self.calls.append(("up", entry["version"]))
+        if entry["version"] == "0.2.0":
+            raise C.Refused("no such image")
+
+
+bad_run = BadImage()
+MK.install("echo-box", pol=pol, base=base, run=bad_run)
+MK.enable("echo-box", True, pol=pol, base=base, run=bad_run)
+newer = [{"id": "echo-box", "verified": True, "recommended": False, "name": "x", "publisher": "x", "description": "x",
+          "kind": "channel", "runtime": "container", "latest": "0.2.0",
+          "versions": [{"version": "0.2.0", "manifest": version(CONTAINER, "0.2.0"), "package": None}]}]
+why = raises(MK.install, "echo-box", pol=pol, plugins=newer, base=base, run=bad_run)
+e = S.get("echo-box", base)
+arm("an update whose container won't start puts the old version back, running",
+    "old one is back" in why and e["version"] == "0.1.0" and e["enabled"] and bad_run.calls[-2:] == [("up", "0.2.0"), ("up", "0.1.0")],
+    (why, e["version"], bad_run.calls))
+arm("a catalog install never takes a sideload's name, nor a sideload a catalog's (the verified flag is the catalog's alone)",
+    "catalog" in raises(MK.sideload, CONTAINER, pol=loose, base=base, run=run) and S.get("echo-box", base)["verified"] is True)
+MK.uninstall("echo-box", base=base, run=run)
+xdir = Path(tempfile.mkdtemp(dir=work))
+(xdir / "server").write_bytes(b"#!/bin/sh\n")
+os.chmod(xdir / "server", 0o755)
+from astryx.plugins import runtime as RT  # noqa: E402
+arm("a plugin's executable stays executable", os.access(RT.unpack("xbit", xdir, base) / "server", os.X_OK))
+S.install(MAN, base=base)
+S.configure("echo", {"api_key": "abcd"}, base)
+arm("a short secret shows none of itself", S.public(S.get("echo", base), base)["secrets"]["api_key"] == {"set": True, "last4": ""})
+S.uninstall("echo", base)
+
 print("M5 api")
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -278,6 +331,12 @@ arm("the installed list carries no secret", r.status_code == 200 and "sk-secret-
     and "echo" in [p["id"] for p in r.json()["plugins"]], r.text)
 r = cl.post("/api/plugins/install", json={"id": "not-there"}, headers=H)
 arm("a refusal is a 400 in words", r.status_code == 400 and "not in the catalog" in r.json()["error"], r.text)
+pfile.write_text(json.dumps({"ASTRYX_PLUGINS_ALLOWED": "*", "ASTRYX_PLUGINS_UNVERIFIED": True}))
+r = cl.post("/api/plugins/sideload", json={"manifest": {**CONTAINER, "id": "odd-box", "kind": [], "settings": [{"key": []}]}}, headers=H)
+arm("a manifest of wrong types is a 400 in words, never a 500", r.status_code == 400 and "invalid" in r.json()["error"], r.text)
+MK.install = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))   # noqa: E731
+r = TestClient(app, raise_server_exceptions=False).post("/api/plugins/install", json={"id": "echo"}, headers=H)
+arm("the unforeseen is a 500 in words", r.status_code == 500 and "log" in r.json()["error"], r.text)
 arm("uninstall over HTTP", cl.delete("/api/plugins/echo", headers=H).json() == {"ok": True})
 
 print("M6 settings")

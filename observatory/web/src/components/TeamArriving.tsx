@@ -53,8 +53,7 @@ export default function TeamArriving() {
   const [chans, setChans] = useState<CatalogEntry[]>([])
   const [setup, setSetup] = useState<string | null>(null)
   const [chanSaid, setChanSaid] = useState<string | null>(null)
-  const settingUp = useRef(false)
-  settingUp.current = setup !== null
+  const settingUp = useRef(false)      // true from the click on Connect (the install is in flight) until its setup ends
   const polling = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const goRef = useRef<HTMLButtonElement>(null)
@@ -138,9 +137,11 @@ export default function TeamArriving() {
       .catch(() => setChans([]))
   }, [open, first])
   async function connect(id: string) {
+    if (settingUp.current) return
+    settingUp.current = true
     setChanSaid(null)
     try { await apiSend('POST', '/plugins/install', { id }); setSetup(id) }
-    catch (e) { setChanSaid(e instanceof ApiError ? e.message : "Couldn't install it.") }
+    catch (e) { settingUp.current = false; setChanSaid(e instanceof ApiError ? e.message : "Couldn't install it.") }
   }
   useEffect(() => {
     if (!open) return
@@ -186,7 +187,11 @@ export default function TeamArriving() {
           </ul>
         )}
         {setup ? (
-          <div className="ta-tip"><PluginSetup id={setup} onDone={() => { setSetup(null); setChans((cs) => cs.filter((c) => c.id !== setup)) }} /></div>
+          <div className="ta-tip"><PluginSetup id={setup} onDone={() => {
+            settingUp.current = false
+            setSetup(null); setChans((cs) => cs.filter((c) => c.id !== setup))
+            if (done) close()               // the team arrived meanwhile: nothing else would close this
+          }} /></div>
         ) : chans.length > 0 ? (
           <div className="ta-tip">
             <h3>Connect a channel <span className="ta-opt">optional</span></h3>

@@ -96,19 +96,24 @@ export default function PluginsView() {
     else setCat({ plugins: [], error: errText(c.reason, "Couldn't read the catalog.") })
   }, [])
 
+  const loadMine = useCallback(async () => {
+    try { setMine(await apiSend<{ plugins: Installed[]; home: string; policy: Policy }>('GET', '/plugins')) } catch { /* the next tick */ }
+  }, [])
+
   useEffect(() => { load() }, [load])
   useEffect(() => {
     const f = () => setOpen(routeId())
     window.addEventListener('hashchange', f)
     return () => window.removeEventListener('hashchange', f)
   }, [])
-  // a plugin that is starting or pairing changes on its own: look again while one is
+  // a plugin that is starting or pairing changes on its own: look again while one is (the installed list only, never
+  // the catalog: that is an outbound fetch)
   const waiting = mine?.plugins.some((p) => p.enabled && ['stopped', 'pairing', 'unknown'].includes(p.state?.state ?? ''))
   useEffect(() => {
     if (!waiting) return
-    const t = setInterval(() => load(), 4000)
+    const t = setInterval(loadMine, 4000)
     return () => clearInterval(t)
-  }, [waiting, load])
+  }, [waiting, loadMine])
 
   const go = (id: string | null) => { location.hash = id ? `#/plugins/${encodeURIComponent(id)}` : '#/plugins' }
 
@@ -132,7 +137,7 @@ export default function PluginsView() {
         <button onClick={() => go(null)} className="mb-4 text-[12.5px] text-ink-mute hover:text-ink">← Plugins</button>
         {!mine || !cat ? <Skeleton className="h-64" /> : !inst && !entry
           ? <Empty title="No such plugin" hint="It isn't installed, and the catalog doesn't offer it." />
-          : <Detail inst={inst} entry={entry} home={mine.home} busy={busy} said={said} act={act} onRemoved={() => go(null)} />}
+          : <Detail key={open} inst={inst} entry={entry} home={mine.home} busy={busy} said={said} act={act} onRemoved={() => go(null)} />}
       </div></ScrollArea>
     )
   }
@@ -355,6 +360,7 @@ function SettingsForm({ inst, busy, act }: { inst: Installed; busy: string | nul
     for (const s of spec) {
       const v = vals[s.key]
       if (s.type === 'secret' && v === '') continue                       // empty: keep what is set
+      if (s.type === 'choice' && v === '') continue                       // nothing chosen: nothing to save
       out[s.key] = s.type === 'number' ? (v === '' ? null : Number(v)) : v
     }
     for (const k of Object.keys(out)) if (out[k] === null) delete out[k]
@@ -426,7 +432,6 @@ export function PluginSetup({ id, onDone }: { id: string; onDone: () => void }) 
       setInst(m.plugins.find((p) => p.id === id) ?? null)
     } catch (e) { setSaid(errText(e, "Couldn't read the plugin.")) }
   }, [id])
-  useEffect(() => { load() }, [load])
   const settling = inst?.enabled && inst.state?.state !== 'ready'
   useEffect(() => {
     if (!settling) return
@@ -440,7 +445,14 @@ export function PluginSetup({ id, onDone }: { id: string; onDone: () => void }) 
     setBusy(null)
     return ok
   }
-  if (!inst) return <p className="text-[13px] text-ink-mute">{said ?? 'Installing…'}</p>
+  const [looked, setLooked] = useState(false)
+  useEffect(() => { load().then(() => setLooked(true)) }, [load])
+  if (!inst) return (
+    <div className="flex items-center gap-2 text-[13px] text-ink-mute">
+      <span>{said ?? (looked ? "It isn't installed." : 'Installing…')}</span>
+      {(said || looked) && <button type="button" onClick={onDone} className="ml-auto hover:text-ink">Close</button>}
+    </div>
+  )
   const ready = inst.enabled && inst.state?.state === 'ready'
   return (
     <div className="flex flex-col gap-3 text-left">

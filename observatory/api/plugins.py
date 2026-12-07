@@ -18,6 +18,7 @@ carries a secret: a secret setting shows only as set and its last four character
 from __future__ import annotations
 
 import asyncio
+import sys
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -57,6 +58,9 @@ async def _run(fn, *a, **kw):
         return _no(400, str(e))
     except KeyError:
         return _no(404, "not installed")
+    except Exception as e:  # noqa: BLE001 — never a bare 500 page: the reason to the journal, words to the owner
+        print(f"plugins: {getattr(fn, '__name__', fn)} failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return _no(500, "that failed on the server; its log says why")
 
 
 @router.get("/api/plugins")
@@ -80,6 +84,9 @@ async def browse(request: Request):
         plugins = await asyncio.to_thread(C.fetch, pol, fresh=request.query_params.get("fresh") == "1")
     except C.Refused as e:
         return _j({"plugins": [], "error": str(e), "policy": pol.view()})
+    except Exception as e:  # noqa: BLE001
+        print(f"plugins: the catalog failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return _j({"plugins": [], "error": "the catalog could not be read", "policy": pol.view()})
     return _j({"plugins": market.catalog_view(pol, plugins), "policy": pol.view()})
 
 

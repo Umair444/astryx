@@ -77,7 +77,7 @@ ref = (head + "/" if head else "") + last.split(":")[0] + "@" + dig
 mem = str(rt.get("memory") or "256m")
 if not re.fullmatch(r"[1-9][0-9]{0,5}[mg]", mem): die("bad memory")
 cpus = rt.get("cpus") or 0.5
-if not isinstance(cpus, (int, float)) or not 0 < cpus <= 4: die("bad cpus")
+if isinstance(cpus, bool) or not isinstance(cpus, (int, float)) or not 0 < cpus <= 4: die("bad cpus")
 for d in (os.path.join(base, pid, "data"), os.path.join(base, ".core")):
     os.makedirs(d, exist_ok=True)
     if os.path.realpath(d) != os.path.abspath(d): die(f"{d}: a link")

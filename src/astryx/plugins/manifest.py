@@ -97,7 +97,7 @@ def validate(m) -> list[str]:
         v = m.get(k)
         if v is not None and (not isinstance(v, str) or v.startswith("/") or ".." in v.split("/")):
             errs.append(f"{k}: a path inside the plugin")
-    if m.get("kind") not in KINDS:
+    if not isinstance(m.get("kind"), str) or m.get("kind") not in KINDS:
         errs.append(f"kind: one of {', '.join(KINDS)}")
 
     ch = m.get("channel")
@@ -123,13 +123,13 @@ def validate(m) -> list[str]:
                     if why:
                         errs.append(f"channel.{k}: {why}")
             caps = ch.get("capabilities", [])
-            if not isinstance(caps, list) or any(c not in CAPABILITIES for c in caps):
+            if not isinstance(caps, list) or any(not isinstance(c, str) or c not in CAPABILITIES for c in caps):
                 errs.append(f"channel.capabilities: a list of {', '.join(CAPABILITIES)}")
-            if ch.get("markup", "plain") not in MARKUPS:
+            if not isinstance(ch.get("markup", "plain"), str) or ch.get("markup", "plain") not in MARKUPS:
                 errs.append(f"channel.markup: one of {', '.join(MARKUPS)}")
             if not isinstance(ch.get("numbers", False), bool):
                 errs.append("channel.numbers: true when its people are phone numbers")
-            if ch.get("link", "") not in LINKS:
+            if not isinstance(ch.get("link", ""), str) or ch.get("link", "") not in LINKS:
                 errs.append("channel.link: reply, code or empty")
 
     settings = m.get("settings", [])
@@ -147,17 +147,18 @@ def validate(m) -> list[str]:
             errs.append(f"{p}key: lowercase letters, digits and _")
         elif k in seen:
             errs.append(f"{p}key: {k!r} twice")
-        seen.add(k)
-        if s.get("type") not in SETTING_TYPES:
+        else:
+            seen.add(k)
+        if not isinstance(s.get("type"), str) or s.get("type") not in SETTING_TYPES:
             errs.append(f"{p}type: one of {', '.join(SETTING_TYPES)}")
         need("label", str, s, p)
         if s.get("type") == "choice" and (not isinstance(s.get("options"), list) or not s["options"]):
             errs.append(f"{p}options: a choice needs its options")
-    if m.get("setup", "none") not in SETUPS:
+    if not isinstance(m.get("setup", "none"), str) or m.get("setup", "none") not in SETUPS:
         errs.append(f"setup: one of {', '.join(SETUPS)}")
 
     rt = m.get("runtime")
-    if not isinstance(rt, dict) or rt.get("type") not in RUNTIMES:
+    if not isinstance(rt, dict) or not isinstance(rt.get("type"), str) or rt.get("type") not in RUNTIMES:
         errs.append(f"runtime: an object whose type is one of {', '.join(RUNTIMES)}")
     elif rt["type"] == "container":
         if not isinstance(rt.get("image"), str) or not IMAGE.fullmatch(rt["image"]):
@@ -169,7 +170,8 @@ def validate(m) -> list[str]:
             errs.append("runtime.port: the port it serves the contract on")
         if "memory" in rt and (not isinstance(rt["memory"], str) or not MEMORY.fullmatch(rt["memory"])):
             errs.append("runtime.memory: like 256m or 1g")
-        if "cpus" in rt and (not isinstance(rt["cpus"], (int, float)) or not 0 < rt["cpus"] <= 4):
+        if "cpus" in rt and (isinstance(rt["cpus"], bool) or not isinstance(rt["cpus"], (int, float))
+                             or not 0 < rt["cpus"] <= 4):
             errs.append("runtime.cpus: more than 0, at most 4")
     else:
         cmd = rt.get("command")

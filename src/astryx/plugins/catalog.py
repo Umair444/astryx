@@ -190,7 +190,7 @@ def parse(index: bytes) -> list[dict]:
                 or p["id"] in seen:
             continue
         vers = []
-        for v in p.get("versions") or []:
+        for v in (p.get("versions") if isinstance(p.get("versions"), list) else []):
             m = v.get("manifest") if isinstance(v, dict) else None
             if not isinstance(m, dict) or M.validate(m) or m.get("id") != p["id"]:
                 continue
@@ -215,28 +215,64 @@ def parse(index: bytes) -> list[dict]:
     return out
 
 
+MAX_HOPS = 3
+
+
+def _public_host(host: str) -> bool:
+    """Does `host` resolve only to public addresses? (A catalog or package URL, or a redirect of one, must never make
+    this server GET a loopback, private or link-local address.)"""
+    import ipaddress
+    import socket
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    for i in infos:
+        ip = ipaddress.ip_address(i[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            return False
+    return bool(infos)
+
+
 def _get(url: str, limit: int) -> bytes:
-    """A GET of at most `limit` bytes: https, or file:// (a catalog on this host, oracles)."""
+    """A GET of at most `limit` bytes: https to a public host (each redirect held to the same rule, at most MAX_HOPS),
+    or file:// (a catalog on this host, oracles). Every failure is a Refused, in words."""
     if url.startswith("file://"):
-        data = Path(url[len("file://"):]).read_bytes()
+        try:
+            data = Path(url[len("file://"):]).read_bytes()
+        except OSError:
+            raise Refused("it can't be read")
         if len(data) > limit:
             raise Refused("larger than allowed")
         return data
-    if not url.startswith("https://") and not os.environ.get("ASTRYX_PLUGINS_INSECURE"):
-        raise Refused("a catalog and its packages are fetched over https only")
     import httpx
+    from urllib.parse import urljoin, urlsplit
+    insecure = bool(os.environ.get("ASTRYX_PLUGINS_INSECURE"))        # oracles: a local http server
     buf = io.BytesIO()
-    with httpx.Client(timeout=30, follow_redirects=True) as c, c.stream("GET", url) as r:
-        if r.status_code != 200:
-            raise Refused(f"{url}: HTTP {r.status_code}")
-        for chunk in r.iter_bytes():
-            buf.write(chunk)
-            if buf.tell() > limit:
-                raise Refused("larger than allowed")
-    return buf.getvalue()
+    try:
+        with httpx.Client(timeout=30, follow_redirects=False) as c:
+            for _ in range(MAX_HOPS + 1):
+                u = urlsplit(url)
+                if not insecure and (u.scheme != "https" or not u.hostname or not _public_host(u.hostname)):
+                    raise Refused("a catalog and its packages are fetched over https from a public host only")
+                with c.stream("GET", url) as r:
+                    if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                        url = urljoin(url, r.headers["location"])
+                        continue
+                    if r.status_code != 200:
+                        raise Refused(f"HTTP {r.status_code}")
+                    for chunk in r.iter_bytes():
+                        buf.write(chunk)
+                        if buf.tell() > limit:
+                            raise Refused("larger than allowed")
+                    return buf.getvalue()
+            raise Refused("too many redirects")
+    except httpx.HTTPError as e:
+        raise Refused(f"it can't be reached ({type(e).__name__})")
 
 
-_cache: dict[str, tuple[float, list[dict]]] = {}
+_cache: dict[tuple, tuple[float, list[dict] | Refused]] = {}
+NEG_TTL = 30.0                       # seconds a refused catalog is not asked for again (a page that polls)
 
 
 def fetch(pol: Policy, *, fresh: bool = False) -> list[dict]:
@@ -246,20 +282,25 @@ def fetch(pol: Policy, *, fresh: bool = False) -> list[dict]:
         raise Refused("no catalog is set (the super admin sets it in Site settings → Plugins)")
     if not pol.keys:
         raise Refused("no key to trust a catalog with is set")
-    hit = _cache.get(pol.catalog)
-    if hit and not fresh and time.monotonic() - hit[0] < TTL:
-        return hit[1]
+    key = (pol.catalog, tuple(sorted(pol.keys)))     # a key the super admin removed stops being trusted at once
+    hit = _cache.get(key)
+    if hit and not fresh:
+        if isinstance(hit[1], Refused):
+            if time.monotonic() - hit[0] < NEG_TTL:
+                raise hit[1]
+        elif time.monotonic() - hit[0] < TTL:
+            return hit[1]
     try:
         index = _get(pol.catalog, MAX_INDEX)
         sig = _get(pol.catalog + ".sig", 4096).decode("ascii", "replace")
-    except Refused:
-        raise
-    except Exception as e:  # noqa: BLE001 — a network failure is "can't be reached", in words
-        raise Refused(f"the catalog can't be reached ({type(e).__name__})")
-    if not verify(index, sig, pol.keys):
-        raise Refused("the catalog's signature doesn't match a trusted key")
-    got = parse(index)
-    _cache[pol.catalog] = (time.monotonic(), got)
+        if not verify(index, sig, pol.keys):
+            raise Refused("the catalog's signature doesn't match a trusted key")
+        got = parse(index)
+    except Refused as e:
+        e = e if "catalog" in str(e) else Refused(f"the catalog can't be fetched: {e}")
+        _cache[key] = (time.monotonic(), e)
+        raise e
+    _cache[key] = (time.monotonic(), got)
     return got
 
 
@@ -308,39 +349,44 @@ def package(pkg: dict) -> bytes:
     return data
 
 
+MAX_MEMBERS = 5000
+
+
 def extract(data: bytes, dst: Path) -> Path:
     """A .tar.gz into the empty folder `dst`: regular files and folders only, every path inside it, at most
-    MAX_PACKAGE bytes unpacked. A single top folder (the usual tarball shape) is stepped into. Returns the root."""
+    MAX_PACKAGE bytes and MAX_MEMBERS entries unpacked. A single top folder (the usual tarball shape) is stepped
+    into. Returns the root. A broken archive is a Refused, never a crash."""
     dst = Path(dst)
-    total = 0
+    total = count = 0
     try:
-        tf = tarfile.open(fileobj=io.BytesIO(data), mode="r:gz")
-    except (tarfile.TarError, OSError):
-        raise Refused("the package is not a .tar.gz")
-    with tf:
-        for ti in tf.getmembers():
-            name = ti.name
-            while name.startswith("./"):
-                name = name[2:]
-            name = "" if name in (".", "") else name
-            if not name:
-                continue
-            if name.startswith("/") or ".." in Path(name).parts:
-                raise Refused(f"{ti.name}: a path outside the package")
-            if not (ti.isfile() or ti.isdir()):
-                raise Refused(f"{ti.name}: a package holds only files and folders")
-            out = dst / name
-            if ti.isdir():
-                out.mkdir(parents=True, exist_ok=True)
-                continue
-            total += ti.size
-            if total > MAX_PACKAGE:
-                raise Refused("the package is larger than allowed unpacked")
-            out.parent.mkdir(parents=True, exist_ok=True)
-            src = tf.extractfile(ti)
-            with open(out, "wb") as f:
-                f.write(src.read() if src else b"")
-            os.chmod(out, 0o755 if ti.mode & 0o100 else 0o644)
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+            for ti in tf:                                   # streamed: a header-only bomb is stopped by the cap
+                count += 1
+                if count > MAX_MEMBERS:
+                    raise Refused("the package holds too many files")
+                name = ti.name
+                while name.startswith("./"):
+                    name = name[2:]
+                if name in (".", ""):
+                    continue
+                if name.startswith("/") or ".." in Path(name).parts:
+                    raise Refused(f"{ti.name}: a path outside the package")
+                if not (ti.isfile() or ti.isdir()):
+                    raise Refused(f"{ti.name}: a package holds only files and folders")
+                out = dst / name
+                if ti.isdir():
+                    out.mkdir(parents=True, exist_ok=True)
+                    continue
+                total += ti.size
+                if total > MAX_PACKAGE:
+                    raise Refused("the package is larger than allowed unpacked")
+                out.parent.mkdir(parents=True, exist_ok=True)
+                src = tf.extractfile(ti)
+                with open(out, "wb") as f:
+                    f.write(src.read() if src else b"")
+                os.chmod(out, 0o755 if ti.mode & 0o100 else 0o644)
+    except (tarfile.TarError, EOFError, OSError, ValueError):
+        raise Refused("the package is not a sound .tar.gz")
     kids = [p for p in dst.iterdir()]
     return kids[0] if len(kids) == 1 and kids[0].is_dir() else dst
 
