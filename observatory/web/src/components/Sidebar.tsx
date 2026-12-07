@@ -24,6 +24,7 @@ export const LINKS: { tab: Route['tab']; label: string; icon: string; hint: stri
   { tab: 'theatre', label: 'Theatre', icon: '❝', hint: 'the org, narrated' },
   { tab: 'memory', label: 'Memory', icon: '⬢', hint: 'what the org knows' },
   { tab: 'monitor', label: 'System', icon: '❐', hint: 'host, services, database' },
+  { tab: 'plugins', label: 'Plugins', icon: '⧉', hint: 'channels and the marketplace' },
   { tab: 'admin', label: 'Admin', icon: '⚙', hint: 'people, roles, invites' },
 ]
 

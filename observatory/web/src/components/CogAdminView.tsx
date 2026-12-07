@@ -26,6 +26,7 @@ const SECTIONS = [
   { id: 'signin', label: 'Sign-in' },
   { id: 'allowed', label: 'Allowed emails' },
   { id: 'connections', label: 'Connections' },
+  { id: 'plugins', label: 'Plugins' },
   { id: 'people', label: 'People' },
   { id: 'requests', label: 'Org requests' },
 ] as const
@@ -70,6 +71,7 @@ export default function CogAdminView() {
         {section === 'signin' && <SignInSection view={view} onSaved={setView} />}
         {section === 'allowed' && <AllowedSection view={view} onChanged={load} />}
         {section === 'connections' && <ConnectionsSection view={view} onSaved={setView} />}
+        {section === 'plugins' && <PluginsSection view={view} onSaved={setView} />}
         {section === 'people' && <PeopleSection />}
         {section === 'requests' && <CogSection />}
       </div>
@@ -218,6 +220,28 @@ function SignInSection({ view, onSaved }: { view: View; onSaved: (v: View) => vo
         ]} />
     </div>
   </>)
+}
+
+/* What companies may install from the plugin marketplace (src/astryx/plugins/catalog.py). The front mirrors these to
+   every company; a company's owner installs on its own Plugins page. A plugin that runs as code on this server (a
+   process plugin) must be verified whatever is set here. */
+function PluginsSection({ view, onSaved }: { view: View; onSaved: (v: View) => void }) {
+  return (
+    <SettingsForm view={view} onSaved={onSaved} title="Plugins"
+      intro="Channels (and later, other kinds) come from a signed catalog. Companies install from it on their Plugins page, within what you allow here."
+      fields={[
+        { key: 'ASTRYX_PLUGINS_CATALOG', label: 'Catalog', kind: 'text', placeholder: 'https://…/marketplace.json',
+          help: 'The index URL. Its signature is fetched from the same URL plus .sig.' },
+        { key: 'ASTRYX_PLUGINS_KEYS', label: 'Trusted signing keys', kind: 'text', placeholder: 'base64 Ed25519 public key, …',
+          help: 'A catalog no listed key signed is refused whole.' },
+        { key: 'ASTRYX_PLUGINS_ALLOWED', label: 'Companies may install', kind: 'text', placeholder: 'whatsapp, telegram  (or * for any)',
+          help: 'Plugin ids, separated by commas. Empty: none.' },
+        { key: 'ASTRYX_PLUGINS_UNVERIFIED', label: 'Allow unverified plugins', kind: 'bool',
+          help: 'Container plugins only, from the catalog or a pasted manifest. A plugin that runs as code on this server is always verified-only.' },
+        { key: 'ASTRYX_PLUGINS_MEMORY_MB', label: 'Memory per plugin', kind: 'int', unit: 'MB' },
+        { key: 'ASTRYX_PLUGINS_CPUS', label: 'CPUs per plugin', kind: 'int', unit: 'cores' },
+      ]} />
+  )
 }
 
 function ConnectionsSection({ view, onSaved }: { view: View; onSaved: (v: View) => void }) {

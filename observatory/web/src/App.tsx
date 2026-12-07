@@ -41,6 +41,7 @@ const TheatreView = lazy(() => import('./components/TheatreView'))
 const MemoryView = lazy(() => import('./components/MemoryView'))
 const FaceView = lazy(() => import('./components/FaceView'))
 const AdminView = lazy(() => import('./components/AdminView'))
+const PluginsView = lazy(() => import('./components/PluginsView'))
 
 /* SIGN-IN (goal 11859 U3), behind the LOGIN build flag until forge's U1U2 lands: off, none of it is in the build (the
    imports below are never made, so no /auth request exists), and the key door below is the only way in, as before. */
@@ -79,6 +80,7 @@ export type Route =
   | { tab: 'floor' }
   | { tab: 'chat'; thread?: string }
   | { tab: 'admin' }
+  | { tab: 'plugins'; id?: string }
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, '')
@@ -96,12 +98,14 @@ function parseHash(): Route {
   if (tab === 'network') return { tab: 'network' }
   if (tab === 'chat') return { tab: 'chat', thread: a || undefined }
   if (tab === 'admin') return { tab: 'admin' }
+  if (tab === 'plugins') return { tab: 'plugins', id: a || undefined }
   return { tab: 'floor' }          // the Floor is home: the org as a place
 }
 
 export function nav(r: Route) {
   if (r.tab === 'floor') location.hash = '#/'
   else if (r.tab === 'wire') location.hash = `#/wire${r.thread ? '/' + encodeURIComponent(r.thread) : ''}`
+  else if (r.tab === 'plugins') location.hash = `#/plugins${r.id ? '/' + encodeURIComponent(r.id) : ''}`
   else if (r.tab === 'chat') location.hash = `#/chat${r.thread ? '/' + encodeURIComponent(r.thread) : ''}`
   else location.hash = `#/${r.tab}`
 }
@@ -118,6 +122,7 @@ const TABS: { key: Route['tab']; label: string; icon: string }[] = [
   { key: 'theatre', label: 'Theatre', icon: '❝' },
   { key: 'memory', label: 'Memory', icon: '⬢' },
   { key: 'monitor', label: 'System', icon: '❐' },
+  { key: 'plugins', label: 'Plugins', icon: '⧉' },
   { key: 'admin', label: 'Admin', icon: '◈' },
 ]
 
@@ -375,6 +380,7 @@ function Shell() {
               {route.tab === 'theatre' && <TheatreView />}
               {route.tab === 'memory' && <MemoryView />}
               {route.tab === 'admin' && <AdminView />}
+              {route.tab === 'plugins' && <PluginsView />}
             </Suspense>
           )}
         </div>
