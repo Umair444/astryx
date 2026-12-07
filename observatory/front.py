@@ -221,7 +221,21 @@ class _Auth:
             except Exception as e:  # noqa: BLE001 — the reason to the journal; the .env still answers
                 self.settings.loaded = time.monotonic()
                 print(f"front: the cog's settings could not be read: {type(e).__name__}", file=sys.stderr)
+        self.mirror_plugins()
         return self.settings
+
+    def mirror_plugins(self) -> None:
+        """The plugin policy (the ASTRYX_PLUGINS_* settings) into <cog home>/plugins-policy.json, where every company
+        reads it (astryx.plugins.catalog.policy); written only when it changed."""
+        from astryx.plugins import catalog as pcatalog
+        want = {k: self.settings.get(k) for k in pcatalog.KEYS}
+        if want == getattr(self, "_plugin_policy", None):
+            return
+        try:
+            pcatalog.write_policy(self.home, want)
+            self._plugin_policy = want
+        except OSError as e:
+            print(f"front: the plugin policy could not be written: {type(e).__name__}", file=sys.stderr)
 
     async def db(self, fn, *args):
         """fn(conn, *args) on the store's one connection, reconnecting once if it dropped."""
@@ -1482,6 +1496,8 @@ async def cog_settings_put(request: Request):
         return _nope(503, b'{"error":"the account store is unavailable"}')
     if errors:
         return _json({"errors": errors}, 400)
+    if any(k.startswith("ASTRYX_PLUGINS_") for k in j):
+        a.mirror_plugins()                # the companies' policy file is the new one at once
     if "ASTRYX_DEFAULT_MODEL" in j:
         model = cogsettings.SPEC["ASTRYX_DEFAULT_MODEL"][0](j["ASTRYX_DEFAULT_MODEL"])
         if model != model_was:            # every company's agents move onto it, one company at a time

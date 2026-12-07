@@ -512,6 +512,12 @@ from observatory.api import admin as _admin  # noqa: E402
 _admin.bind(lambda: pool, DSN, ESTATE, _COGAUTH["id"] if _COGAUTH else None, owner=lambda r: is_owner(r))
 app.include_router(_admin.router)
 
+# the company's plugins: the marketplace, installs, settings, enable, the home channel (PLUGINS-PLAN.md phase 4). The
+# owner's alone, by header or a signed-in owner (never ?key=: these are writes)
+from observatory.api import plugins as _plugins  # noqa: E402
+_plugins.bind(owner=lambda r: owner_call(r))
+app.include_router(_plugins.router)
+
 # the Room's speaker: agents answer the room with send(to='room'); spoken in their voice, or run on the screen
 from observatory.api import room as _room  # noqa: E402
 

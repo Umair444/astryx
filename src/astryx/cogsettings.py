@@ -57,6 +57,29 @@ def _str(v) -> str:
     return s
 
 
+def _catalog_url(v) -> str:
+    s = _str(v)
+    if s and not s.startswith("https://"):
+        raise ValueError("an https:// URL")
+    return s
+
+
+def _plugin_keys(v) -> str:
+    import re
+    keys = [k.strip() for k in str(v).split(",") if k.strip()]
+    if any(not re.fullmatch(r"[A-Za-z0-9+/]{43}=", k) for k in keys):
+        raise ValueError("Ed25519 public keys (base64), separated by commas")
+    return ",".join(keys)
+
+
+def _plugin_ids(v) -> str:
+    import re
+    ids = [k.strip() for k in str(v).split(",") if k.strip()]
+    if any(k != "*" and not re.fullmatch(r"[a-z][a-z0-9-]{1,30}[a-z0-9]", k) for k in ids):
+        raise ValueError("plugin ids separated by commas, or *")
+    return ",".join(ids)
+
+
 # key: (parse, default, secret)
 SPEC: dict[str, tuple] = {
     # playground mode: sign-up makes the company at once, idle companies pause, a free token cap per account
@@ -90,6 +113,15 @@ SPEC: dict[str, tuple] = {
     "MAIL_USER": (_str, "", False),
     "MAIL_PASSWORD": (_str, "", True),
     "CLAUDE_CODE_OAUTH_TOKEN": (_str, "", True),
+    # plugins (src/astryx/plugins/catalog.py): the marketplace's signed index and the keys it is signed by, which
+    # plugins companies may install, whether unverified ones may be, and what one container may ask for. The front
+    # mirrors these to <cog home>/plugins-policy.json, which every company reads
+    "ASTRYX_PLUGINS_CATALOG": (_catalog_url, "", False),
+    "ASTRYX_PLUGINS_KEYS": (_plugin_keys, "", False),
+    "ASTRYX_PLUGINS_ALLOWED": (_plugin_ids, "", False),
+    "ASTRYX_PLUGINS_UNVERIFIED": (_bool, False, False),
+    "ASTRYX_PLUGINS_MEMORY_MB": (_int(32, 16384), 512, False),
+    "ASTRYX_PLUGINS_CPUS": (_int(1, 4), 1, False),
 }
 MAIL_KEYS = ("MAIL_FROM", "MAIL_SMTP", "MAIL_SECURITY", "MAIL_USER", "MAIL_PASSWORD")
 
