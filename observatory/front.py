@@ -1611,6 +1611,7 @@ async def on_user_off(a: _Auth, uid: int, act: str) -> None:
 #   POST /auth/org/create     {mission?}: your company, when you have none (or its making failed)
 #   POST /auth/org/wake | seen | pause      POST /auth/org/delete {confirm: its name}
 #   POST /auth/org/claude-login {token}    POST /auth/org/claude-login/remove     your own Claude login (outside the cap)
+#   POST /auth/org/voice {key}             POST /auth/org/voice/remove            your own OpenAI key: voice and the ear
 async def _mine(request: Request) -> tuple | Response:
     """(auth, account id, email, its company row or None), or the refusal."""
     a = auth()
@@ -1650,7 +1651,7 @@ async def org_create(request: Request):
 
 @app.post("/auth/org/{act}")
 async def org_act(act: str, request: Request):
-    if act not in ("wake", "seen", "pause", "delete", "claude-login"):
+    if act not in ("wake", "seen", "pause", "delete", "claude-login", "voice"):
         return _nope(404, b'{"error":"no such act"}')
     got = await _mine(request)
     if isinstance(got, Response):
@@ -1677,6 +1678,12 @@ async def org_act(act: str, request: Request):
                 return _json({"error": "type your company's name to delete it", "field": "confirm"}, 400)
             await life.remove(key)
             return _json({"ok": True})
+        if act == "voice":
+            k = "".join(str(j.get("key") or "").split())
+            if not cog_life.OPENAI_SHAPE.fullmatch(k):
+                return _json({"error": "that doesn't look like an OpenAI API key (sk-…)", "field": "key"}, 400)
+            await cog_life.tool("voice", key, stdin=k, timeout=180)
+            return _json(await life.state(await a.db(cog_life.of_key, key)))
         token = "".join(str(j.get("token") or "").split())
         if not cog_life.LOGIN_SHAPE.fullmatch(token):
             return _json({"error": "that doesn't look like a Claude login token (sk-ant-oat01-…)", "field": "token"}, 400)
@@ -1687,6 +1694,22 @@ async def org_act(act: str, request: Request):
     except cog_life.LifeError as e:
         print(f"front: {act} {key}: {e}", file=sys.stderr)
         return _json({"error": "that didn't work; try again in a moment"}, 502)
+
+
+@app.post("/auth/org/voice/remove")
+async def org_voice_remove(request: Request):
+    got = await _mine(request)
+    if isinstance(got, Response):
+        return got
+    a, _, _, row = got
+    if row is None:
+        return _nope(404, b'{"error":"you have no company"}')
+    try:
+        await cog_life.tool("voice-off", row["key"], timeout=120)
+    except cog_life.LifeError as e:
+        print(f"front: voice-off {row['key']}: {e}", file=sys.stderr)
+        return _json({"error": "that didn't work; try again in a moment"}, 502)
+    return _json(await a.life.state(await a.db(cog_life.of_key, row["key"])))
 
 
 @app.post("/auth/org/claude-login/remove")

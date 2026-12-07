@@ -8,6 +8,9 @@
 #                                                    ASTRYX_ORG; -2, -3 on a clash; keep: arun's, for its residents)
 #   astryx-org model <key> <model> | keep <key> <forever|default|seconds>   its agents' default model, their idle rest
 #   astryx-org login  <key>                                                  replace its Claude login (stdin)
+#   astryx-org voice  <key>                                                  the owner's OpenAI key (stdin): voice,
+#                                                    dictation and its ear (OpenAI speech-to-text), on that key
+#   astryx-org voice-off <key>                                               the key removed, its ear gone
 #   astryx-org start  <key> | pause <key> | stop <key> | delete <key>   (start also wakes a paused org)
 #   astryx-org running                                                       the keys whose services are up
 #
@@ -44,7 +47,10 @@ as_astryx() { sudo -u astryx -H env PATH=/usr/local/bin:/usr/bin:/bin ARUN_HOME=
 arun_sql() { docker exec -i "$PG" psql -U "$PG_ROLE" -d arun -qAt -v ON_ERROR_STOP=1 "$@"; }
 org_user() { echo "ax-$1"; }
 org_dirs() { echo "$ORGS/$1 $ARUN_SRV/workspaces/$1 $ARUN_SRV/homes/$1"; }
-units_of() { echo "astryx-observatory-org@$1 astryx-canvas@$1 astryx-arun@$1 astryx-pulse@$1.timer"; }
+units_of() {   # astryx-ear@ only once made (`voice`)
+  echo "astryx-observatory-org@$1 astryx-canvas@$1 astryx-arun@$1 astryx-pulse@$1.timer"
+  [ ! -f "/etc/systemd/system/astryx-ear@$1.service" ] || echo "astryx-ear@$1"
+}
 
 stop_units() {
   # an observatory waits for every open browser connection to close (systemd allows it 90 s); a visitor's tab is one,
@@ -66,6 +72,44 @@ restart_readers() {
   # the front nor anyone else's org restarted. Restarting the front cost every sign-up 90 s (it hangs on SIGTERM until
   # systemd kills it) and dropped every signed-in visitor's connection.
   systemctl restart astryx-gateway
+}
+
+render_units() {  # render_units <key>: init.sh units from a copy of the registry that carries the arun bridge's port
+  local key=$1 h="$ORGS/$1"
+  local p_arun; p_arun=$(python3 -c "import json,sys; o=json.load(open(sys.argv[1]))['orgs'][sys.argv[2]]['ports']; print(o['astryx-observatory-org'] + 2)" "$REG" "$key")
+  python3 - "$REG" "$key" "$p_arun" > /srv/cog/registry.render.json <<'PY'
+import json, sys
+p, k, port = sys.argv[1:]; d = json.load(open(p)); d["orgs"][k].setdefault("ports", {})["astryx-arun"] = int(port)
+print(json.dumps(d, indent=1))
+PY
+  chown astryx:astryx /srv/cog/registry.render.json
+  ( cd "$ENGINE" && as_astryx env ASTRYX_COG_REGISTRY=/srv/cog/registry.render.json ASTRYX_HOME="$h" ./init.sh units >/dev/null 2>&1 ) || die "units failed"
+}
+
+ear_unit() {  # ear_unit <key>: the org's astryx-ear@ unit (a port from its block), made once and running. Called only
+  # once its .env says EAR_ENABLED=1 (init.sh units() writes the unit on that presence signal alone)
+  local key=$1 h="$ORGS/$1"
+  if [ ! -f "/etc/systemd/system/astryx-ear@$key.service" ]; then
+    python3 - "$REG" "$key" <<'PY' >/dev/null
+import json, sys
+d = json.load(open(sys.argv[1])); o = d["orgs"][sys.argv[2]]; pp = o.setdefault("ports", {})
+if "astryx-ear" not in pp:
+    pp["astryx-ear"] = pp["astryx-observatory-org"] + 4     # the org's block: obs, canvas, arun, (+3 spare), ear
+    json.dump(d, open(sys.argv[1], "w"), indent=1)
+PY
+    cp "$REG" "$DRAFT"; chown astryx:astryx "$DRAFT"
+    render_units "$key"
+    [ -f "$ENGINE/units/astryx-ear@$key.service" ] || die "no astryx-ear unit rendered for $key"
+    ( cd "$ENGINE" && ASTRYX_HOME="$h" scripts/deploy.sh units >/dev/null ) || die "unit install failed"
+    systemctl daemon-reload
+  fi
+  systemctl enable astryx-ear@"$key" >/dev/null 2>&1
+  # running only beside its pages (a stopped company's start brings it back: units_of names it)
+  if systemctl is-active -q "astryx-observatory-org@$key"; then systemctl restart "astryx-ear@$key"; fi
+}
+
+unset_env() {  # unset_env <home> <KEY>: the line gone (an empty KEY= would still export an empty value)
+  local f=$1/.env; sed -i "/^$2=/d" "$f"
 }
 
 set_env() {  # set_env <home> <KEY> <value>: one line per key in the org's .env (astryx and the org's user)
@@ -258,6 +302,36 @@ login)
   systemctl restart "astryx-arun@$key"    # the bridge re-puts the agents; arun moves them onto the new login when idle
   echo "login $key"
   ;;
+voice)
+  # the owner's OpenAI key (stdin): every voice surface reads OPENAI_API_KEY from the org's .env on each use, and the
+  # ear transcribes on it (EAR_STT_BACKEND=openai: no model on this host). The wake word needs a local model this host
+  # doesn't carry, so the ear here transcribes every speech clip (EAR_WAKE=off)
+  valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"
+  t=$(cat); [[ $t =~ ^sk-[A-Za-z0-9_-]{20,300}$ ]] || die "not an OpenAI key"
+  h="$ORGS/$key"
+  set_env "$h" OPENAI_API_KEY "$t"
+  set_env "$h" EAR_ENABLED 1
+  set_env "$h" EAR_STT_BACKEND openai
+  set_env "$h" EAR_WAKE off
+  ear_unit "$key"
+  systemctl try-restart "astryx-observatory-org@$key" "astryx-canvas@$key"   # the ear's port, read once at start
+  echo "voice $key"
+  ;;
+voice-off)
+  valid_key "$key"; [ -d "$ORGS/$key" ] || die "no org $key"
+  h="$ORGS/$key"
+  for k in OPENAI_API_KEY EAR_ENABLED EAR_STT_BACKEND EAR_WAKE; do unset_env "$h" "$k"; done
+  systemctl disable --now "astryx-ear@$key" >/dev/null 2>&1 || true
+  rm -f "/etc/systemd/system/astryx-ear@$key.service" "$ENGINE/units/astryx-ear@$key.service"
+  systemctl daemon-reload
+  python3 - "$REG" "$key" <<'PY'
+import json, sys
+p, k = sys.argv[1:]; d = json.load(open(p)); d["orgs"][k].get("ports", {}).pop("astryx-ear", None); json.dump(d, open(p, "w"), indent=1)
+PY
+  cp "$REG" "$DRAFT"; chown astryx:astryx "$DRAFT"
+  systemctl try-restart "astryx-observatory-org@$key" "astryx-canvas@$key"
+  echo "voice-off $key"
+  ;;
 refresh)
   # after an engine update: the tool list again (host_setup), then every org's agents re-rendered from it (spawn.sh
   # writes each home's .mcp.json and CLAUDE.md, as the staff tool does) and its running bridge re-puts them
@@ -371,5 +445,5 @@ running)
   systemctl list-units --no-legend --state=active 'astryx-observatory-org@*' | awk '{print $1}' \
     | sed -n 's/^astryx-observatory-org@\(.*\)\.service$/\1/p'
   ;;
-*) die "usage: create|login|model|start|pause|stop|delete <key> | refresh | running" ;;
+*) die "usage: create|login|voice|voice-off|model|start|pause|stop|delete <key> | refresh | running" ;;
 esac

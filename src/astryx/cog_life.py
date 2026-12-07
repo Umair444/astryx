@@ -79,6 +79,7 @@ def org_name(email: str, name: str | None = None) -> str:
 
 
 LOGIN_SHAPE = re.compile(r"sk-ant-[A-Za-z0-9_-]{20,400}")
+OPENAI_SHAPE = re.compile(r"sk-[A-Za-z0-9_-]{20,300}")      # the owner's OpenAI key (astryx-org voice judges it too)
 
 
 # ---------------------------------------------------------------- the registry and arun
@@ -92,6 +93,18 @@ def _registry() -> dict:
 
 def ports(key: str) -> dict:
     return (_registry().get("orgs", {}).get(key) or {}).get("ports", {})
+
+
+def voice_on(key: str) -> bool:
+    """Its .env holds the owner's OpenAI key (astryx-org voice): its voice and its ear run. Presence only: the key is
+    never read out of the file here."""
+    home = (_registry().get("orgs", {}).get(key) or {}).get("home")
+    if not home:
+        return False
+    try:
+        return any(ln.startswith("OPENAI_API_KEY=") and len(ln.strip()) > 15 for ln in (Path(home) / ".env").open())
+    except OSError:
+        return False
 
 
 async def _listening(port) -> bool:
@@ -373,7 +386,7 @@ class Life:
         d = {"key": key, "name": row["name"], "state": row["state"], "stop_reason": row["stop_reason"],
              "idle_min": self.st.get("ASTRYX_PLAYGROUND_IDLE_MIN"), "login": row["login"],
              "tokens": max(0, int(row["tokens"]) - int(row["own_tokens"])), "cap": self.cap(row),
-             "tokens_out": self.tokens_out(row)}
+             "tokens_out": self.tokens_out(row), "voice": voice_on(key)}
         if row["state"] == "creating":
             age = (_now() - row["created"]).total_seconds()
             d["pct"] = min(95, int(100 * age / CREATE_S))

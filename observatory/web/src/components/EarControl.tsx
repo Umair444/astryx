@@ -8,6 +8,7 @@ import { earLook, type Mic } from '../ear/look'
 import AgentFace from './AgentFace'
 import { Action } from '../ui/kit'
 import { liveOn } from '../pilot/voice'
+import { EarSetupPill } from './VoiceKey'
 
 /* hearing S1 (plan-8674): the observatory holds the mic. This pill is ALWAYS in the header for the owner (rule (d):
    mic state is never hidden) and its one button is the one-tap MUTE. The room's state lives server-side (the
@@ -62,7 +63,7 @@ async function ear(path: string, body?: unknown, raw?: Blob, q = ''): Promise<Re
 export default function EarControl({ view }: { view: string }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [offline, setOffline] = useState(false)
-  const [none, setNone] = useState(false)               // the org runs no ear at all (opt-in, EAR_ENABLED): no mic to show
+  const [none, setNone] = useState(false)               // the org runs no ear at all (opt-in, EAR_ENABLED): no mic, only the way to turn it on
   const [capturing, setCapturing] = useState(false)
   const [hearing, setHearing] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -249,7 +250,7 @@ export default function EarControl({ view }: { view: string }) {
     : look.live ? 'text-ink border-[color-mix(in_srgb,var(--t-accent)_35%,var(--t-line))] bg-[color-mix(in_srgb,var(--t-accent)_10%,transparent)]'
     : 'text-ink-mute border-line hover:text-ink-dim hover:bg-ink/[.06]'
 
-  if (none) return null
+  if (none) return <EarSetupPill />                  // no ear yet: the pill asks for the key that turns it on
   return (
     <Popover opened={open} onChange={setOpen} position="bottom-end" offset={10} withinPortal
       transitionProps={{ transition: 'pop-top-right', duration: 160 }}>

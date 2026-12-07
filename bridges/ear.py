@@ -204,7 +204,13 @@ main_db = Main(MAIN_DSN)
 
 
 def make_backend():
-    return ear_stt.make_backend()
+    # read through common.env (the org's .env), not ear_stt's os.environ: a cog org's process environment is built,
+    # and EAR_STT_BACKEND / OPENAI_API_KEY live only in its .env (astryx-org voice writes them)
+    spec = env("EAR_STT_BACKEND", "cpu")
+    if spec == "openai":
+        return ear_stt.OpenAIBackend(lambda: env("OPENAI_API_KEY"), env("EAR_OPENAI_MODEL", "gpt-4o-mini-transcribe"),
+                                     env("EAR_STT_LANG", "en"))
+    return ear_stt.make_backend(spec)
 
 
 class Hearing:
