@@ -351,8 +351,11 @@ def refused(key, v) -> bool:
     return False
 
 
-arm("the catalog is https only", refused("ASTRYX_PLUGINS_CATALOG", "http://x/m.json")
-    and not refused("ASTRYX_PLUGINS_CATALOG", "https://x/m.json"))
+arm("the catalog is https, or a .json file on this server", refused("ASTRYX_PLUGINS_CATALOG", "http://x/m.json")
+    and not refused("ASTRYX_PLUGINS_CATALOG", "https://x/m.json")
+    and not refused("ASTRYX_PLUGINS_CATALOG", "file:///etc/astryx/plugins/marketplace.json")
+    and all(refused("ASTRYX_PLUGINS_CATALOG", u) for u in ("file://etc/m.json", "file:///etc/../m.json",
+                                                           "file:///etc/passwd", "file:///a b.json")))
 arm("keys are Ed25519 public keys", refused("ASTRYX_PLUGINS_KEYS", "abc") and not refused("ASTRYX_PLUGINS_KEYS", PUB))
 arm("the allow list is plugin ids or *", refused("ASTRYX_PLUGINS_ALLOWED", "Echo;rm") and
     CS.SPEC["ASTRYX_PLUGINS_ALLOWED"][0]("echo, *") == "echo,*")

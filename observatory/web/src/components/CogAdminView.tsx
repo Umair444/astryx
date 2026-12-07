@@ -230,7 +230,7 @@ function PluginsSection({ view, onSaved }: { view: View; onSaved: (v: View) => v
     <SettingsForm view={view} onSaved={onSaved} title="Plugins"
       intro="Channels (and later, other kinds) come from a signed catalog. Companies install from it on their Plugins page, within what you allow here."
       fields={[
-        { key: 'ASTRYX_PLUGINS_CATALOG', label: 'Catalog', kind: 'text', placeholder: 'https://…/marketplace.json',
+        { key: 'ASTRYX_PLUGINS_CATALOG', label: 'Catalog', kind: 'text', placeholder: 'https://…/marketplace.json or file:///…/marketplace.json',
           help: 'The index URL. Its signature is fetched from the same URL plus .sig.' },
         { key: 'ASTRYX_PLUGINS_KEYS', label: 'Trusted signing keys', kind: 'text', placeholder: 'base64 Ed25519 public key, …',
           help: 'A catalog no listed key signed is refused whole.' },

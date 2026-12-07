@@ -58,9 +58,12 @@ def _str(v) -> str:
 
 
 def _catalog_url(v) -> str:
+    """https:// (a catalog on the web), or file:///<absolute path> (one this site keeps on its own disk, signed all
+    the same: catalog._get reads it, the signature still decides)."""
+    import re
     s = _str(v)
-    if s and not s.startswith("https://"):
-        raise ValueError("an https:// URL")
+    if s and not (s.startswith("https://") or re.fullmatch(r"file:///[A-Za-z0-9._/-]{1,200}\.json", s) and "/../" not in s):
+        raise ValueError("an https:// URL, or file:///<path>.json on this server")
     return s
 
 
