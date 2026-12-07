@@ -15,8 +15,10 @@ makes a row from.
       "settings": [{"key": "token", "type": "secret", "label": "Bot token", "help": "…", "required": true}],
       "setup": "token",
       "runtime": {"type": "container", "image": "ghcr.io/o/echo", "digest": "sha256:…", "port": 8080,
-                  "memory": "256m", "cpus": 0.5}
+                  "memory": "256m", "cpus": 0.5, "shared": false}
                | {"type": "process", "command": ["python3", "server.py"]},
+      "auto_update": false,   true: a newer catalog version installs by itself (a platform that changes under it)
+      "notice": "",           what the owner must know and accept before turning it on (a risk the platform carries)
       "permissions": {"hosts": ["api.example.com"], "webhook": false}
     }
 
@@ -170,6 +172,8 @@ def validate(m) -> list[str]:
             errs.append("runtime.port: the port it serves the contract on")
         if "memory" in rt and (not isinstance(rt["memory"], str) or not MEMORY.fullmatch(rt["memory"])):
             errs.append("runtime.memory: like 256m or 1g")
+        if not isinstance(rt.get("shared", False), bool):
+            errs.append("runtime.shared: true or false (one container for every company on the machine)")
         if "cpus" in rt and (isinstance(rt["cpus"], bool) or not isinstance(rt["cpus"], (int, float))
                              or not 0 < rt["cpus"] <= 4):
             errs.append("runtime.cpus: more than 0, at most 4")
@@ -177,6 +181,11 @@ def validate(m) -> list[str]:
         cmd = rt.get("command")
         if not isinstance(cmd, list) or not cmd or not all(isinstance(c, str) and c for c in cmd):
             errs.append("runtime.command: the argv that starts it, run in the plugin's own folder")
+
+    if not isinstance(m.get("auto_update", False), bool):
+        errs.append("auto_update: true or false")
+    if not isinstance(m.get("notice", ""), str) or len(m.get("notice", "")) > 800:
+        errs.append("notice: what the owner must know before turning it on, at most 800 characters")
 
     perms = m.get("permissions", {})
     if not isinstance(perms, dict):

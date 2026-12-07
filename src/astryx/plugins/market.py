@@ -33,7 +33,7 @@ class Runner:
 
     def up(self, entry: dict) -> None: ...
 
-    def down(self, pid: str) -> None: ...
+    def down(self, pid: str, purge: bool = False) -> None: ...
 
 
 class CogRunner(Runner):
@@ -54,8 +54,10 @@ class CogRunner(Runner):
     def up(self, entry: dict) -> None:
         self._tool("up", self.key, entry["id"])
 
-    def down(self, pid: str) -> None:
+    def down(self, pid: str, purge: bool = False) -> None:
         self._tool("down", self.key, pid)
+        if purge:
+            self._tool("purge", self.key, pid)
 
 
 class LocalRunner(Runner):
@@ -68,9 +70,9 @@ class LocalRunner(Runner):
         except (subprocess.SubprocessError, OSError) as e:
             raise C.Refused(f"docker refused: {(getattr(e, 'stderr', '') or str(e)).strip()[:300]}")
 
-    def down(self, pid: str) -> None:
+    def down(self, pid: str, purge: bool = False) -> None:
         try:
-            runtime.container_down(self.key, pid)
+            runtime.container_down(self.key, pid, self.base, purge)
         except (subprocess.SubprocessError, OSError) as e:
             raise C.Refused(f"docker did not answer ({type(e).__name__})")
 
@@ -169,6 +171,8 @@ def sideload(m: dict, *, pol: C.Policy | None = None, base: Path | None = None, 
     why = C.judge(m, False, pol)
     if why:
         raise C.Refused(f"{m.get('id', 'the plugin')}: {why}")
+    if (m.get("runtime") or {}).get("shared") is True:
+        raise C.Refused(f"{m['id']}: a shared plugin comes from the catalog only")
     run = run or runner()
     with _locked(base):
         old = store.get(m["id"], base)
@@ -243,8 +247,9 @@ def uninstall(pid: str, *, purge: bool = False, base: Path | None = None, run: R
         e = store.get(pid, base)
         if e is None:
             return False
-        if e.get("enabled") and _is_container(e):
-            (run or runner()).down(pid)
+        if _is_container(e) and (e.get("enabled") or (purge and runtime.is_shared(e))):
+            r = run or runner()
+            r.down(pid, purge=True) if purge and runtime.is_shared(e) else r.down(pid)
         store.uninstall(pid, base)
         if purge:
             store.purge(pid, base)
@@ -270,6 +275,7 @@ def catalog_view(pol: C.Policy, plugins: list[dict], base: Path | None = None) -
                     "kind": p["kind"], "runtime": p["runtime"], "verified": p["verified"],
                     "recommended": p["recommended"], "latest": p["latest"], "icon": m.get("icon") or "",
                     "readme": m.get("readme") or "", "settings": m.get("settings") or [], "setup": m.get("setup", "none"),
+                    "notice": m.get("notice") or "", "auto_update": m.get("auto_update") is True, "shared": (m.get("runtime") or {}).get("shared") is True,
                     "permissions": m.get("permissions") or {}, "channel": (m.get("channel") or {}).get("title", ""),
                     "installed": e.get("version") if e else None,
                     "update": bool(e and e.get("source") == "catalog" and C.newer(p["latest"], str(e.get("version")))),

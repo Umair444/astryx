@@ -15,7 +15,8 @@ interface Setting { key: string; type: SettingType; label: string; help?: string
 interface Manifest {
   id: string; name: string; version: string; publisher: string; description: string; kind: string
   channel?: { title: string }; settings?: Setting[]; setup?: string
-  runtime: { type: 'container' | 'process'; memory?: string; cpus?: number }
+  runtime: { type: 'container' | 'process'; memory?: string; cpus?: number; shared?: boolean }
+  notice?: string; auto_update?: boolean
   permissions?: { hosts?: string[]; webhook?: boolean }
 }
 interface SetupState { state: string; detail?: string; qr?: string; code?: string; url?: string }
@@ -28,6 +29,7 @@ export interface CatalogEntry {
   id: string; kind: string; name: string; publisher: string; description: string; runtime: string; verified: boolean
   recommended: boolean; latest: string; channel: string; settings: Setting[]; setup: string
   permissions: { hosts?: string[]; webhook?: boolean }; installed: string | null; update: boolean; blocked: string | null
+  notice?: string; shared?: boolean
 }
 interface Policy { catalog: boolean; allowed: string[]; unverified: boolean; memory_mb: number; cpus: number }
 
@@ -229,16 +231,35 @@ function Card({ p, onOpen, action }: { p: CatalogEntry; onOpen: () => void; acti
   )
 }
 
-function Permissions({ m }: { m: { runtime?: { type: string } | string; permissions?: { hosts?: string[]; webhook?: boolean } } }) {
+function Permissions({ m }: { m: { runtime?: { type: string; shared?: boolean } | string; shared?: boolean; auto_update?: boolean; permissions?: { hosts?: string[]; webhook?: boolean } } }) {
   const rt = typeof m.runtime === 'string' ? m.runtime : m.runtime?.type
+  const shared = typeof m.runtime === 'string' ? m.shared === true : m.runtime?.shared === true
   const hosts = m.permissions?.hosts ?? []
   return (
     <ul className="flex flex-col gap-1.5 text-[12.5px] text-ink-dim">
-      <li>{rt === 'container' ? 'Runs in its own container, with no access to your company\'s files or database.' : 'Runs as a process on this server, as your company\'s own user, with no access to its database.'}</li>
+      <li>{shared ? 'Runs in one container that every company on this server shares. Each company\'s session is kept apart, and it has no access to your company\'s files or database.' : rt === 'container' ? 'Runs in its own container, with no access to your company\'s files or database.' : 'Runs as a process on this server, as your company\'s own user, with no access to its database.'}</li>
       <li>{hosts.length ? <>Talks to <span className="font-mono text-ink">{hosts.join(', ')}</span></> : 'Talks to no outside host.'}</li>
       {m.permissions?.webhook && <li>Receives its platform's webhooks at your company's public address.</li>}
+      {m.auto_update && <li>Updates itself when its publisher releases a new version.</li>}
       <li>Sees only the messages of the chats you route to it. It never acts as you.</li>
     </ul>
+  )
+}
+
+/* What a plugin's publisher says the owner must know first (manifest.notice: a risk its platform carries). Turning
+   the plugin on waits for the tick. */
+function Notice({ text, ask, agreed, setAgreed }: { text: string; ask: boolean; agreed: boolean; setAgreed: (v: boolean) => void }) {
+  return (
+    <div role="note" className="flex flex-col gap-2.5 rounded-xl border border-warn/50 bg-warn/10 p-3.5 text-[13px]">
+      <div className="font-medium text-ink">Before you turn this on</div>
+      <p className="whitespace-pre-line leading-relaxed text-ink-dim">{text}</p>
+      {ask && (
+        <label className="flex items-center gap-2 text-ink">
+          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+          I understand, and I accept this risk
+        </label>
+      )}
+    </div>
   )
 }
 
@@ -250,6 +271,9 @@ function Detail({ inst, entry, home, busy, said, act, onRemoved }: {
   const name = m?.name ?? entry!.name
   const id = inst?.id ?? entry!.id
   const [confirm, setConfirm] = useState(false)
+  const [agreed, setAgreed] = useState(false)
+  const notice = (m?.notice ?? entry?.notice ?? '').trim()
+  const mustAgree = !!inst && !inst.enabled && notice !== '' && !agreed
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-start gap-4">
@@ -269,7 +293,7 @@ function Detail({ inst, entry, home, busy, said, act, onRemoved }: {
             {busy === id + 'install' ? 'Installing…' : 'Install'}</Action>
         )}
         {inst && (
-          <Action disabled={busy !== null || (!inst.enabled && inst.missing.length > 0)}
+          <Action disabled={busy !== null || mustAgree || (!inst.enabled && inst.missing.length > 0)}
             onClick={() => act(id, 'enable', () => apiSend('POST', `/plugins/${id}/enable`, { on: !inst.enabled }), inst.enabled ? `${name} is off.` : `${name} is on.`)}>
             {busy === id + 'enable' ? '…' : inst.enabled ? 'Turn off' : 'Turn on'}</Action>
         )}
@@ -285,6 +309,8 @@ function Detail({ inst, entry, home, busy, said, act, onRemoved }: {
       )}
 
       <p className="text-[13.5px] leading-relaxed text-ink-dim">{m?.description ?? entry!.description}</p>
+
+      {notice && <Notice text={notice} ask={!!inst && !inst.enabled} agreed={agreed} setAgreed={setAgreed} />}
 
       {inst?.enabled && inst.state && <Pairing s={inst.state} />}
 
@@ -447,6 +473,7 @@ export function PluginSetup({ id, onDone }: { id: string; onDone: () => void }) 
   }
   const [looked, setLooked] = useState(false)
   useEffect(() => { load().then(() => setLooked(true)) }, [load])
+  const [agreed, setAgreed] = useState(false)
   if (!inst) return (
     <div className="flex items-center gap-2 text-[13px] text-ink-mute">
       <span>{said ?? (looked ? "It isn't installed." : 'Installing…')}</span>
@@ -454,6 +481,7 @@ export function PluginSetup({ id, onDone }: { id: string; onDone: () => void }) 
     </div>
   )
   const ready = inst.enabled && inst.state?.state === 'ready'
+  const notice = (inst.manifest.notice ?? '').trim()
   return (
     <div className="flex flex-col gap-3 text-left">
       <div className="flex items-center gap-2.5">
@@ -461,12 +489,13 @@ export function PluginSetup({ id, onDone }: { id: string; onDone: () => void }) 
         <div className="min-w-0 flex-1 text-[14px] font-medium text-ink">{inst.manifest.name}</div>
         <StatePill s={inst.enabled ? inst.state : { state: 'disabled' }} />
       </div>
+      {!inst.enabled && notice && <Notice text={notice} ask agreed={agreed} setAgreed={setAgreed} />}
       {!inst.enabled && (inst.manifest.settings?.length ?? 0) > 0 && <SettingsForm inst={inst} busy={busy} act={act} />}
       {inst.enabled && inst.state && <Pairing s={inst.state} />}
       {said && <p role="status" className="text-[12.5px] text-ink-dim">{said}</p>}
       <div className="flex items-center gap-2">
         {!inst.enabled && (
-          <Action disabled={busy !== null || inst.missing.length > 0}
+          <Action disabled={busy !== null || inst.missing.length > 0 || (notice !== '' && !agreed)}
             onClick={() => act(id, 'enable', () => apiSend('POST', `/plugins/${id}/enable`, { on: true }))}>
             {busy === id + 'enable' ? 'Turning on…' : 'Turn on'}</Action>
         )}

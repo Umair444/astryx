@@ -332,7 +332,10 @@ def judge(m: dict, verified: bool, pol: Policy) -> str | None:
         return "a plugin that runs on the host as code must be verified"
     if not verified and not pol.unverified:
         return "it isn't verified, and the site allows only verified plugins"
-    if rt["type"] == "container":
+    if rt["type"] == "container" and rt.get("shared") is True:
+        if not verified:                           # it holds every company's sessions: the catalog must vouch for it
+            return "a plugin shared by every company must be verified"
+    elif rt["type"] == "container":
         if _mb(str(rt.get("memory") or "256m")) > pol.memory_mb:
             return f"it asks for more memory than the site allows ({pol.memory_mb} MB)"
         if float(rt.get("cpus") or 0.5) > pol.cpus:

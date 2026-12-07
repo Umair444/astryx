@@ -13,6 +13,13 @@ Every plugin speaks the contract over unix sockets, whichever runtime it has, so
              single-org host whose user may run docker: the image pinned by digest, read-only, every capability
              dropped, no new privileges, memory/cpu/pids caps, one network per company, its data folder and core's
              socket folder its only mounts.
+  shared     a container plugin whose manifest says runtime.shared: ONE container for every company on the machine
+             (`ax-shared-<id>`), for a channel whose cost per company is small next to a container each. Each
+             company is a TENANT FOLDER, <shared>/<id>/tenants/<key>/: `token` (it exists = the company has the
+             plugin on), `plugin.sock` (the plugin serves that company's contract there), `core.sock` (the
+             company's host serves /v1/inbound there), `purge` (a marker: forget this company). The folder is the
+             company's user's and the plugin's group's, so no company reaches another's. The plugin keeps its
+             data in <shared>/<id>/data, which is its alone. Shared plugins are catalog-verified only.
 
 An entry's `endpoint` (an http:// or unix: URL) overrides the socket (oracles, or a plugin run by hand)."""
 from __future__ import annotations
@@ -29,6 +36,8 @@ PROCESS_MEMORY = "512m"
 CONTAINER_MEMORY = "256m"
 CONTAINER_CPUS = 0.5
 PIDS = 256
+SHARED_ROOT = "/var/lib/astryx/plugins-shared"     # devtools/cog/astryx-org's SHARED
+SHARED_USER = "64741:64741"                        # a shared plugin's own user in a cog: no company's, no login
 
 
 def core_dir(base: Path | None = None) -> Path:
@@ -47,7 +56,39 @@ def data_dir(pid: str, base: Path | None = None) -> Path:
     return (base or store.root()) / pid / "data"
 
 
+def is_shared(entry: dict) -> bool:
+    rt = entry["manifest"].get("runtime") or {}
+    return rt.get("type") == "container" and rt.get("shared") is True
+
+
+def shared_root(base: Path | None = None) -> Path:
+    """Where SHARED plugins live: one place for the machine in a cog, else under the estate's plugins."""
+    if os.environ.get("ASTRYX_PLUGINS_SHARED"):
+        return Path(os.environ["ASTRYX_PLUGINS_SHARED"])
+    if base is None:
+        from astryx import orgs
+        if orgs.cog() is not None:
+            return Path(SHARED_ROOT)
+    return (base or store.root()) / ".shared"
+
+
+def tenant_key() -> str:
+    from astryx import orgs
+    return orgs.name() or "org"
+
+
+def tenant_dir(pid: str, base: Path | None = None, key: str = "") -> Path:
+    """This company's folder in a shared plugin: its token, the plugin's socket for it, and core's."""
+    return shared_root(base) / pid / "tenants" / (key or tenant_key())
+
+
+def shared_core_sock(entry: dict, base: Path | None = None) -> Path:
+    return tenant_dir(entry["id"], base) / "core.sock"
+
+
 def sock_of(entry: dict, base: Path | None = None) -> Path:
+    if is_shared(entry):
+        return tenant_dir(entry["id"], base) / "plugin.sock"
     b = base or store.root()
     kind = (entry["manifest"].get("runtime") or {}).get("type")
     return b / entry["id"] / ("data" if kind == "container" else "run") / "plugin.sock"
@@ -154,8 +195,79 @@ def _docker(*argv, check=True) -> subprocess.CompletedProcess:
                           timeout=300, check=check)
 
 
+def shared_name(pid: str) -> str:
+    return f"ax-shared-{pid}"
+
+
+def shared_argv(entry: dict, base: Path | None = None, uid: str = "") -> list[str]:
+    """`docker run` for a SHARED plugin's one container (the root tool builds the same). No secret is in it: each
+    company's token is a file in its tenant folder."""
+    m = entry["manifest"]
+    errs = M.validate(m)
+    if errs or not is_shared(entry):
+        raise store.Invalid("; ".join(errs) or "not a shared plugin")
+    rt, pid = m["runtime"], m["id"]
+    root = shared_root(base) / pid
+    return ["docker", "run", "-d", "--name", shared_name(pid),
+            "--label", "astryx.shared=1", "--label", f"astryx.plugin={pid}", "--label", f"astryx.version={m['version']}",
+            "--restart", "unless-stopped", "--network", "ax-shared-net",
+            "--user", uid or f"{os.getuid()}:{os.getgid()}",
+            "--read-only", "--tmpfs", "/tmp:rw,size=64m", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--memory", rt.get("memory") or CONTAINER_MEMORY, "--cpus", str(rt.get("cpus") or CONTAINER_CPUS),
+            "--pids-limit", str(PIDS),
+            "-v", f"{root / 'data'}:/data", "-v", f"{root / 'tenants'}:/tenants",
+            "-e", f"ASTRYX_PLUGIN_ID={pid}", "-e", "ASTRYX_PLUGIN_DATA=/data", "-e", "ASTRYX_TENANTS=/tenants",
+            f"{image_name(rt['image'])}@{rt['digest']}"]
+
+
+def _newer(a: str, b: str) -> bool:
+    from . import catalog
+    return catalog.newer(a, b)
+
+
+def shared_up(key: str, entry: dict, base: Path | None = None) -> None:
+    """Single-org host: this company joins the shared container (its tenant folder and token), which is started if
+    it isn't running and replaced only by a NEWER version (a company still on the old manifest never takes
+    everyone back to it)."""
+    pid = entry["id"]
+    root = shared_root(base) / pid
+    td = tenant_dir(pid, base, key)
+    (root / "data").mkdir(parents=True, exist_ok=True)
+    td.mkdir(parents=True, exist_ok=True)
+    (td / "purge").unlink(missing_ok=True)
+    tok = td / "token"
+    tok.touch(mode=0o600)
+    tok.write_text(store.token_of(pid, base or store.root()))
+    got = _docker("inspect", "-f", '{{if .State.Running}}{{index .Config.Labels "astryx.version"}}{{end}}',
+                  shared_name(pid), check=False)
+    have = got.stdout.strip() if got.returncode == 0 else ""
+    if have and not _newer(str(entry["manifest"]["version"]), have):
+        return
+    if _docker("network", "inspect", "ax-shared-net", check=False).returncode != 0:
+        _docker("network", "create", "--label", "astryx.shared=1", "ax-shared-net")
+    _docker("rm", "-f", shared_name(pid), check=False)
+    _docker(*shared_argv(entry, base)[1:])
+
+
+def shared_down(key: str, pid: str, base: Path | None = None, purge: bool = False) -> None:
+    """This company leaves the shared container (its token goes; with `purge` the plugin forgets its session too).
+    The container stops when no company is left on it."""
+    root = shared_root(base) / pid
+    td = root / "tenants" / key
+    if not td.is_dir():
+        return
+    (td / "token").unlink(missing_ok=True)
+    if purge:
+        (td / "purge").touch()
+    if not any(root.glob("tenants/*/token")) and not purge:
+        _docker("rm", "-f", shared_name(pid), check=False)
+
+
 def container_up(key: str, entry: dict, base: Path | None = None) -> str:
     """Single-org host: start (or replace) the container. A cog uses the root tool (cog_life.plugin_up)."""
+    if is_shared(entry):
+        shared_up(key, entry, base)
+        return shared_name(entry["id"])
     b = base or store.root()
     data_dir(entry["id"], b).mkdir(parents=True, exist_ok=True)
     core_dir(b).mkdir(parents=True, exist_ok=True)
@@ -169,8 +281,9 @@ def container_up(key: str, entry: dict, base: Path | None = None) -> str:
         return _docker(*docker_argv(key, entry, b, env_file=f.name)[1:]).stdout.strip()
 
 
-def container_down(key: str, pid: str) -> None:
+def container_down(key: str, pid: str, base: Path | None = None, purge: bool = False) -> None:
     _docker("rm", "-f", container_name(key, pid), check=False)
+    shared_down(key, pid, base, purge)             # nothing, unless it was a shared plugin's tenant
 
 
 def unpack(pid: str, src: Path, base: Path | None = None, limit: int = 64 * 1024 * 1024) -> Path:

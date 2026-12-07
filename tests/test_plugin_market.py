@@ -291,7 +291,7 @@ MK.uninstall("echo-box", base=base, run=run)
 xdir = Path(tempfile.mkdtemp(dir=work))
 (xdir / "server").write_bytes(b"#!/bin/sh\n")
 os.chmod(xdir / "server", 0o755)
-from astryx.plugins import runtime as RT  # noqa: E402
+from astryx.plugins import manifest as M, runtime as RT  # noqa: E402
 arm("a plugin's executable stays executable", os.access(RT.unpack("xbit", xdir, base) / "server", os.X_OK))
 S.install(MAN, base=base)
 S.configure("echo", {"api_key": "abcd"}, base)
@@ -363,6 +363,61 @@ p = C.policy()
 arm("the mirrored policy reads back", (p.catalog, p.keys, p.allowed, p.unverified, p.memory_mb, p.cpus) ==
     (url, [PUB], ["echo"], True, 256, 2), p)
 arm("the mirror holds no secret-shaped key", set(json.loads((work / C.POLICY_FILE).read_text())) == set(C.KEYS))
+
+# ---------------------------------------------------------------- shared plugins, auto_update, notice
+from astryx.plugins import manifest as M, runtime as RT  # noqa: E402
+SHARED = {**json.loads(json.dumps(CONTAINER)), "id": "shared-box", "auto_update": True, "notice": "it may get you banned",
+          "channel": {**CONTAINER["channel"], "person": "sx", "thread": "sx"},
+          "runtime": {**CONTAINER["runtime"], "shared": True, "memory": "2g", "cpus": 2}}
+open_pol = C.Policy(allowed=["*"], unverified=True)
+arm("a shared manifest is valid; shared, auto_update and notice are typed",
+    M.validate(SHARED) == [] and all(M.validate(b) for b in (
+        {**SHARED, "runtime": {**SHARED["runtime"], "shared": "yes"}}, {**SHARED, "auto_update": 1},
+        {**SHARED, "notice": "x" * 801})))
+arm("a shared plugin must be verified, even where unverified ones are allowed",
+    "verified" in (C.judge(SHARED, False, open_pol) or "") and C.judge(SHARED, True, C.Policy(allowed=["*"])) is None)
+arm("a shared plugin is never sideloaded", "verified" in raises(MK.sideload, SHARED, pol=open_pol, base=work / "sb", run=FakeRunner()))
+os.environ.pop("ASTRYX_PLUGINS_SHARED", None)
+sbase = work / "shared-co" / "plugins"
+sent = S.install(SHARED, source="catalog", base=sbase, extra={"verified": True, "source": "catalog"})
+arm("a shared plugin's socket is in the company's tenant folder, core's door beside it",
+    RT.sock_of(sent, sbase) == sbase / ".shared/shared-box/tenants/org/plugin.sock"
+    and RT.shared_core_sock(sent, sbase).name == "core.sock" and RT.sock_of(S.install(CONTAINER, base=sbase), sbase).parent.name == "data")
+argv = RT.shared_argv(sent, sbase, uid="1:1")
+arm("the shared container: one name, no token in it, the tenants folder mounted, its version labelled",
+    "ax-shared-shared-box" in argv and not any(S.token_of("shared-box", sbase) in a for a in argv)
+    and f"{sbase / '.shared/shared-box/tenants'}:/tenants" in argv and "astryx.version=0.1.0" in argv
+    and "--read-only" in argv and argv[-1] == "ghcr.io/astryx/echo@sha256:" + "a" * 64, argv)
+calls = []
+RT._docker = lambda *a, check=True: (calls.append(a), type("R", (), {"returncode": 0, "stdout": "0.1.0\n"})())[1]
+RT.shared_up("co-a", sent, sbase)
+td = sbase / ".shared/shared-box/tenants/co-a"
+arm("joining writes the company's token (0600) and leaves a running same-version container alone",
+    (td / "token").read_text() == S.token_of("shared-box", sbase) and (td / "token").stat().st_mode & 0o777 == 0o600
+    and not any(c[0] == "run" for c in calls), calls)
+calls.clear()
+RT.shared_up("co-b", {**sent, "manifest": version(SHARED, "0.2.0")}, sbase)
+arm("a newer version replaces the container", any(c[0] == "run" for c in calls))
+calls.clear()
+RT._docker = lambda *a, check=True: (calls.append(a), type("R", (), {"returncode": 0, "stdout": "0.2.0\n"})())[1]
+RT.shared_up("co-a", sent, sbase)
+arm("an older manifest joins what runs, it never takes everyone back", not any(c[0] in ("run", "rm") for c in calls), calls)
+calls.clear()
+RT.shared_down("co-a", "shared-box", sbase)
+arm("leaving removes only that company's token; the container stays while another company is on",
+    not (td / "token").exists() and (td.parent / "co-b" / "token").exists() and not calls, calls)
+RT.shared_down("co-b", "shared-box", sbase, purge=True)
+arm("a purge leaves the marker for the plugin and keeps the container to act on it",
+    (td.parent / "co-b" / "purge").exists() and not calls)
+(td.parent / "co-b" / "purge").unlink()
+(td / "token").write_text("x")
+RT.shared_down("co-a", "shared-box", sbase)
+arm("the last company leaving stops the container", any(c[:2] == ("rm", "-f") for c in calls), calls)
+arm("the catalog view carries the notice, shared and auto_update",
+    (lambda v: v["notice"] and v["shared"] and v["auto_update"])(MK.catalog_view(
+        C.Policy(allowed=["*"]), [{"id": "shared-box", "name": "S", "publisher": "community", "description": "", "kind": "channel",
+                                   "runtime": "container", "verified": True, "recommended": False, "latest": "0.1.0",
+                                   "versions": [{"manifest": SHARED}]}], sbase)[0]))
 
 import shutil  # noqa: E402
 shutil.rmtree(work, ignore_errors=True)

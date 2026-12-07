@@ -487,9 +487,19 @@ try:
     S.install(cm, base=b6)
     rc, out, err, envtxt = root_judge(b6, "echo")
     arm("the root tool's judgment: the same pinned reference and caps as docker_argv",
-        rc == 0 and out == f"ghcr.io/acme/echo@sha256:{'a' * 64} 128m 0.25", (rc, out, err))
+        rc == 0 and out == f"ghcr.io/acme/echo@sha256:{'a' * 64} 128m 0.25 0.1.0 own", (rc, out, err))
     arm("…and the token only in its env file", f"ASTRYX_PLUGIN_TOKEN={S.token_of('echo', b6)}" in envtxt
         and S.token_of("echo", b6) not in out)
+    shared6 = json.loads(json.dumps(cm))
+    shared6["runtime"]["shared"] = True
+    S.install(shared6, base=b6)
+    rc, out, err, envtxt = root_judge(b6, "echo")
+    arm("the root tool refuses a shared plugin the catalog did not verify", rc == 2 and "catalog" in err, (rc, out, err))
+    S.install(shared6, base=b6, extra={"verified": True, "source": "catalog"})
+    rc, out, err, envtxt = root_judge(b6, "echo")
+    arm("a verified shared plugin: judged shared, its file the token alone (the tenant folder's)",
+        rc == 0 and out.endswith(" 0.1.0 shared") and envtxt.strip() == S.token_of("echo", b6), (rc, out, err))
+    S.install(cm, base=b6, extra={"verified": False, "source": ""})
     raw6 = json.loads((b6 / "installed.json").read_text())
     raw6["plugins"][0]["manifest"]["runtime"]["image"] = "evil; rm -rf /"
     (b6 / "installed.json").write_text(json.dumps(raw6))

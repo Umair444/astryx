@@ -10,7 +10,7 @@
 #   astryx-org login  <key>                                                  replace its Claude login (stdin)
 #   astryx-org start  <key> | pause <key> | stop <key> | delete <key>   (start also wakes a paused org)
 #   astryx-org running                                                       the keys whose services are up
-#   astryx-org plugin up|down|logs <key> <id> | plugin host <key>          a channel plugin's container (its
+#   astryx-org plugin up|down|purge|logs <key> <id> | plugin host <key>          a channel plugin's container (its
 #                                                    manifest read from the org's plugins/installed.json, judged
 #                                                    again here); host: the org's astryx-channels unit, made if absent
 #
@@ -24,6 +24,8 @@ umask 077
 # the host's facts, overridable (root-owned) in /etc/astryx/astryx-org.env
 ENGINE=/home/astryx/astryx
 ORGS=/srv/orgs
+SHARED=/var/lib/astryx/plugins-shared      # shared plugins (plugins/runtime.py SHARED_ROOT)
+SHARED_ID=64741                            # their own uid and gid (runtime.SHARED_USER): no company's, no login
 REG=/etc/astryx/cog.json
 DRAFT=/srv/cog/registry.draft.json
 PORT_BASE=20000          # org n gets 20000+10n (observatory-org), +1 (canvas), +2 (arun bridge)
@@ -69,6 +71,10 @@ if not e.get("enabled"): die("not enabled")
 m = e.get("manifest") or {}
 rt = m.get("runtime") or {}
 if m.get("id") != pid or rt.get("type") != "container": die("not a container plugin")
+shared = rt.get("shared") is True
+if shared and not (e.get("verified") is True and e.get("source") == "catalog"): die("a shared plugin is the catalog's only")
+ver = str(m.get("version", ""))
+if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", ver): die("bad version")
 img, dig = str(rt.get("image", "")), str(rt.get("digest", ""))
 if not re.fullmatch(r"[a-z0-9][a-z0-9._/-]{0,200}(?::[A-Za-z0-9._-]{1,128})?", img): die("bad image")
 if not re.fullmatch(r"sha256:[0-9a-f]{64}", dig): die("bad digest")
@@ -78,18 +84,19 @@ mem = str(rt.get("memory") or "256m")
 if not re.fullmatch(r"[1-9][0-9]{0,5}[mg]", mem): die("bad memory")
 cpus = rt.get("cpus") or 0.5
 if isinstance(cpus, bool) or not isinstance(cpus, (int, float)) or not 0 < cpus <= 4: die("bad cpus")
-for d in (os.path.join(base, pid, "data"), os.path.join(base, ".core")):
+for d in () if shared else (os.path.join(base, pid, "data"), os.path.join(base, ".core")):
     os.makedirs(d, exist_ok=True)
     if os.path.realpath(d) != os.path.abspath(d): die(f"{d}: a link")
 tok = json.load(open(os.path.join(base, pid, "secrets.json"))).get("token", "")
 if not re.fullmatch(r"[A-Za-z0-9_-]{20,100}", tok): die("bad token")
 with open(envf, "w") as f:
-    f.write(f"ASTRYX_PLUGIN_ID={pid}\nASTRYX_PLUGIN_TOKEN={tok}\nASTRYX_PLUGIN_DATA=/data\n"
+    f.write(tok + "\n") if shared else f.write(f"ASTRYX_PLUGIN_ID={pid}\nASTRYX_PLUGIN_TOKEN={tok}\nASTRYX_PLUGIN_DATA=/data\n"
             "ASTRYX_PLUGIN_SOCKET=/data/plugin.sock\nASTRYX_INBOUND=unix:/run/astryx/core.sock\n")
-print(ref, mem, cpus)
+print(ref, mem, cpus, ver, "shared" if shared else "own")
 PY
 ) || die "plugin $pid: refused"
-  local ref mem cpus; read -r ref mem cpus <<<"$spec"
+  local ref mem cpus ver how; read -r ref mem cpus ver how <<<"$spec"
+  if [ "$how" = shared ]; then plugin_shared "$key" "$pid" "$ref" "$mem" "$cpus" "$ver" "$envf"; return; fi
   local uid; uid=$(stat -c %u:%g "$base/$pid/data")       # the services' user: the sockets are theirs to open
   docker network inspect "ax-$key-net" >/dev/null 2>&1 || docker network create --label "astryx.org=$key" "ax-$key-net" >/dev/null
   docker rm -f "ax-$key-$pid" >/dev/null 2>&1 || true
@@ -98,6 +105,40 @@ PY
     --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges \
     --memory "$mem" --cpus "$cpus" --pids-limit 256 \
     -v "$base/$pid/data:/data" -v "$base/.core:/run/astryx" --env-file "$envf" "$ref" >/dev/null
+}
+
+plugin_shared() {  # plugin_shared <key> <id> <ref> <mem> <cpus> <version> <token file>: the company joins the ONE
+  # container every company shares for this plugin (plugins/runtime.py "shared"). Its tenant folder is the
+  # company's user's and the plugin's group's (0770): the company and the plugin meet there, no other company can.
+  local key=$1 pid=$2 ref=$3 mem=$4 cpus=$5 ver=$6 tokf=$7 root="$SHARED/$2" owner have
+  owner=$(stat -c %u "$ORGS/$key/plugins/installed.json")
+  install -d -m 0711 "$SHARED" "$root"
+  install -d -m 0751 -g "$SHARED_ID" "$root/tenants"
+  install -d -m 0700 -o "$SHARED_ID" -g "$SHARED_ID" "$root/data"
+  install -d -m 2770 -o "$owner" -g "$SHARED_ID" "$root/tenants/$key"
+  [ "$(realpath "$root/tenants/$key")" = "$root/tenants/$key" ] || die "plugin $pid: a link"
+  rm -f "$root/tenants/$key/purge"
+  install -m 0640 -o "$owner" -g "$SHARED_ID" "$tokf" "$root/tenants/$key/token"
+  # started when it isn't running; replaced only by a NEWER version (a company still on the old manifest joins
+  # what runs, it never takes every company back)
+  have=$(docker inspect -f '{{if .State.Running}}{{index .Config.Labels "astryx.version"}}{{end}}' "ax-shared-$pid" 2>/dev/null || true)
+  if [ -n "$have" ] && { [ "$have" = "$ver" ] || [ "$(printf '%s\n%s\n' "$have" "$ver" | sort -V | tail -1)" = "$have" ]; }; then return; fi
+  docker network inspect ax-shared-net >/dev/null 2>&1 || docker network create --label astryx.shared=1 ax-shared-net >/dev/null
+  docker rm -f "ax-shared-$pid" >/dev/null 2>&1 || true
+  docker run -d --name "ax-shared-$pid" --label astryx.shared=1 --label "astryx.plugin=$pid" --label "astryx.version=$ver" \
+    --restart unless-stopped --network ax-shared-net --user "$SHARED_ID:$SHARED_ID" \
+    --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges \
+    --memory "$mem" --cpus "$cpus" --pids-limit 256 \
+    -v "$root/data:/data" -v "$root/tenants:/tenants" \
+    -e "ASTRYX_PLUGIN_ID=$pid" -e ASTRYX_PLUGIN_DATA=/data -e ASTRYX_TENANTS=/tenants "$ref" >/dev/null
+}
+
+shared_leave() {  # shared_leave <key> <id> [purge]: the company leaves a shared plugin (nothing when it wasn't on one)
+  local key=$1 pid=$2 td="$SHARED/$2/tenants/$1"
+  [ -d "$td" ] || return 0
+  rm -f "$td/token"
+  if [ "${3:-}" = purge ]; then touch "$td/purge"; return 0; fi     # the plugin forgets the session, then clears it
+  ls "$SHARED/$pid"/tenants/*/token "$SHARED/$pid"/tenants/*/purge >/dev/null 2>&1 || docker rm -f "ax-shared-$pid" >/dev/null 2>&1 || true
 }
 
 channels_unit() {  # channels_unit <key>: the org's astryx-channels@ unit, made once (a port from its block) and running
@@ -410,6 +451,7 @@ delete)
   systemctl disable $(units_of "$key") >/dev/null 2>&1 || true
   stop_units $(units_of "$key")
   c=$(containers_of "$key"); [ -z "$c" ] || docker rm -f $c >/dev/null 2>&1 || true
+  for d in "$SHARED"/*/tenants/"$key"; do [ -d "$d" ] && shared_leave "$key" "$(basename "$(dirname "$(dirname "$d")")")" purge; done || true
   docker network rm "ax-$key-net" >/dev/null 2>&1 || true
   sleep 3
   rm -f /etc/systemd/system/astryx-*@"$key".* "$ENGINE"/units/astryx-*@"$key".*
@@ -463,9 +505,11 @@ plugin)
   case "$sub" in
     host) channels_unit "$key"; echo "channels $key" ;;
     up) valid_plugin "$pid"; channels_unit "$key"; plugin_container "$key" "$pid"; echo "plugin up $key $pid" ;;
-    down) valid_plugin "$pid"; docker rm -f "ax-$key-$pid" >/dev/null 2>&1 || true; echo "plugin down $key $pid" ;;
+    down) valid_plugin "$pid"; docker rm -f "ax-$key-$pid" >/dev/null 2>&1 || true; shared_leave "$key" "$pid"
+          echo "plugin down $key $pid" ;;
+    purge) valid_plugin "$pid"; shared_leave "$key" "$pid" purge; echo "plugin purge $key $pid" ;;
     logs) valid_plugin "$pid"; docker logs --tail 200 "ax-$key-$pid" 2>&1 | tail -c 65536 ;;
-    *) die "usage: plugin up|down|logs <key> <id> | plugin host <key>" ;;
+    *) die "usage: plugin up|down|purge|logs <key> <id> | plugin host <key>" ;;
   esac
   ;;
 *) die "usage: create|login|model|start|pause|stop|delete <key> | plugin … | refresh | running" ;;

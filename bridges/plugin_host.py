@@ -459,15 +459,40 @@ def stop_process(lane: Lane) -> None:
             pass
 
 
-async def serve_core_socket() -> None:
-    """The plugins' door to core on a unix socket (<plugins>/.core/core.sock): the same app, no network port."""
+async def serve_core_socket(sock: Path | None = None) -> None:
+    """The plugins' door to core on a unix socket (<plugins>/.core/core.sock): the same app, no network port. A
+    SHARED plugin's door is in this company's tenant folder instead, which the root tool makes when the plugin is
+    turned on (so it is waited for, never made here: its owner and group are the root tool's to set)."""
     import uvicorn
-    sock = runtime.core_sock()
-    sock.parent.mkdir(parents=True, exist_ok=True)
+    if sock is None:
+        sock = runtime.core_sock()
+        sock.parent.mkdir(parents=True, exist_ok=True)
+    while not sock.parent.is_dir():
+        await asyncio.sleep(1)
     sock.unlink(missing_ok=True)
     server = uvicorn.Server(uvicorn.Config(app, uds=str(sock), lifespan="off", log_level="warning"))
     server.install_signal_handlers = lambda: None   # the main server owns the signals
     await server.serve()
+
+
+async def auto_update(every: float = 6 * 3600) -> None:
+    """A plugin whose manifest says auto_update (its platform changes under it, and an old plugin stops working)
+    takes the catalog's newer version by itself: the same judged, signed path as the owner's Update button. The
+    install rewrites installed.json, so this host restarts onto it (watch_store)."""
+    import random
+    from astryx.plugins import catalog as C, market
+    await asyncio.sleep(random.uniform(120, 900))          # not every company at the same minute
+    while True:
+        try:
+            if any(e["manifest"].get("auto_update") is True and e.get("source") == "catalog" for e in store.read()):
+                plugins = await asyncio.to_thread(C.fetch, C.policy())
+                for pid, ver in market.updates(plugins).items():
+                    if (store.get(pid) or {}).get("manifest", {}).get("auto_update") is True:
+                        await asyncio.to_thread(market.update, pid)
+                        print(f"channels: {pid} updated itself to {ver}", flush=True)
+        except Exception as e:  # noqa: BLE001 — the catalog away or a refused update: say so, try again next time
+            print(f"channels: auto-update: {type(e).__name__}: {str(e)[:200]}", flush=True)
+        await asyncio.sleep(every)
 
 
 async def watchdogs(every: float = 30.0) -> None:
@@ -528,12 +553,14 @@ async def lifespan(_):
     LANES.update(lanes_from_store())
     host_token()
     tasks = [asyncio.create_task(watch_store()), asyncio.create_task(serve_core_socket()),
-             asyncio.create_task(watchdogs())]
+             asyncio.create_task(watchdogs()), asyncio.create_task(auto_update())]
     for lane in LANES.values():
         registry.providers()[lane.name] = PluginProvider(lane.name, lane.client, tuple(lane.caps))   # link replies
         await lane.book.refresh(pool)
         if lane.kind == "process" and not lane.entry.get("endpoint"):
             tasks.append(asyncio.create_task(supervise(lane)))
+        if runtime.is_shared(lane.entry) and not lane.entry.get("endpoint"):
+            tasks.append(asyncio.create_task(serve_core_socket(runtime.shared_core_sock(lane.entry))))
         tasks += [asyncio.create_task(lane.book.follow(pool)),
                   asyncio.create_task(listen(DSN, lane.claim, lane.deliver, lane.on_step)),
                   asyncio.create_task(keep_configured(lane))]
