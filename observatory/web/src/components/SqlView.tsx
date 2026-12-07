@@ -231,7 +231,7 @@ export default function SqlView() {
     api<DbList>('/db/databases').then((d) => {
       setDbs(d.databases)
       setTabs([newTab(d.current)])
-    })
+    }).catch(() => {})                                   // off (a cog: 403 sql_off) or down: the console stays empty
     refreshFiles()
   }, [])
 

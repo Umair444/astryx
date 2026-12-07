@@ -22,11 +22,13 @@ export default function SystemView() {
   useEffect(() => { localStorage.setItem('sys_monH', String(topH)) }, [topH])
   useEffect(() => { localStorage.setItem('sys_monHidden', monHidden ? '1' : '0') }, [monHidden])
   // a host of several companies has no SQL console (api/main.py _SQL_OFF): the monitor alone, full height
-  const [sqlOff, setSqlOff] = useState(false)
+  // null until the server has said: the console mounts only once it is known to be on (it asked on its own and threw
+  // an uncaught 403 on a cog, before this answer came back)
+  const [sqlOff, setSqlOff] = useState<boolean | null>(null)
   useEffect(() => {
     fetch('/api/db/databases').then(async (r) => {
-      if (r.status === 403 && (await r.json().catch(() => ({})))?.sql_off) setSqlOff(true)
-    }).catch(() => {})
+      setSqlOff(r.status === 403 && !!(await r.json().catch(() => ({})))?.sql_off)
+    }).catch(() => setSqlOff(false))
   }, [])
   if (sqlOff) return <div className="h-full"><MonitorView /></div>
 
@@ -97,7 +99,7 @@ export default function SystemView() {
       ) : (
         // below the shell breakpoint (62em = ui/shell.ts SHELL_PX; a class can't interpolate it) the Ask Vega pill floats over the bottom right: the workbench's Run row sits above it
         <div className="flex-1 min-h-0 bg-deck-2/60 backdrop-blur-xl max-[62em]:pb-16">
-          <SqlView />
+          {sqlOff === false && <SqlView />}
         </div>
       )}
     </div>
