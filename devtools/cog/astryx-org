@@ -76,7 +76,7 @@ if shared and not (e.get("verified") is True and e.get("source") == "catalog"): 
 ver = str(m.get("version", ""))
 if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", ver): die("bad version")
 img, dig = str(rt.get("image", "")), str(rt.get("digest", ""))
-if not re.fullmatch(r"[a-z0-9][a-z0-9._/-]{0,200}(?::[A-Za-z0-9._-]{1,128})?", img): die("bad image")
+if not re.fullmatch(r"(?:[a-z0-9][a-z0-9.-]{0,100}(?::[0-9]{1,5})?/)?[a-z0-9][a-z0-9._/-]{0,200}(?::[A-Za-z0-9._-]{1,128})?", img): die("bad image")
 if not re.fullmatch(r"sha256:[0-9a-f]{64}", dig): die("bad digest")
 head, _, last = img.rpartition("/")
 ref = (head + "/" if head else "") + last.split(":")[0] + "@" + dig

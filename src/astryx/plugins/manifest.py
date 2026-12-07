@@ -42,7 +42,7 @@ PREFIX = re.compile(r"[a-z]{2,4}")
 SEMVER = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")
 SETTING_KEY = re.compile(r"[a-z][a-z0-9_]{0,40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-IMAGE = re.compile(r"[a-z0-9][a-z0-9._/-]{0,200}(?::[A-Za-z0-9._-]{1,128})?")
+IMAGE = re.compile(r"(?:[a-z0-9][a-z0-9.-]{0,100}(?::[0-9]{1,5})?/)?[a-z0-9][a-z0-9._/-]{0,200}(?::[A-Za-z0-9._-]{1,128})?")   # [registry[:port]/]name[:tag]
 MEMORY = re.compile(r"[1-9][0-9]{0,5}[mg]")
 HOST = re.compile(r"(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?")
 

@@ -464,6 +464,9 @@ try:
     arm("the token is never on the command line (it goes in the env file)", tok6 not in joined
         and f"ASTRYX_PLUGIN_TOKEN={tok6}" in RT.docker_env(e6, b6))
     arm("a registry's port survives the tag drop", RT.image_name("reg.local:5000/a/b:9") == "reg.local:5000/a/b")
+    arm("an image may name its registry and port; nothing else gets in",
+        all(M.IMAGE.fullmatch(i) for i in ("127.0.0.1:5000/astryx/whatsapp", "reg.local:5000/a/b:9", "echo"))
+        and not any(M.IMAGE.fullmatch(i) for i in ("evil; rm -rf /", "a:b:c/d", "-x/y")))
     rel = S.install(MAN, base=b6)
     try:
         RT.docker_argv("u1-abc", rel, b6)
