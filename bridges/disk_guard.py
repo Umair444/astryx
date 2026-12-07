@@ -16,7 +16,7 @@ reader/carrier inside the failure domain). pulse_witness rings the owner via
 `wire_insert` — a DB write — which is correct for a dead *pulse timer* (the DB is still
 up). It is WRONG here: at 100% disk the DB is down, so a DB-write egress fails at exactly
 the moment this guard must speak. So this guard's egress MUST be a DB-free, disk-free
-path — a direct `wacli` network send (see WIRING below). Its dedup/band STATE lives in
+path — the home plugin's own send, straight over its socket (see WIRING below). Its dedup/band STATE lives in
 memory for the same reason: at 100% disk both a file write and a DB write fail. Re-alarm
 on restart is the SAFE direction — a resource alarm is cheap to repeat, catastrophic to
 swallow (feedback: amnesia polarity — forgetting is safe only for what re-accrues; a
@@ -41,8 +41,8 @@ blip must not read as recovery). The detector-vs-actuator distinction matters: f
 DETECTOR unknown->WATCHED (loud); this is an actuator whose false page costs the owner's
 trust at 3am, so unknown->silent — deliberately, and cited.
 
-FAIL-OPEN IS ABSOLUTE. This guard is a guest in the owner's lifeline (the whatsapp
-bridge's listen loop). A bug here must never break message delivery: every I/O touch is
+FAIL-OPEN IS ABSOLUTE. This guard is a guest in the owner's lifeline (the channel
+host's watchdog loop). A bug here must never break message delivery: every I/O touch is
 wrapped and `tick()` cannot raise.
 
 Pure and injectable: the two reads and the send are passed in, so the whole band ladder
@@ -50,32 +50,10 @@ is tested against synthetic percentages, synthetic timer states and a fake send,
 df, no systemctl and no wire. The default real reads live here as module functions the
 wiring passes in.
 
-WIRING (seed's seam — the one production-touching edit; NOT applied here). In
-bridges/whatsapp.py lifespan(), beside the pulse witness:
-
-    from .disk_guard import DiskGuard, read_disk_percent, read_dead_timers
-
-    # OWNER_DM: the owner's 1:1 WhatsApp DM. SOURCE IT AT RUNTIME from the route table (astryx.core.routes: the
-    # owner's whatsapp route noted "<owner> 1:1 DM") — NEVER a string literal here. A raw phone JID is human-personal
-    # tier; a literal in committed code is an irreversible leak (the tier-safety miss pii_sweep/steward caught
-    # pre-commit, msg 18399). Same discipline applies to the copy of this block that lands in whatsapp.py.
-    OWNER_DM = await pool.fetchval("SELECT chat FROM route WHERE channel = 'whatsapp' AND purpose = 'standing' "
-                                   "AND rule->>'note' LIKE '%1:1 DM%' LIMIT 1")
-
-    async def _disk_send(body: str):
-        # DB-FREE / DISK-FREE: direct wacli network call, NOT wire_insert. At 100% disk
-        # the DB is down and wire_insert (pulse-witness's path) would fail exactly when
-        # this guard must speak. This is the load-bearing difference from the witness.
-        await wacli("--json", "send", "text", "--to", OWNER_DM, "--body", body)
-
-    guard = DiskGuard(read_disk_percent, read_dead_timers, _disk_send)
-
-    async def _on_idle():        # chain both guests on the one loop, each fail-open
-        await witness.tick()
-        await guard.tick()
-    task = asyncio.create_task(listen(
-        DSN, "(to_agent='owner' OR to_agent LIKE 'wa-%')", deliver, on_step,
-        on_idle=_on_idle))
+WIRING. bridges/plugin_host.py watchdogs(), beside the pulse witness, on astryx-channels (the one
+service every org runs). Its send goes to the HOME channel's plugin over that plugin's own socket, to the owner's
+doorbell route (never a literal chat id here: a raw id is human-personal tier), so it needs neither the database nor
+the disk; with no home plugin it falls back to a wire row, which works while the database still writes.
 
 The egress helper is deliberately the SAME one-argument async `send(body)` seam
 pulse_witness already proves — no novel shared interface for a future consumer (scout's
