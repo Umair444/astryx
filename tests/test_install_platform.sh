@@ -44,7 +44,7 @@ ps() { return 1; }
 arm "(A10) ps can't answer → unknown, never systemd" "$(_pid1)" unknown
 
 # ── (B) doctor's real WSL block ─────────────────────────────────────────────────────────────────────────────────
-blk=$(sed -n '/# ── platform: WSL (goal 10224 S3)/,/# the address containers reach this host/p' init.sh | sed '$d')
+blk=$(sed -n '/# ── platform: WSL (goal 10224 S3)/,/# (iii, cont.) every running body maps to a charter/p' init.sh | sed '$d')
 [ -n "$blk" ] || { echo "  FAIL  (B) the doctor WSL block was not found in init.sh"; fails=$((fails+1)); }
 ok() { echo -e "OK $*"; }; bad() { echo -e "BAD $*"; }; warn() { echo -e "WARN $*"; }
 docker() { [ "$1" = info ] && return 1; }; timeout() { shift; "$@"; }
@@ -87,8 +87,10 @@ arm "(C7) ip and getent missing, no .env → 172.17.0.1" "$(_docker_host_ip "$T/
 getent() { printf 'fe80::1  host.docker.internal\n'; }
 arm "(C8) an IPv6-only answer is not used → 172.17.0.1" "$(_docker_host_ip "$T/env")" 172.17.0.1
 unset -f ip getent
-arm "(C9) init.sh's generated whatsapp unit binds the resolved address, not a literal" \
-  "$(grep -cF 'bridges.whatsapp:app --host $(_docker_host_ip) --port ${_UP:-8477}' init.sh)" 1   # S3b 5/n: the org's port
+# the WhatsApp bridge (the one unit a container reached over the docker host address) went with the channel plugins:
+# their host binds loopback, and a container plugin reaches core over a unix socket, never a host address
+arm "(C9) init.sh's channel plugin host binds loopback on the org's port" \
+  "$(grep -cF 'bridges.plugin_host:app --host 127.0.0.1 --port ${_UP:-8486}' init.sh)" 1   # S3b 5/n: the org's port
 # every remaining mention is inside a comment (the text after a '#')
 arm "(C10) no hardcoded 172.17.0.1 left in init.sh's or deploy.sh's commands" \
   "$(grep -h '172\.17\.0\.1' init.sh scripts/deploy.sh | grep -vc '#.*172\.17\.0\.1')" 0
@@ -179,12 +181,12 @@ has   "(D7) --upgrade → the pull goes ahead" "$out" "pull --ff-only"
 out=$(bash -s -- --help < ./install.sh 2>&1)
 has   "(D8) --help prints the flags when piped" "$out" "--dry-run"
 
-# D9: deploy.sh's bridge table holds exactly the three bridges, each host:port (a2 #51669 B1: a missing space
+# D9: deploy.sh's bridge table holds exactly the channel plugins' host, host:port (a2 #51669 B1: a missing space
 #     glued telegram into whatsapp's address)
 tbl=$(bash -c '_docker_host_ip() { echo 172.17.0.1; }; ROOT=/x; eval "$(command grep -m1 "^declare -A BADDR=" scripts/deploy.sh)"; for k in "${!BADDR[@]}"; do printf "%s=%s\n" "$k" "${BADDR[$k]}"; done | sort')
 keys=$(printf '%s\n' "$tbl" | cut -d= -f1 | tr '\n' ' ')
-arm   "(D9) the bridge table's keys are exactly discord telegram whatsapp" "$keys" "discord telegram whatsapp "
-bad=$(printf '%s\n' "$tbl" | command grep -cvE '^[a-z]+=[0-9.]+:[0-9]+$' || true)
+arm   "(D9) the bridge table's one key is plugin_host" "$keys" "plugin_host "
+bad=$(printf '%s\n' "$tbl" | command grep -cvE '^[a-z_]+=[0-9.]+:[0-9]+$' || true)
 arm   "(D9) every address is host:port" "$bad" 0
 
 # D6: idempotent — an existing clone is pulled, never re-cloned; local changes are left alone

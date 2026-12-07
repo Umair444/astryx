@@ -163,7 +163,7 @@ def container_up(key: str, entry: dict, base: Path | None = None) -> str:
         _docker("network", "create", "--label", f"astryx.org={key}", network_name(key))
     _docker("rm", "-f", container_name(key, entry["id"]), check=False)
     import tempfile
-    with tempfile.NamedTemporaryFile("w", prefix="axplug.", suffix=".env") as f:    # 0600 (mkstemp)
+    with tempfile.NamedTemporaryFile("w", prefix="axplug.", suffix=".list") as f:    # 0600 (mkstemp)
         f.write(docker_env(entry, b))
         f.flush()
         return _docker(*docker_argv(key, entry, b, env_file=f.name)[1:]).stdout.strip()

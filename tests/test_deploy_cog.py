@@ -85,13 +85,13 @@ def main():
         reg = t / "cog.json"
         reg.write_text(json.dumps({"orgs": {
             "fxp": {"home": str(root), "db": "fxdeploy_p", "primary": True, "door": True,
-                    "ports": {"astryx-observatory-org": 18190, "astryx-canvas": 18091, "astryx-whatsapp": 18477}},
+                    "ports": {"astryx-observatory-org": 18190, "astryx-canvas": 18091, "astryx-channels": 18477}},
             "fxl": {"home": str(lab), "db": "fxdeploy_l",
-                    "ports": {"astryx-observatory-org": 28190, "astryx-canvas": 28091, "astryx-whatsapp": 28477}}}}))
+                    "ports": {"astryx-observatory-org": 28190, "astryx-canvas": 28091, "astryx-channels": 28477}}}}))
         log = t / "log"
         base = {"PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(t), "DEPLOY_FX_LOG": str(log), "TMPDIR": str(t),
-                "DEPLOY_FX_ENABLED": "astryx-whatsapp.service astryx-gateway.service astryx-observatory.service "
-                                     "astryx-observatory-org.service astryx-whatsapp@fxl.service "
+                "DEPLOY_FX_ENABLED": "astryx-channels.service astryx-gateway.service astryx-observatory.service "
+                                     "astryx-observatory-org.service astryx-channels@fxl.service "
                                      "astryx-observatory-org@fxl.service astryx-pulse.timer astryx-pulse@fxl.timer "
                                      "astryx-pulse.service astryx-pulse@fxl.service"}
 
@@ -148,8 +148,8 @@ def main():
               f"rc {p.returncode} {(p.stdout + p.stderr)[-200:]}")
 
         print("\nD4 units: EACH ORG'S OWN FILES")
-        for n in ("astryx-whatsapp.service", "astryx-pulse.timer", "astryx-observatory-org.service",
-                  "astryx-observatory.service", "astryx-gateway.service", "astryx-whatsapp@fxl.service",
+        for n in ("astryx-channels.service", "astryx-pulse.timer", "astryx-observatory-org.service",
+                  "astryx-observatory.service", "astryx-gateway.service", "astryx-channels@fxl.service",
                   "astryx-pulse@fxl.timer"):
             (root / "units" / n).write_text(f"# {n}\n")
 
@@ -158,10 +158,10 @@ def main():
             return sorted(Path(a).name for a in c[0].split()[2:-1]) if c else []
         _, _, calls = run("units", **cogp)
         check("the primary: its plain files, never the cog's (front, gateway) or lab's",
-              copied(calls) == ["astryx-observatory-org.service", "astryx-pulse.timer", "astryx-whatsapp.service"],
+              copied(calls) == ["astryx-channels.service", "astryx-observatory-org.service", "astryx-pulse.timer"],
               str(copied(calls)))
         _, _, calls = run("units", **cogl)
-        check("lab: only its @fxl files", copied(calls) == ["astryx-pulse@fxl.timer", "astryx-whatsapp@fxl.service"],
+        check("lab: only its @fxl files", copied(calls) == ["astryx-channels@fxl.service", "astryx-pulse@fxl.timer"],
               str(copied(calls)))
         _, _, calls = run("units", "--cog", **cogp)
         check("--cog: only the cog-scoped files", copied(calls) == ["astryx-gateway.service", "astryx-observatory.service"],
@@ -192,7 +192,7 @@ def main():
         check("the primary restarts the shared database (docker restart)", any(c.startswith("docker restart") for c in calls),
               str([c for c in calls if c.startswith("docker")]))
         check("...and its own enabled units, never an @fxl one", r and not any("@" in u for u in r)
-              and "astryx-whatsapp.service" in r, str(r))
+              and "astryx-channels.service" in r, str(r))
         check("the cog's own (gateway, front) restarted once each, explicitly, each saying it affects every org; never in "
               "the org's own loop (a2 #60837 A-2)", r.count("astryx-gateway") == 1 and r.count("astryx-observatory") == 1
               and "astryx-gateway.service" not in r and "astryx-observatory.service" not in r
