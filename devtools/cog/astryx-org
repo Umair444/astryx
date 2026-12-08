@@ -154,6 +154,12 @@ print(pp["astryx-channels"])
 PY
 )
     cp "$REG" "$DRAFT"; chown astryx:astryx "$DRAFT"
+    # init.sh renders the unit on plugins/installed.json's presence, but this runs BEFORE a company's first plugin
+    # is recorded (market.install: host, then the record), so the presence comes first here: an empty list
+    if [ ! -s "$h/plugins/installed.json" ]; then
+      as_astryx mkdir -p "$h/plugins"
+      printf '{"home": "", "plugins": []}\n' | as_astryx tee "$h/plugins/installed.json" >/dev/null
+    fi
     render_units "$key"
     [ -f "$ENGINE/units/astryx-channels@$key.service" ] || die "no astryx-channels unit rendered for $key"
     ( cd "$ENGINE" && ASTRYX_HOME="$h" scripts/deploy.sh units >/dev/null ) || die "unit install failed"
