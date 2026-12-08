@@ -108,9 +108,10 @@ export default function PluginsView() {
     window.addEventListener('hashchange', f)
     return () => window.removeEventListener('hashchange', f)
   }, [])
-  // a plugin that is starting or pairing changes on its own: look again while one is (the installed list only, never
-  // the catalog: that is an outbound fetch)
-  const waiting = mine?.plugins.some((p) => p.enabled && ['stopped', 'pairing', 'unknown'].includes(p.state?.state ?? ''))
+  // a plugin that is starting, pairing or retrying changes on its own: look again while one is (the installed list
+  // only, never the catalog: that is an outbound fetch). An error is looked at again too: WhatsApp's reconnect right
+  // after a link reads as one for a few seconds, and the page stayed on it after the plugin was connected
+  const waiting = mine?.plugins.some((p) => p.enabled && ['starting', 'stopped', 'pairing', 'unknown', 'error'].includes(p.state?.state ?? ''))
   useEffect(() => {
     if (!waiting) return
     const t = setInterval(loadMine, 4000)
