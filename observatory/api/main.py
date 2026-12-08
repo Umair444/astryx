@@ -3041,8 +3041,12 @@ async def _brief_agents(channel: str, before: list, after: list) -> None:
         label = str(r.get("note") or "").split(" -> ")[0].strip() or chat
         title = c.title if c else channel
         thread = f"{c.thread}:{chat}" if c else chat
-        body = (f"I've let {label} on {title} reach you (their thread: {thread}). Who they are and how to treat them, "
-                f"in my words: {b}\nWhen they write, answer them there as this says. Each of their messages repeats this "
+        edit = bool(was) and was.get("agent") == agent and was.get("enabled", True)   # the same chat, its brief rewritten
+        lead = (f"I've changed what you know about {label} on {title} (their thread: {thread}). Who they are and how "
+                f"to treat them, in my words now" if edit else
+                f"I've let {label} on {title} reach you (their thread: {thread}). Who they are and how to treat them, "
+                f"in my words")
+        body = (f"{lead}: {b}\nWhen they write, answer them there as this says. Each of their messages repeats this "
                 f"brief on top; this message is your proof it is mine.")
         try:
             await pool.execute("INSERT INTO messages (from_agent, to_agent, thread, intent, body) "
