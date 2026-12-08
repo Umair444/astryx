@@ -324,7 +324,7 @@ function Detail({ inst, entry, home, busy, said, act, onRemoved }: {
         <section className="relative">
           <SectionHead title="Chats it reads and answers" />
           <p className="mb-2 text-[12.5px] leading-relaxed text-ink-dim">
-            Only the chats listed here reach your company, each to the agent you pick; every other chat is ignored. When you
+            Only the chats listed here reach your company, each to the agent you pick; every other chat is ignored, unless you allow all chats. When you
             add someone, tell the agent who they are and how to treat them: it reads that with every message from them.
             In a group only you can write to the agent, until you turn on "Anyone in the chat can write".
           </p>
