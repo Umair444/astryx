@@ -319,7 +319,8 @@ class Life:
                     mfile = f.name
                 os.chmod(mfile, 0o644)
             model = str(self.st.get("ASTRYX_DEFAULT_MODEL") or "")
-            full = not await self.room()       # a new company counts against the memory like a woken one
+            full = not self.fits(self.memory())   # a new company needs the memory a woken one does (no reap here:
+                                                  # building one never pauses another; the minute's tick reaps)
             await tool("create", key, email, str(BUDGET), oname, mfile or "", model,
                        keep_of(self.st.get("ASTRYX_AGENT_SLEEP_MIN")), stdin=token)
             await self.db(set_state, key, "running", None, {"boot_at": _now(), "boot_kind": "fresh", "login": used})
