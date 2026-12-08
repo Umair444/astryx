@@ -170,6 +170,13 @@ give_login() {  # the login on stdin: the org's .env (astryx's own gate) and aru
 cmd=${1:-}; shift || true
 key=${1:-}
 
+# create and delete rewrite the one registry and pick a port block: two at once (two sign-ups in the same seconds) raced,
+# the second's registry dropping the first's entry. One at a time, the next waiting its turn (a create takes ~15 s).
+case "$cmd" in create|delete)
+  exec 9>/run/lock/astryx-org.lock
+  flock -w 600 9 || die "another company is being made or removed: try again in a minute" ;;
+esac
+
 case "$cmd" in
 create)
   valid_key "$key"; email=${2:-}; budget=${3:-}; oname=${4:-}; mission=${5:-}; model=${6:-}; keep=${7:-}
