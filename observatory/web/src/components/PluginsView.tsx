@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { ApiError, apiSend } from '../api'
 import { useStore } from '../store'
 import { openOnboarding, useOnboarding } from '../ui/onboard'
+import { BRAND } from '../ui/brands'
 import { ChannelChats } from './ChannelRail'
 import RouteToast from './RouteToast'
 import { Action, Empty, Panel, SectionHead, Skeleton, Tabs, ViewHeader } from '../ui/kit'
@@ -65,7 +66,16 @@ function Verified({ on }: { on: boolean }) {
     : <Pill className="text-ink-mute border-line">Unverified</Pill>
 }
 
-export function Monogram({ name }: { name: string }) {
+/* A plugin's mark: the channel's own logo when the app carries it (ui/brands.ts, simple-icons, CC0), else its
+   initial. The logo sits white on its brand colour, as the app icon does. */
+export function Monogram({ name, id }: { name: string; id?: string }) {
+  const b = id ? BRAND[id] : undefined
+  if (b) return (
+    <div role="img" aria-label={b.title} title={b.title} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl"
+      style={{ background: b.hex }}>
+      <svg viewBox="0 0 24 24" width={22} height={22} aria-hidden fill="#fff"><path d={b.path} /></svg>
+    </div>
+  )
   return (
     <div aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[15px] font-semibold text-ink"
       style={{ background: 'color-mix(in srgb, var(--t-accent) 14%, var(--t-panel2))', boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--t-accent) 28%, transparent)' }}>
@@ -183,7 +193,7 @@ export default function PluginsView() {
           {!installed.length && <Empty title="No plugins installed" hint="Browse the catalog to connect a channel: messages there reach your agents." />}
           {installed.map((p) => (
             <Panel key={p.id} interactive onClick={() => go(p.id)} className="flex items-center gap-3 p-3.5">
-              <Monogram name={p.manifest.name} />
+              <Monogram name={p.manifest.name} id={p.id} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[14px] font-medium text-ink">{p.manifest.name}</span>
@@ -202,7 +212,7 @@ export default function PluginsView() {
       {tab === 'updates' && (!cat ? <Skeleton className="h-40" /> : !updates.length ? <Empty title="Everything is up to date" />
         : <div className="flex flex-col gap-2">{updates.map((p) => (
             <Panel key={p.id} className="flex items-center gap-3 p-3.5">
-              <Monogram name={p.name} />
+              <Monogram name={p.name} id={p.id} />
               <div className="min-w-0 flex-1">
                 <div className="text-[14px] font-medium text-ink">{p.name}</div>
                 <div className="text-[12.5px] text-ink-mute"><span className="font-mono">{p.installed}</span> → <span className="font-mono text-ink-dim">{p.latest}</span></div>
@@ -223,7 +233,7 @@ function Card({ p, onOpen, action }: { p: CatalogEntry; onOpen: () => void; acti
   return (
     <Panel className="flex flex-col gap-3 p-4">
       <button onClick={onOpen} className="flex items-start gap-3 text-left">
-        <Monogram name={p.name} />
+        <Monogram name={p.name} id={p.id} />
         <div className="min-w-0">
           <div className="text-[14px] font-medium text-ink">{p.name}</div>
           <div className="text-[12px] text-ink-mute">{p.publisher}</div>
@@ -287,7 +297,7 @@ function Detail({ inst, entry, home, busy, said, act, onRemoved }: {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-start gap-4">
-        <Monogram name={name} />
+        <Monogram name={name} id={id} />
         <div className="min-w-0 flex-1">
           <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-ink leading-tight">{name}</h1>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-mute">

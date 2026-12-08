@@ -107,7 +107,7 @@ function Wizard({ id }: { id: string }) {
   return (
     <div className="flex flex-col">
       <header className="flex items-center gap-3 px-1 pb-3">
-        <Monogram name={name} />
+        <Monogram name={name} id={id} />
         <div className="min-w-0 flex-1">
           <div className="text-[16px] font-semibold text-ink leading-tight">Set up {name}</div>
           <div className="text-[12px] text-ink-mute">Step {at + 1} of {steps.length} · {TITLES[step]}</div>
@@ -408,7 +408,7 @@ export function ChannelPrompt() {
             <li key={p.id}>
               <button onClick={() => { setOpen(false); openOnboarding(p.id) }}
                 className="w-full flex items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-left hover:border-line-2 hover:bg-deck-3/50 transition-colors">
-                <Monogram name={p.name} />
+                <Monogram name={p.name} id={p.id} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2 text-[14px] font-medium text-ink">{p.name}
                     {p.recommended && <span className="rounded-full border border-line px-1.5 text-[10.5px] font-normal text-ink-dim">Recommended</span>}</span>
