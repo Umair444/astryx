@@ -11,6 +11,7 @@ they reach a built-in bridge's platform. It never decides who may receive what: 
     POST /v1/typing   {chat}                                                       (capability typing)
     POST /v1/react    {chat, message_id, emoji}                                    (capability react)
     POST /v1/poll     {chat, question, options, multi} -> {poll_id, message_id}    (capability poll)
+    POST /v1/contacts {query} -> {matches: [{chat, label, number?, registered}]}   (capability contacts)
     POST /v1/configure {settings, inbound}                                         every setting, secrets included
     GET  /v1/health   -> {ok}
     GET  /v1/setup    -> {state: needs_config|pairing|ready|error, qr?, code?, url?, detail?}
@@ -22,7 +23,7 @@ import mimetypes
 
 import httpx
 
-from .base import ChannelProvider, NotSupported, Poll, SendResult
+from .base import ChannelProvider, Contact, NotSupported, Poll, SendResult
 
 
 class PluginError(RuntimeError):
@@ -80,7 +81,20 @@ class PluginProvider(ChannelProvider):
         self.NAME, self.client, self.caps = name, client, caps
 
     async def search_contacts(self, query):
-        raise NotSupported(self.NAME)
+        """The chats the owner can route, found by the plugin (capability contacts): a typed number it has asked its
+        platform about (`registered` false: no account there, shown and not offered), or a name it knows."""
+        if "contacts" not in self.caps:
+            raise NotSupported(self.NAME)
+        got = await self.client.post("/v1/contacts", query=str(query))
+        out = []
+        for m in got.get("matches") or []:
+            if not isinstance(m, dict) or not isinstance(m.get("label"), str):
+                continue
+            chat = str(m.get("chat") or "")
+            out.append(Contact(self.NAME, f"{self.NAME}:{chat}" if chat else "", m["label"][:120],
+                               str(m["number"]) if m.get("number") else None,
+                               {"registered": m.get("registered") is not False}))
+        return out
 
     async def resolve(self, handle):
         raise NotSupported(self.NAME)

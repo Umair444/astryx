@@ -30,7 +30,7 @@ import re
 
 SCHEMA = 1
 KINDS = ("channel",)
-CAPABILITIES = ("edit", "unsend", "typing", "react", "poll", "media", "inbound")
+CAPABILITIES = ("edit", "unsend", "typing", "react", "poll", "media", "inbound", "contacts")
 SETUPS = ("token", "qr", "oauth", "webhook", "none")
 SETTING_TYPES = ("string", "secret", "bool", "number", "choice", "url")
 MARKUPS = {"plain": "", "markdown": "**", "whatsapp": "*"}      # how the sender's name is bolded (bridges.common.signed)

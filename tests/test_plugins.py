@@ -532,5 +532,33 @@ try:
 finally:
     shutil.rmtree(b6, ignore_errors=True)
 
+# contacts (capability): the provider asks the plugin, and a match becomes a routable handle
+from bridges.providers import plugin as PP  # noqa: E402
+from bridges.providers.base import NotSupported  # noqa: E402
+
+
+class _FakeClient:
+    def __init__(self):
+        self.asked = []
+
+    async def post(self, path, **body):
+        self.asked.append((path, body))
+        return {"matches": [{"chat": "923001234567@s.whatsapp.net", "label": "+923001234567", "number": "923001234567",
+                             "registered": True},
+                            {"chat": "", "label": "+15550000000", "number": "15550000000", "registered": False},
+                            "junk"]}
+
+
+fc = _FakeClient()
+got = asyncio.run(PP.PluginProvider("whatsapp", fc, ("contacts",)).search_contacts("+923001234567"))
+arm("contacts: the plugin is asked with the query, and a match is a handle on the channel",
+    fc.asked == [("/v1/contacts", {"query": "+923001234567"})] and got[0].handle == "whatsapp:923001234567@s.whatsapp.net"
+    and got[0].raw["registered"] is True and got[1].handle == "" and got[1].raw["registered"] is False and len(got) == 2, got)
+try:
+    asyncio.run(PP.PluginProvider("whatsapp", fc, ()).search_contacts("x"))
+    arm("contacts: without the capability the plugin is not asked", False)
+except NotSupported:
+    arm("contacts: without the capability the plugin is not asked", len(fc.asked) == 1)
+
 print(f"{'PASS' if not fails else 'FAIL'}: channel plugins ({len(fails)} failing)")
 sys.exit(1 if fails else 0)
