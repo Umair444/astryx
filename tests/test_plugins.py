@@ -584,5 +584,11 @@ _held, _restarted = asyncio.run(_watch())
 PH._stamp, PH.os.kill, PH._updating = _st, _kill, _upd
 arm("the host does not restart under its own update, and restarts once it is done", _held and _restarted, (_held, _restarted))
 
+from types import SimpleNamespace as _NS  # noqa: E402
+_fb = lambda uid: PH.Lane.fallback(_NS(ch=_NS(person="wa")), uid)  # noqa: E731
+arm("an unlinked sender's wire name has no '@' (the wire reads agent@org)",
+    _fb("923001234567@s.whatsapp.net") == "wa-923001234567" and _fb("1234@lid") == "wa-1234" and _fb("a b") == "wa-a-b",
+    (_fb("923001234567@s.whatsapp.net"), _fb("1234@lid"), _fb("a b")))
+
 print(f"{'PASS' if not fails else 'FAIL'}: channel plugins ({len(fails)} failing)")
 sys.exit(1 if fails else 0)

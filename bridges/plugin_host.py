@@ -22,6 +22,7 @@ Run: uvicorn bridges.plugin_host:app --host 127.0.0.1 --port 8486   (repo root)
 from __future__ import annotations
 
 import asyncio
+import re
 import base64
 import binascii
 import hmac
@@ -103,7 +104,11 @@ class Lane:
         return f"{self.ch.thread}:{chat}"
 
     def fallback(self, uid) -> str:
-        return f"{self.ch.person}-{uid}"
+        """An unlinked sender's wire name: <person>-<their id>, never with an '@' (the wire reads agent@org, so
+        wa-923…@s.whatsapp.net sent the agent's reply to an "org" s.whatsapp.net, which the gateway refused). A
+        platform address is named by its local part, as the built-in bridge named it (wa-<digits>)."""
+        local = str(uid).split("@", 1)[0]
+        return f"{self.ch.person}-{re.sub(r'[^A-Za-z0-9._-]', '-', local)}"
 
     async def configure(self) -> None:
         """Hand the plugin every setting (secrets included) and where to post inbound: on start and after the owner
