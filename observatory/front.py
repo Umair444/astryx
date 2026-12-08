@@ -1720,7 +1720,7 @@ async def cog_orgs(request: Request):
         r["cap"] = a.life.cap(r)
         r["tokens_out"] = a.life.tokens_out(r)
     return _json({"orgs": rows, "playground": a.playground(),
-                  "max_awake": a.settings.get("ASTRYX_PLAYGROUND_MAX_AWAKE")})
+                  "max_awake": a.settings.get("ASTRYX_PLAYGROUND_MAX_AWAKE"), "capacity": a.life.capacity()})
 
 
 @app.post("/auth/cog/orgs/{key}/{act}")

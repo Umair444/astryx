@@ -262,12 +262,38 @@ class Life:
             raise LifeError("no Claude login: the super admin sets the shared one (Site settings → Connections)")
         return shared, "shared"
 
+    def memory(self) -> dict:
+        """What the server can hold now, in MB: `host` = MemAvailable less the reserve; `agents` = room under arun's own
+        memory cap (None when its unit has none or it can't be read). Read fresh each time: agents rest when idle."""
+        return read_memory(self.st.get("ASTRYX_PLAYGROUND_RESERVE_MB"))
+
+    def fits(self, mem: dict) -> bool:
+        """One more company fits: the host holds COMPANY_MB more, and arun has room for one warm agent."""
+        if mem.get("host") is not None and mem["host"] < self.st.get("ASTRYX_PLAYGROUND_COMPANY_MB"):
+            return False
+        return mem.get("agents") is None or mem["agents"] >= self.st.get("ASTRYX_PLAYGROUND_AGENT_MB")
+
+    async def _room_now(self) -> bool:
+        ceiling = self.st.get("ASTRYX_PLAYGROUND_MAX_AWAKE")
+        if ceiling and await self.db(awake_count) >= ceiling:
+            return False
+        return self.fits(self.memory())
+
     async def room(self) -> bool:
-        """A company may wake: fewer than the max are awake (after reaping the idle, so a full cog frees one)."""
-        if await self.db(awake_count) < self.st.get("ASTRYX_PLAYGROUND_MAX_AWAKE"):
+        """A company may wake: the server's free memory holds one more (and the optional ceiling isn't reached), after
+        reaping the idle when it doesn't, so a full cog frees one."""
+        if await self._room_now():
             return True
         await self.reap()
-        return await self.db(awake_count) < self.st.get("ASTRYX_PLAYGROUND_MAX_AWAKE")
+        return await self._room_now()
+
+    def capacity(self) -> dict:
+        """For the super admin's page: free memory now and about how many more companies it holds."""
+        mem = self.memory()
+        more = [mem["host"] // self.st.get("ASTRYX_PLAYGROUND_COMPANY_MB")] if mem.get("host") is not None else []
+        if mem.get("agents") is not None:
+            more.append(mem["agents"] // self.st.get("ASTRYX_PLAYGROUND_AGENT_MB"))
+        return {**mem, "more": max(0, min(more)) if more else None, "fits": self.fits(mem)}
 
     async def create(self, uid: int, email: str, name: str | None = None, mission: str = "") -> dict:
         """The account's company: its row now (state creating), the root tool in the background."""
@@ -293,9 +319,12 @@ class Life:
                     mfile = f.name
                 os.chmod(mfile, 0o644)
             model = str(self.st.get("ASTRYX_DEFAULT_MODEL") or "")
+            full = not await self.room()       # a new company counts against the memory like a woken one
             await tool("create", key, email, str(BUDGET), oname, mfile or "", model,
                        keep_of(self.st.get("ASTRYX_AGENT_SLEEP_MIN")), stdin=token)
             await self.db(set_state, key, "running", None, {"boot_at": _now(), "boot_kind": "fresh", "login": used})
+            if full:                            # built, held down until there's room: its page wakes it then
+                await self.pause(key, "full")
         except Exception as e:  # noqa: BLE001 — named on the row and in the journal; the person can try again
             print(f"cog_life: creating {key} failed: {e}", file=sys.stderr)
             await self.db(set_state, key, "failed", "create", {"note": str(e)[-300:]})
@@ -451,6 +480,32 @@ class Life:
             except LifeError as e:
                 print(f"cog_life: reaping {key}: {e}", file=sys.stderr)
         return out
+
+
+ARUN_UNIT = os.environ.get("ASTRYX_ARUN_UNIT", "arun.service")
+
+
+def _mb(path: str) -> int | None:
+    try:
+        v = Path(path).read_text().strip()
+    except OSError:
+        return None
+    return int(v) // 1048576 if v.isdigit() else None
+
+
+def read_memory(reserve_mb: int, meminfo: str = "/proc/meminfo",
+                cgroup: str = f"/sys/fs/cgroup/system.slice/{ARUN_UNIT}") -> dict:
+    """Pure but for its two reads (both paths injectable for a test). Unreadable reads are None: no limit from them."""
+    host = None
+    try:
+        for line in Path(meminfo).read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                host = int(line.split()[1]) // 1024 - int(reserve_mb or 0)
+                break
+    except (OSError, ValueError, IndexError):
+        host = None
+    cap, used = _mb(f"{cgroup}/memory.max"), _mb(f"{cgroup}/memory.current")   # memory.max "max": no cap → None
+    return {"host": host, "agents": cap - used if cap is not None and used is not None else None}
 
 
 def keep_of(minutes) -> str:

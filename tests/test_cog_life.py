@@ -18,6 +18,9 @@ create, puts the company in a registry whose ports are this test's listening soc
      services are not up → stopped. Only the owner's visits count: an agent's recent turn (a heartbeat) doesn't keep it
      awake, but a turn in progress holds the pause
   L7 REST: the agent-rest setting goes to the tool as arun's keep (minutes → seconds, 0 → forever), every company
+  L8 MEMORY: the server's free memory is the limit: a wake is 'full' when the host can't hold COMPANY_MB more, or arun
+     can't hold one more working agent; with no ceiling (MAX_AWAKE 0) memory alone decides; a company made while
+     full is built and held paused ('full'); read_memory parses MemAvailable less the reserve and arun's cgroup
 Exit 0 · 1 · 77 (no database).
 """
 import asyncio
@@ -102,6 +105,8 @@ async def run(store: str, arun_dsn: str, t: Path):
     await db(st.put, {"ASTRYX_PLAYGROUND": True, "ASTRYX_PLAYGROUND_MAX_AWAKE": 2, "ASTRYX_PLAYGROUND_TOKEN_CAP": 1000,
                       "ASTRYX_PLAYGROUND_WARM_S": 5}, None)
     life = cog_life.Life(db, st, arun_dsn)
+    mem = {"host": 100_000, "agents": 100_000}      # plenty, unless an arm says otherwise (L8)
+    life.memory = lambda: dict(mem)
 
     async def user(email):
         cur = await conn.execute("INSERT INTO users (email, pw) VALUES (%s, 'x') RETURNING id", (email,))
@@ -255,6 +260,40 @@ async def run(store: str, arun_dsn: str, t: Path):
           and ["keep", k3, "forever"] in got, got)
     check("keep_of", cog_life.keep_of(15) == "900" and cog_life.keep_of(0) == "forever" and cog_life.keep_of(None)
           == "forever")
+
+    print("L8 MEMORY")
+    await db(st.put, {"ASTRYX_PLAYGROUND_MAX_AWAKE": 0, "ASTRYX_PLAYGROUND_COMPANY_MB": 900,
+                      "ASTRYX_PLAYGROUND_AGENT_MB": 600}, None)
+    await conn.execute("UPDATE org_life SET state = 'paused', last_seen = now() WHERE key = %s", (k3,))
+    mem.update(host=800, agents=4000)
+    check("the host can't hold a company: 'full'", await life.wake(await db(cog_life.of_key, k3)) == "full")
+    mem.update(host=4000, agents=500)
+    check("arun can't hold one more working agent: 'full'", await life.wake(await db(cog_life.of_key, k3)) == "full")
+    mem.update(host=4000, agents=4000)
+    check("room in both, no ceiling: it wakes", await life.wake(await db(cog_life.of_key, k3)) == "ok"
+          and (await db(cog_life.of_key, k3))["state"] == "running")
+    cap = life.capacity()
+    check("capacity: about min(4000//900, 4000//600) = 4 more", cap["more"] == 4 and cap["fits"] is True, cap)
+    mem.update(host=100, agents=100)
+    u4 = await user("full@fx.test")
+    r4 = await life.create(u4, "full@fx.test")
+    await asyncio.sleep(0.05)
+    await settle(r4["key"])
+    r4 = await db(cog_life.of_key, r4["key"])
+    check("made while full: built, then held paused ('full')", r4["state"] == "paused" and r4["stop_reason"] == "full", r4)
+    mem.update(host=4000, agents=4000)
+    check("...and wakes once there's room", await life.wake(r4) == "ok")
+    mi, cg = t / "meminfo", t / "cg"
+    cg.mkdir()
+    mi.write_text("MemTotal:  8000000 kB\nMemAvailable:    6291456 kB\n")
+    (cg / "memory.max").write_text("5368709120\n")
+    (cg / "memory.current").write_text("1073741824\n")
+    got = cog_life.read_memory(1024, str(mi), str(cg))
+    check("read_memory: 6144 MB less 1024 reserve; arun 5120 cap less 1024 used", got == {"host": 5120, "agents": 4096}, got)
+    (cg / "memory.max").write_text("max\n")
+    check("arun with no cap: agents None (no limit)", cog_life.read_memory(0, str(mi), str(cg))["agents"] is None)
+    check("unreadable: both None (no limit, never a false full)",
+          cog_life.read_memory(0, str(t / "no"), str(t / "no")) == {"host": None, "agents": None})
     await conn.close()
     for s in socks:
         s.close()
