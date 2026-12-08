@@ -93,6 +93,18 @@ def _plugin_rows(base: tuple[Channel, ...]) -> tuple[Channel, ...]:
     return tuple(out)
 
 
+def plugin_signature() -> tuple:
+    """What this table's plugin rows (and a process's plugin providers) were built from: each channel plugin's id,
+    version and on/off. A process that holds the table compares it to tell that an install, an enable or an update
+    happened under it (a settings save changes nothing here)."""
+    try:
+        from astryx.plugins import store
+        return tuple(sorted((r.get("id"), r.get("version"), bool(r.get("enabled"))) for r in store.read()
+                            if (r.get("manifest") or {}).get("kind") == "channel"))
+    except Exception:  # noqa: BLE001
+        return ()
+
+
 CHANNELS = (*CHANNELS, *_plugin_rows(CHANNELS))
 BY_NAME = {c.name: c for c in CHANNELS}
 

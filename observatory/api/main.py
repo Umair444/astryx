@@ -12,6 +12,7 @@ Env:  ASTRYX_DSN via ../../.env or environment.
 import asyncio
 import json
 import os
+import signal
 import platform
 import re
 import secrets
@@ -441,15 +442,35 @@ async def listen_task():
             await asyncio.sleep(5)
 
 
+async def plugins_watch(every: float = 3.0) -> None:
+    """The channel table and the plugin providers are built once, at import (astryx.core.channels, bridges.providers):
+    a channel plugin installed, turned on or off, or updated under this process went unseen (its chats could not be
+    found or routed) until a restart. So the restart is this: when the plugins the table was built from change, exit,
+    and systemd (Restart=always) brings the observatory back on the new table, as the channels host does."""
+    from astryx.core import channels as _ch
+    seen = _ch.plugin_signature()
+    while True:
+        await asyncio.sleep(every)
+        if _ch.plugin_signature() != seen:
+            print("observatory: channel plugins changed — restarting to read them", flush=True)
+            await asyncio.sleep(1.0)                  # the request that made the change has its answer first
+            os.kill(os.getpid(), signal.SIGTERM)
+            return
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global pool
     pool = await asyncpg.create_pool(DSN, min_size=1, max_size=4)
     task = asyncio.create_task(listen_task())
     room_task = asyncio.create_task(_room.speaker_task())
+    # only under systemd (INVOCATION_ID), which brings it back: a hand-run observatory is never ended by this
+    watch_task = asyncio.create_task(plugins_watch()) if os.environ.get("INVOCATION_ID") else None
     yield
     task.cancel()
     room_task.cancel()
+    if watch_task:
+        watch_task.cancel()
     await pool.close()
 
 
