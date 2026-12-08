@@ -5,7 +5,7 @@ import { api, apiSend, displayName } from '../api'
 import type { ContactMatch } from '../types'
 import { BRAND } from '../ui/brands'
 import { ChannelMark } from '../ui/glyphs'
-import { arm, DRAG_MIME, dismissToast, homeChat, kindOf, patchChat, refOf, unrouteChat, useRoutes, type ChatRef, type Show } from '../ui/routes'
+import { arm, DRAG_MIME, dismissToast, homeChat, kindOf, patchChat, refOf, routeChat, unrouteChat, useRoutes, type ChatRef, type Show } from '../ui/routes'
 import AgentFace from './AgentFace'
 import MyChannels from './MyChannels'
 import ChannelConnect, { useChannels, type ChannelState } from './ChannelConnect'
@@ -176,7 +176,8 @@ export default function ChannelRail() {
 }
 
 /* one conversation: who it reaches, on or paused, what it shows; a change is one PUT, its words in the toast */
-function ChatRow({ c }: { c: ChatRef }) {
+/* `agents`: off the floor (a plugin's own page), the agent is picked from a list instead of tapped on the floor */
+function ChatRow({ c, agents }: { c: ChatRef; agents?: string[] }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const act = async (f: () => Promise<void>) => { setBusy(true); setErr(null); try { await f() } catch (e) { setErr((e as Error).message) } setBusy(false) }
@@ -187,19 +188,27 @@ function ChatRow({ c }: { c: ChatRef }) {
     <li draggable onDragStart={(e) => { e.dataTransfer.setData(DRAG_MIME, JSON.stringify(c)); e.dataTransfer.effectAllowed = 'move' }}
       className={`group rounded-xl px-2 py-1.5 border border-transparent hover:border-line hover:bg-deck-3/50 ${c.enabled ? '' : 'opacity-60'}`}>
       <div className="flex items-center gap-2">
-        <button onClick={() => arm(c)} className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-grab active:cursor-grabbing"
-          title={routed ? `Goes to ${displayName(c.agent!)}. Tap, then tap another agent on the floor to move it` : 'Tap, then tap an agent on the floor'}>
+        <button onClick={() => { if (!agents) arm(c) }} className={`flex-1 min-w-0 flex items-center gap-2 text-left ${agents ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}`}
+          title={agents ? (routed ? `Goes to ${displayName(c.agent!)}` : 'Pick the agent it reaches') : routed ? `Goes to ${displayName(c.agent!)}. Tap, then tap another agent on the floor to move it` : 'Tap, then tap an agent on the floor'}>
           <span className="w-6 h-6 grid place-items-center rounded-full bg-deck-3 text-[11px] text-ink-dim shrink-0" aria-hidden>
             {c.kind === 'group' ? <GroupIcon /> : <PersonIcon />}
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] text-ink truncate">{c.label}</span>
             <span className="block text-[11px] text-ink-mute truncate">
-              {routed ? `to ${displayName(c.agent!)}, ${c.show === 'steps' ? 'with steps' : 'replies only'}${c.home ? ', home' : ''}` : 'not routed: tap, then tap an agent'}
+              {routed ? `to ${displayName(c.agent!)}, ${c.show === 'steps' ? 'with steps' : 'replies only'}${c.home ? ', home' : ''}` : agents ? 'not allowed yet: pick the agent it reaches' : 'not routed: tap, then tap an agent'}
             </span>
           </span>
-          {routed && <AgentFace name={c.agent!} size={22} />}
+          {routed && !agents && <AgentFace name={c.agent!} size={22} />}
         </button>
+        {agents && (
+          <select aria-label={`The agent ${c.label} reaches`} value={c.agent ?? ''} disabled={busy}
+            onChange={(e) => { const to = e.currentTarget.value; if (to && to !== c.agent) void act(() => routeChat(c, to)) }}
+            className="shrink-0 max-w-[10rem] rounded-lg bg-deck-3/70 border border-line px-1.5 py-1 text-[12px] text-ink">
+            {!c.agent && <option value="">Allow for…</option>}
+            {agents.map((a) => <option key={a} value={a}>{displayName(a)}</option>)}
+          </select>
+        )}
         {routed && (
           <button role="switch" aria-checked={c.enabled} disabled={busy} title={c.enabled ? 'On: messages reach the agent. Click to pause' : 'Paused. Click to turn on'}
             onClick={() => act(() => patchChat(c, { enabled: !c.enabled }, `${c.label} ${c.enabled ? 'is paused' : 'is on again'}`))}
@@ -252,7 +261,7 @@ function ChatRow({ c }: { c: ChatRef }) {
   )
 }
 
-function ContactFind({ channel, numbers, known }: { channel: string; numbers: boolean; known: Map<string, string | null | undefined> }) {
+function ContactFind({ channel, numbers, known, agents }: { channel: string; numbers: boolean; known: Map<string, string | null | undefined>; agents?: string[] }) {
   const title = BRAND[channel]?.title ?? channel
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<ContactMatch[] | null>(null)
@@ -294,9 +303,32 @@ function ContactFind({ channel, numbers, known }: { channel: string; numbers: bo
           {hits.filter((m) => m.registered === null && !known.has(m.native)).map((m) => (
             <li key={`unchecked-${m.native}`} className="px-2 text-[11.5px] text-ink-mute">{title} couldn't be asked whether {m.label} has an account; add it and the first message will tell.</li>
           ))}
-          {hits.filter((m) => m.registered !== false && !known.has(m.native)).map((m) => <ChatRow key={m.native} c={{ channel, chat: m.native, label: m.label, kind: kindOf(channel, m.native), agent: null, enabled: true, show: 'steps' }} />)}
+          {hits.filter((m) => m.registered !== false && !known.has(m.native)).map((m) => <ChatRow key={m.native} agents={agents} c={{ channel, chat: m.native, label: m.label, kind: kindOf(channel, m.native), agent: null, enabled: true, show: 'steps' }} />)}
         </ul>
       )}
+    </div>
+  )
+}
+
+/* One channel's chats, off the floor: a channel plugin's own page lists the chats it reads and answers (each to the
+   agent picked for it), and finds more by name or number. The same routes, the same one write as the rail. */
+export function ChannelChats({ channel, numbers, agents }: { channel: string; numbers: boolean; agents: string[] }) {
+  const { data } = useRoutes(true)
+  if (!data) return <div className="text-[12.5px] text-ink-mute py-2">Reading its chats…</div>
+  const table = data.find((c) => c.channel === channel)
+  const chats = (table?.routes ?? []).map((r) => refOf(r, channel))
+  return (
+    <div>
+      {!!table?.problems.length && (
+        <ul className="mb-2 rounded-xl border border-warn/40 bg-warn/10 px-2.5 py-2 text-[12px] text-ink flex flex-col gap-1" role="alert">
+          {table.problems.map((p, i) => <li key={i}>{p}</li>)}
+        </ul>
+      )}
+      <ul className="flex flex-col gap-1">
+        {chats.map((c) => <ChatRow key={c.chat} c={c} agents={agents} />)}
+        {chats.length === 0 && <li className="text-[12.5px] text-ink-mute px-1 py-2">No chats allowed yet. Find one below{numbers ? ' by name or +number' : ''}.</li>}
+      </ul>
+      <ContactFind channel={channel} numbers={numbers} agents={agents} known={new Map(chats.map((c) => [c.chat, c.agent]))} />
     </div>
   )
 }

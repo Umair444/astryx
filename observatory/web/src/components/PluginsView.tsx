@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ScrollArea } from '@mantine/core'
 import type { ReactNode } from 'react'
 import { ApiError, apiSend } from '../api'
+import { useStore } from '../store'
+import { ChannelChats } from './ChannelRail'
+import RouteToast from './RouteToast'
 import { Action, Empty, Panel, SectionHead, Skeleton, Tabs, ViewHeader } from '../ui/kit'
 
 /* PLUGINS (ui-review/2026-12-04/PLUGINS-PLAN.md phase 5): the company's channels, VS Code style. Browse the site's
@@ -14,7 +17,7 @@ type SettingType = 'string' | 'secret' | 'bool' | 'number' | 'choice' | 'url'
 interface Setting { key: string; type: SettingType; label: string; help?: string; required?: boolean; options?: (string | number)[] }
 interface Manifest {
   id: string; name: string; version: string; publisher: string; description: string; kind: string
-  channel?: { title: string }; settings?: Setting[]; setup?: string
+  channel?: { title: string; numbers?: boolean }; settings?: Setting[]; setup?: string
   runtime: { type: 'container' | 'process'; memory?: string; cpus?: number; shared?: boolean }
   notice?: string; auto_update?: boolean
   permissions?: { hosts?: string[]; webhook?: boolean }
@@ -274,6 +277,8 @@ function Detail({ inst, entry, home, busy, said, act, onRemoved }: {
   const [confirm, setConfirm] = useState(false)
   const [agreed, setAgreed] = useState(false)
   const notice = (m?.notice ?? entry?.notice ?? '').trim()
+  const { agents } = useStore()
+  const agentNames = useMemo(() => agents.map((a) => a.agent).sort(), [agents])
   const mustAgree = !!inst && !inst.enabled && notice !== '' && !agreed
   return (
     <div className="flex flex-col gap-5">
@@ -314,6 +319,18 @@ function Detail({ inst, entry, home, busy, said, act, onRemoved }: {
       {notice && <Notice text={notice} ask={!!inst && !inst.enabled} agreed={agreed} setAgreed={setAgreed} />}
 
       {inst?.enabled && inst.state && <Pairing s={inst.state} />}
+
+      {inst?.enabled && m?.kind === 'channel' && inst.state?.state === 'ready' && (
+        <section className="relative">
+          <SectionHead title="Chats it reads and answers" />
+          <p className="mb-2 text-[12.5px] leading-relaxed text-ink-dim">
+            Only the chats listed here reach your company, each to the agent you pick; every other chat is ignored. A person
+            you add can write to that agent. In a group only you can, until you turn on "Anyone in the chat can write".
+          </p>
+          <ChannelChats channel={id} numbers={m.channel?.numbers === true} agents={agentNames} />
+          <RouteToast />
+        </section>
+      )}
 
       {inst && (m?.settings?.length ?? 0) > 0 && (
         <section>

@@ -160,7 +160,9 @@ export async function routeChat(c: ChatRef, to: string) {
   const d = await put(c.channel, (rows) => {
     const i = rows.findIndex((r) => String(r.chat) === c.chat)
     if (i >= 0) return rows.map((r, k) => (k === i ? { ...r, agent: to, enabled: true } : r))
-    return [...rows, { chat: c.chat, agent: to, enabled: true, open: true, show: 'steps',
+    // a person's chat is open (that person reaches the agent: the point of adding them); a group is the owner's only
+    // until "Anyone in the chat can write" is turned on (everyone in a group reaching an agent is a choice, not a default)
+    return [...rows, { chat: c.chat, agent: to, enabled: true, open: c.kind !== 'group', show: 'steps',
                        note: `${c.label} -> ${to} (routed from the floor)` } as WireRoute]
   })
   const undo = prevAgent && prevAgent !== to
