@@ -1,5 +1,5 @@
 import { Marked } from 'marked'
-import { codeBlock, escapeHtml, fenceBareCode } from './code'
+import { chatAddrLink, codeBlock, escapeHtml, fenceBareCode } from './code'
 
 /* A HUMAN's words as markdown (owner 11-15: "the standard of modern chat interfaces is md"). Its own parser: raw HTML in
    a human's text is SHOWN, never rendered (medic 12168: with class attributes and the app's own utility classes, a
@@ -10,6 +10,7 @@ const human = new Marked({ gfm: true, breaks: true }, {
   renderer: {
     code: ({ text, lang }) => codeBlock(text, lang),
     html: ({ text }) => escapeHtml(text),
+    link: chatAddrLink,
   },
 })
 

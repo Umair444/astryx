@@ -12,6 +12,12 @@
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c])
 
+/* A chat address is no email: GFM autolinks wa:923…@s.whatsapp.net (a WhatsApp thread) as mailto:, an underlined link
+   that opens a mail app. A marked `link` renderer: such a link draws as its plain, escaped text; any other is marked's. */
+const CHAT_ADDR = /^mailto:[^@]+@(s\.whatsapp\.net|g\.us|c\.us|lid|broadcast|newsletter)$/i
+export const chatAddrLink = ({ href, text }: { href: string; text: string }): string | false =>
+  CHAT_ADDR.test(href) ? escapeHtml(text) : false
+
 export function codeBlock(text: string, lang?: string | null): string {
   const label = (lang || '').trim().split(/\s+/)[0].replace(/[^\w+#.-]/g, '').slice(0, 20)
   return `<div class="ws-cb"><div class="ws-cb-bar"><span class="ws-cb-lang">${escapeHtml(label || 'code')}</span>`

@@ -4,7 +4,7 @@ import DOMPurify from 'dompurify'
 import type { Msg } from '../../types'
 import TableActions from './TableActions'
 import { splitProvenance } from './provenance'
-import { codeBlock, escapeHtml, fenceBareSql } from './code'
+import { chatAddrLink, codeBlock, escapeHtml, fenceBareSql } from './code'
 import { humanHtml } from './md'
 import { clipHtml, clipPlain, copyRich, PURIFY } from './clip'
 import { cardData, deliverableBlock, kindOf, type Card } from './deliverable'
@@ -20,7 +20,7 @@ import { TurnActionsCtx, type TurnActionsValue } from './TurnActions'
 // A card's data goes into the map of the answer being parsed (`cards`, set around each parse by render()), under an id
 // made now: what its buttons act on is never read back from the page (medic 12245 F1)
 let cards: Map<string, Card> | null = null
-const md: Marked = new Marked({ gfm: true, breaks: true }, { renderer: { code: ({ text, lang }) => {
+const md: Marked = new Marked({ gfm: true, breaks: true }, { renderer: { link: chatAddrLink, code: ({ text, lang }) => {
   const kind = kindOf(lang)
   if (!kind || !cards) return codeBlock(text, lang)
   // getRandomValues works on any origin; the UUID helper only in a secure one (an http LAN page failed to render: medic 12247)
