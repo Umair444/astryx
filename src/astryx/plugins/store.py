@@ -163,6 +163,10 @@ def set_enabled(pid: str, on: bool, base: Path | None = None) -> dict:
     return _update(pid, base, lambda e: e.__setitem__("enabled", bool(on)))
 
 
+def set_accepted(pid: str, accepted: dict, base: Path | None = None) -> dict:
+    return _update(pid, base, lambda e: e.__setitem__("accepted", accepted))
+
+
 def set_endpoint(pid: str, endpoint: str, base: Path | None = None) -> dict:
     return _update(pid, base, lambda e: e.__setitem__("endpoint", endpoint))
 

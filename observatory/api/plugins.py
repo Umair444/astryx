@@ -148,10 +148,11 @@ async def configure(request: Request, pid: str):
 async def enable(request: Request, pid: str):
     if not _owner(request) or not market.valid_id(pid):
         return _no(403, "the owner's")
-    on = (await _body(request)).get("on")
+    j = await _body(request)
+    on = j.get("on")
     if not isinstance(on, bool):
-        return _no(400, "send {on: true|false}")
-    got = await _run(market.enable, pid, on)
+        return _no(400, "send {on: true|false, accepted?: true}")
+    got = await _run(market.enable, pid, on, accepted=j.get("accepted") is True)
     return got if isinstance(got, JSONResponse) else _j(store.public(got))
 
 

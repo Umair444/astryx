@@ -422,6 +422,24 @@ arm("the catalog view carries the notice, shared and auto_update",
                                    "runtime": "container", "verified": True, "recommended": False, "latest": "0.1.0",
                                    "versions": [{"manifest": SHARED}]}], sbase)[0]))
 
+# the publisher's notice: turning on waits for the owner's acceptance, kept once per wording
+nbase = work / "notice-co" / "plugins"
+NOTICED = {**json.loads(json.dumps(CONTAINER)), "id": "notice-box", "notice": "it may get you banned"}
+S.install(NOTICED, source="catalog", base=nbase, extra={"verified": True, "source": "catalog"})
+npol = C.Policy(allowed=["*"])
+S.configure("notice-box", {"greeting": "hi"}, nbase)
+arm("a plugin with a notice is not turned on before the notice is accepted",
+    "accept its notice" in raises(MK.enable, "notice-box", True, pol=npol, base=nbase, run=FakeRunner())
+    and not S.get("notice-box", nbase)["enabled"])
+on = MK.enable("notice-box", True, accepted=True, pol=npol, base=nbase, run=FakeRunner())
+arm("accepted, it turns on and the acceptance is kept with its time", on["enabled"] and (on.get("accepted") or {}).get("at"), on)
+MK.enable("notice-box", False, pol=npol, base=nbase, run=FakeRunner())
+arm("off and on again: the same wording is not asked twice",
+    MK.enable("notice-box", True, pol=npol, base=nbase, run=FakeRunner())["enabled"])
+MK.enable("notice-box", False, pol=npol, base=nbase, run=FakeRunner())
+S.put({**S.get("notice-box", nbase), "manifest": {**NOTICED, "notice": "a new risk"}}, nbase)
+arm("a new wording asks again", "accept its notice" in raises(MK.enable, "notice-box", True, pol=npol, base=nbase, run=FakeRunner()))
+
 import shutil  # noqa: E402
 shutil.rmtree(work, ignore_errors=True)
 print(f"\n{'FAILED (' + str(len(fails)) + '): ' + '; '.join(fails) if fails else 'ALL PASS'}")

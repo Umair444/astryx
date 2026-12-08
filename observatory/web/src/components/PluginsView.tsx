@@ -294,7 +294,7 @@ function Detail({ inst, entry, home, busy, said, act, onRemoved }: {
         )}
         {inst && (
           <Action disabled={busy !== null || mustAgree || (!inst.enabled && inst.missing.length > 0)}
-            onClick={() => act(id, 'enable', () => apiSend('POST', `/plugins/${id}/enable`, { on: !inst.enabled }), inst.enabled ? `${name} is off.` : `${name} is on.`)}>
+            onClick={() => act(id, 'enable', () => apiSend('POST', `/plugins/${id}/enable`, { on: !inst.enabled, accepted: agreed }), inst.enabled ? `${name} is off.` : `${name} is on.`)}>
             {busy === id + 'enable' ? '…' : inst.enabled ? 'Turn off' : 'Turn on'}</Action>
         )}
       </div>

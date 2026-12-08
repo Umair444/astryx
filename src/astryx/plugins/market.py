@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import hashlib
 import shutil
 import subprocess
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import catalog as C, manifest as M, runtime, store
@@ -204,16 +206,21 @@ def update(pid: str, **kw) -> dict:
     return install(pid, **kw)
 
 
-def enable(pid: str, on: bool, *, pol: C.Policy | None = None, base: Path | None = None,
+def enable(pid: str, on: bool, *, accepted: bool = False, pol: C.Policy | None = None, base: Path | None = None,
            run: Runner | None = None) -> dict:
-    """Turn a plugin on (judged again against today's policy, and only once its required settings are set) or off.
-    A container is started or stopped here; a process plugin by the host, which sees installed.json change."""
+    """Turn a plugin on (judged again against today's policy, only once its required settings are set, and, when its
+    manifest carries a notice, only once the owner has accepted that notice) or off. A container is started or
+    stopped here; a process plugin by the host, which sees installed.json change."""
     run = run or runner()
     with _locked(base):
-        return _enable(pid, on, pol, base, run)
+        return _enable(pid, on, pol, base, run, accepted)
 
 
-def _enable(pid: str, on: bool, pol: C.Policy | None, base: Path | None, run: Runner) -> dict:
+def _notice_sha(m: dict) -> str:
+    return hashlib.sha256((m.get("notice") or "").strip().encode()).hexdigest()[:16]
+
+
+def _enable(pid: str, on: bool, pol: C.Policy | None, base: Path | None, run: Runner, accepted: bool = False) -> dict:
     e = store.get(pid, base)
     if e is None:
         raise C.Refused(f"{pid}: not installed")
@@ -221,6 +228,13 @@ def _enable(pid: str, on: bool, pol: C.Policy | None, base: Path | None, run: Ru
         why = C.judge(e["manifest"], _verified(e), pol or C.policy())
         if why:
             raise C.Refused(f"{pid}: {why}")
+        # the publisher's notice (a risk its platform carries) is accepted once per wording: the acceptance is kept,
+        # with when and which text, and a new wording asks again
+        if (e["manifest"].get("notice") or "").strip() and (e.get("accepted") or {}).get("notice") != _notice_sha(e["manifest"]):
+            if not accepted:
+                raise C.Refused(f"{pid}: accept its notice first")
+            e = store.set_accepted(pid, {"notice": _notice_sha(e["manifest"]),
+                                         "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}, base)
         miss = store.missing(e, base)
         if miss:
             raise C.Refused(f"{pid}: set {', '.join(miss)} first")
