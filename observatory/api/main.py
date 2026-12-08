@@ -3042,12 +3042,18 @@ async def _brief_agents(channel: str, before: list, after: list) -> None:
         title = c.title if c else channel
         thread = f"{c.thread}:{chat}" if c else chat
         edit = bool(was) and was.get("agent") == agent and was.get("enabled", True)   # the same chat, its brief rewritten
-        lead = (f"I've changed what you know about {label} on {title} (their thread: {thread}). Who they are and how "
-                f"to treat them, in my words now" if edit else
-                f"I've let {label} on {title} reach you (their thread: {thread}). Who they are and how to treat them, "
-                f"in my words")
-        body = (f"{lead}: {b}\nWhen they write, answer them there as this says. Each of their messages repeats this "
-                f"brief on top; this message is your proof it is mine.")
+        if chat == "*":                            # ALLOW ALL (bridges/routing.ANY): its brief is the default
+            body = (f"I've let every {title} chat that writes in reach you, one to one (no groups); each one is added to "
+                    f"my list as it arrives. For anyone I haven't described myself, this is who they are and how to treat "
+                    f"them, in my words: {b}\nEach of their messages repeats this on top; this message is your proof it "
+                    f"is mine.")
+        else:
+            lead = (f"I've changed what you know about {label} on {title} (their thread: {thread}). Who they are and how "
+                    f"to treat them, in my words now" if edit else
+                    f"I've let {label} on {title} reach you (their thread: {thread}). Who they are and how to treat them, "
+                    f"in my words")
+            body = (f"{lead}: {b}\nWhen they write, answer them there as this says. Each of their messages repeats this "
+                    f"brief on top; this message is your proof it is mine.")
         try:
             await pool.execute("INSERT INTO messages (from_agent, to_agent, thread, intent, body) "
                                "VALUES ('owner', $1, $2, 'chat', $3)", agent, f"obs:{agent}", body)
@@ -3064,8 +3070,8 @@ def glyphs_of(tables: dict[str, list]) -> list[dict]:
     for ch, rows in tables.items():
         for r in _routing.resolve(rows):
             agent = str(r.get("agent") or "")
-            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", agent):
-                continue
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", agent) or str(r.get("chat")) == _routing.ANY:
+                continue                           # ALLOW ALL is no chat: the chats it lets in are counted as their own rows
             k = (agent, ch, _routing.kind_of(ch, str(r.get("chat", ""))))
             counts[k] = counts.get(k, 0) + 1
     return [{"agent": a, "channel": c, "kind": k, "count": n} for (a, c, k), n in sorted(counts.items())]

@@ -5,7 +5,7 @@ import { api, apiSend, displayName } from '../api'
 import type { ContactMatch } from '../types'
 import { BRAND } from '../ui/brands'
 import { ChannelMark } from '../ui/glyphs'
-import { arm, DRAG_MIME, dismissToast, homeChat, kindOf, patchChat, refOf, routeChat, unrouteChat, useRoutes, type ChatRef, type Show } from '../ui/routes'
+import { ANY, arm, DRAG_MIME, dismissToast, homeChat, kindOf, patchChat, refOf, routeChat, unrouteChat, useRoutes, type ChatRef, type Show } from '../ui/routes'
 import AgentFace from './AgentFace'
 import MyChannels from './MyChannels'
 import ChannelConnect, { useChannels, type ChannelState } from './ChannelConnect'
@@ -79,7 +79,7 @@ export default function ChannelRail() {
         {rows.map((s) => {
           const table = data?.find((c) => c.channel === s.channel)
           // every route is a row with a chat (a frontend's is its frontend id): one schema, every channel edited alike
-          const chats = (table?.routes ?? []).map((r) => refOf(r, s.channel))
+          const chats = (table?.routes ?? []).filter((r) => String(r.chat) !== ANY).map((r) => refOf(r, s.channel))
           const on = chats.filter((c) => c.enabled).length
           const title = BRAND[s.channel]?.title ?? s.title ?? s.channel
           // a warning (and the connect steps) only where the state is KNOWN to need a step: another bridge whose health
@@ -347,9 +347,11 @@ export function ChannelChats({ channel, numbers, agents }: { channel: string; nu
   const { data } = useRoutes(true)
   if (!data) return <div className="text-[12.5px] text-ink-mute py-2">Reading its chats…</div>
   const table = data.find((c) => c.channel === channel)
-  const chats = (table?.routes ?? []).map((r) => refOf(r, channel))
+  const chats = (table?.routes ?? []).filter((r) => String(r.chat) !== ANY).map((r) => refOf(r, channel))
+  const all = (table?.routes ?? []).find((r) => String(r.chat) === ANY)
   return (
     <div>
+      {table && <AllowAll channel={channel} agents={agents} row={all ? refOf(all, channel) : null} />}
       {!!table?.problems.length && (
         <ul className="mb-2 rounded-xl border border-warn/40 bg-warn/10 px-2.5 py-2 text-[12px] text-ink flex flex-col gap-1" role="alert">
           {table.problems.map((p, i) => <li key={i}>{p}</li>)}
@@ -360,6 +362,60 @@ export function ChannelChats({ channel, numbers, agents }: { channel: string; nu
         {chats.length === 0 && <li className="text-[12.5px] text-ink-mute px-1 py-2">No chats allowed yet. Find one below{numbers ? ' by name or +number' : ''}.</li>}
       </ul>
       <ContactFind channel={channel} numbers={numbers} agents={agents} known={new Map(chats.map((c) => [c.chat, c.agent]))} />
+    </div>
+  )
+}
+
+/* ALLOW ALL (bridges/routing.ANY, owner 12-08): every direct chat that writes in reaches one agent, and is added to the
+   list below as it arrives (its own row: brief it, move it or turn it off there). The default brief is what the agent
+   knows about anyone the owner hasn't described. Groups are still allowed one by one. Off keeps the brief for next time. */
+function AllowAll({ channel, agents, row }: { channel: string; agents: string[]; row: ChatRef | null }) {
+  const on = !!row?.enabled
+  const [agent, setAgent] = useState(row?.agent ?? (agents.includes('seed') ? 'seed' : agents[0] ?? ''))
+  const [brief, setBrief] = useState(row?.brief ?? '')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { if (row?.agent) setAgent(row.agent); setBrief(row?.brief ?? '') }, [row?.agent, row?.brief])
+  const ref: ChatRef = { channel, chat: ANY, label: 'Every new chat', kind: 'person', agent: row?.agent ?? null,
+                         enabled: on, show: 'replies', open: true, brief: row?.brief ?? '' }
+  const act = async (f: () => Promise<void>) => { setBusy(true); setErr(null); try { await f() } catch (e) { setErr((e as Error).message) } setBusy(false) }
+  const save = () => act(() => routeChat(ref, agent, { brief: brief.trim() || undefined, show: 'replies', open: true,
+                                                    note: `Every new chat -> ${agent} (all chats allowed)` }))
+  const changed = on && (agent !== row?.agent || brief.trim() !== (row?.brief ?? ''))
+  return (
+    <div className="mb-3 rounded-xl border border-line px-3 py-2.5">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] text-ink">Allow all chats</div>
+          <div className="text-[11.5px] text-ink-mute">Anyone who messages you one to one reaches {displayName(agent)}, and is added to the list below. Groups you still allow one by one.</div>
+        </div>
+        <button role="switch" aria-checked={on} disabled={busy || !agent} aria-label="Allow all chats"
+          title={on ? 'On: every new one-to-one chat reaches the agent. Click to turn off' : 'Off: only the chats listed below. Click to turn on'}
+          onClick={() => on ? act(() => patchChat(ref, { enabled: false }, 'Only the listed chats reach your agents now')) : save()}
+          className="ws-switch shrink-0" data-on={on || undefined}><span /></button>
+      </div>
+      <form className="mt-2 flex flex-col gap-1.5" onSubmit={(e) => { e.preventDefault(); void save() }}>
+        <label className="text-[11.5px] text-ink-dim flex items-center gap-1.5">
+          New chats go to
+          <select value={agent} disabled={busy} onChange={(e) => setAgent(e.currentTarget.value)} aria-label="The agent every new chat reaches"
+            className="rounded-lg bg-deck-3/70 border border-line px-1.5 py-0.5 text-[12px] text-ink">
+            {agents.map((a) => <option key={a} value={a}>{displayName(a)}</option>)}
+          </select>
+        </label>
+        <label className="text-[11.5px] text-ink-dim" htmlFor={`brief-all-${channel}`}>
+          Default info: who they are, and how {displayName(agent)} should treat anyone you haven't described yourself
+        </label>
+        <textarea id={`brief-all-${channel}`} value={brief} onChange={(e) => setBrief(e.currentTarget.value)} maxLength={800} rows={3}
+          placeholder="e.g. People asking about our services. Be friendly and brief, answer what's on our website, take their name and what they need, and never share prices, other customers or anything about me."
+          className="rounded-lg bg-deck-3/70 border border-line px-2 py-1.5 text-[12.5px] text-ink placeholder:text-ink-mute outline-none focus:border-cyan/60" />
+        <div className="flex items-center gap-2">
+          <button disabled={busy || !agent || (on && !changed)}
+            className="rounded-lg px-3 py-1 text-[12px] text-ink bg-deck-3 border border-line hover:border-line-2 disabled:opacity-40">
+            {busy ? 'Saving…' : on ? 'Save' : 'Save and turn on'}</button>
+          <span className="text-[11px] text-ink-mute">A chat with its own info below uses that instead. Replying to strangers raises the risk on this number.</span>
+        </div>
+        {err && <p role="alert" className="text-[11.5px] text-bad">{err}</p>}
+      </form>
     </div>
   )
 }

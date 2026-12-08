@@ -20,22 +20,40 @@ runtime, as owner_surfaces.
 """
 
 
+# ALLOW ALL (owner 12-08: "an option in whatsapp for allow all chats, and a default info"): one row whose chat is ANY.
+# It is never a chat: no inbound matches it and no agent replies to it. The plugin host reads it when a person it has no
+# route for writes, and ADDS that person's own route (plugin_host.Lane.allow), so an agent still only ever answers a chat
+# that wrote first, and every such chat is listed for the owner to brief, move or stop. Its brief is the DEFAULT: any
+# chat with no brief of its own carries it. Groups are never let in by it.
+ANY = "*"
+
+
 class Routes(list):
     """A channel's ENABLED route rows, resolved. It is still a list (door_open/door_org and len() read it as one)."""
 
     def __init__(self, rows=()):
         super().__init__(r for r in rows if isinstance(r, dict) and r.get("enabled"))
         self._by_chat: dict[str, dict] = {}
+        self.any: dict | None = None             # the ALLOW ALL row, when it is on
         for r in self:
-            self._by_chat.setdefault(str(r.get("chat")), r)
+            if str(r.get("chat")) == ANY:
+                self.any = self.any or r
+            else:
+                self._by_chat.setdefault(str(r.get("chat")), r)
 
     def chat(self, chat) -> dict | None:
-        """The route an inbound chat id reaches (None: not a surface this bridge serves)."""
-        return self._by_chat.get(str(chat))
+        """The route an inbound chat id reaches (None: not a surface this bridge serves). A route with no brief of its
+        own carries the ALLOW ALL row's brief, the owner's default."""
+        r = self._by_chat.get(str(chat))
+        d = (self.any or {}).get("brief")
+        if r is not None and isinstance(d, str) and d.strip() and not (isinstance(r.get("brief"), str) and r["brief"].strip()):
+            return {**r, "brief": d}
+        return r
 
     def doorbell(self, agent: str) -> dict | None:
         """The route an agent's un-threaded message rings: its only row, else its single `home` row, else None."""
-        mine = [r for r in self if r.get("agent") == agent and r.get("connection") is None]   # never a connection
+        mine = [r for r in self if r.get("agent") == agent and r.get("connection") is None
+                and str(r.get("chat")) != ANY]   # never a connection, never ALLOW ALL
         if len(mine) == 1:
             return mine[0]
         homes = [r for r in mine if r.get("home") is True]
@@ -78,6 +96,10 @@ def validate(rows, agents=None) -> list[str]:
         wants = r.get("show") == "steps" if r.get("show") is not None else bool(r.get("live_steps"))
         if tiers and wants:
             out.append(f"{agent}'s route is tiered ({r[tiers[0]]}): it shows replies only, steps would bypass the door")
+        if chat == ANY:
+            if r.get("home") is True:
+                out.append("allowing all chats is not a chat: it can't be an agent's home")
+            continue                             # never a doorbell: not counted among an agent's chats
         if r.get("enabled"):
             enabled.setdefault(agent, []).append(r)
     for agent, mine in enabled.items():
@@ -91,6 +113,8 @@ def effective(rows) -> dict:
     """What the readers see: inbound chat -> agent, and agent -> doorbell chat."""
     m = resolve(rows)
     inbound = {c: r["agent"] for c, r in m._by_chat.items()}
+    if m.any is not None:                        # ALLOW ALL on: the diff says so ("*" now goes to <agent>)
+        inbound[ANY] = m.any["agent"]
     agents = sorted({r["agent"] for r in m})
     door = {a: str(d["chat"]) for a in agents if (d := m.doorbell(a))}
     return {"inbound": inbound, "doorbell": door}

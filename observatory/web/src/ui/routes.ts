@@ -28,6 +28,8 @@ export interface ChatRef {
   tier?: string | null      // a tiered chat: replies only
 }
 export type Show = 'steps' | 'replies'
+// ALLOW ALL's row (bridges/routing.ANY): never a chat; the plugin page's switch, not a row in any list
+export const ANY = '*'
 /* a route's `show`, else its older live_steps flag (bridges read it the same way: release.shows_steps) */
 export const showOf = (r: WireRoute): Show =>
   tierOf(r) ? 'replies' : r.show !== undefined && r.show !== null ? (r.show === 'steps' ? 'steps' : 'replies') : r.live_steps ? 'steps' : 'replies'
@@ -93,7 +95,7 @@ export function useRoutes(owner: boolean) {
 export function chatsByAgent(data: ChannelRoutes[] | null): Record<string, ChatRef[]> {
   const out: Record<string, ChatRef[]> = {}
   for (const c of data ?? []) for (const r of c.routes) {
-    if (!r.agent) continue
+    if (!r.agent || String(r.chat) === ANY) continue
     ;(out[r.agent] ??= []).push(refOf(r, c.channel))
   }
   for (const k in out) out[k].sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.channel.localeCompare(b.channel))

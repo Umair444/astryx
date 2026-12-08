@@ -604,5 +604,58 @@ arm("a brief is text of at most 800 characters",
     and any("brief" in e for e in _R.validate([{"chat": "1@s.whatsapp.net", "agent": "seed", "brief": "x" * 801}]))
     and any("brief" in e for e in _R.validate([{"chat": "1@s.whatsapp.net", "agent": "seed", "brief": 5}])))
 
+# ALLOW ALL (owner 12-08): one "*" row; never a chat, never a doorbell; its brief is the default; the host adds a direct
+# chat that writes in as its own route, and never a group, a chat the owner turned off, or one already listed
+_rows = [{"chat": "*", "agent": "seed", "enabled": True, "brief": "a customer: be polite"},
+         {"chat": "1@s.whatsapp.net", "agent": "seed", "enabled": True},
+         {"chat": "2@s.whatsapp.net", "agent": "seed", "enabled": True, "home": True, "brief": "my brother"}]
+_rt = _R.resolve(_rows)
+arm("allow all: no chat matches '*', its brief is the default for a chat with none, a chat's own brief wins",
+    _rt.chat("*") is None and _rt.any is not None and _rt.chat("1@s.whatsapp.net")["brief"] == "a customer: be polite"
+    and _rt.chat("2@s.whatsapp.net")["brief"] == "my brother" and _rt.chat("3@s.whatsapp.net") is None,
+    (_rt.chat("1@s.whatsapp.net"), _rt.chat("2@s.whatsapp.net")))
+arm("...never a doorbell, never counted among an agent's chats, never a home",
+    _rt.doorbell("seed")["chat"] == "2@s.whatsapp.net"
+    and _R.validate([_rows[0], {"chat": "1@s.whatsapp.net", "agent": "seed", "enabled": True}]) == []
+    and any("home" in e for e in _R.validate([{**_rows[0], "home": True}])),
+    _R.validate([_rows[0], {"chat": "1@s.whatsapp.net", "agent": "seed", "enabled": True}]))
+arm("...turned on, the diff names it", {"chat": "*", "agent": "seed"} in _R.diff(_rows[1:], _rows)["added"], _R.diff(_rows[1:], _rows))
+
+def _allow_case(table, chat, kind="dm"):
+    from astryx.core import routes as _T
+    saved = (_T.version, _T.standing, _T.put, PH.channels.chat_kind)
+    puts = []
+    async def ver(_p, _c): return "v1"
+    async def standing(_p, _c): return [dict(r) for r in table]
+    async def put(_p, _c, rows, _m, by="owner"):
+        puts.append((rows, by)); table[:] = rows; return "v2"
+    _T.version, _T.standing, _T.put = ver, standing, put
+    PH.channels.chat_kind = lambda _ch, _c: kind
+    class _Book:
+        def __init__(self): self.t = _R.resolve(table)
+        def routes(self): return self.t
+        async def refresh(self, _p): self.t = _R.resolve(table)
+    lane = _NS(name="whatsapp", book=_Book())
+    lane.routes = lambda: lane.book.routes()
+    try:
+        got = asyncio.run(PH.Lane.allow(lane, chat, "+555013"))
+    finally:
+        _T.version, _T.standing, _T.put, PH.channels.chat_kind = saved
+    return got, puts, table
+
+_t = [{"chat": "*", "agent": "seed", "enabled": True, "brief": "a customer"}, {"chat": "1@s.whatsapp.net", "agent": "seed", "enabled": True}]
+_got, _puts, _tab = _allow_case(_t, "555013@s.whatsapp.net")
+_new = next((r for r in _tab if r["chat"] == "555013@s.whatsapp.net"), {})
+arm("allow all: a direct chat that writes in gets its own open, replies-only route to the agent, with the default brief",
+    _got is not None and _got["agent"] == "seed" and _got["brief"] == "a customer" and _new.get("open") is True
+    and _new.get("show") == "replies" and "+555013" in _new.get("note", "") and _puts[0][1] == "allow-all", (_got, _tab))
+arm("...and the agent's one earlier chat becomes its home, so its doorbell still rings there",
+    next(r for r in _tab if r["chat"] == "1@s.whatsapp.net").get("home") is True and _R.validate(_tab) == [], _tab)
+_g, _p, _ = _allow_case([dict(r) for r in _t], "120363@g.us", kind="group")
+_off, _p2, _ = _allow_case([*_t, {"chat": "9@s.whatsapp.net", "agent": "seed", "enabled": False}], "9@s.whatsapp.net")
+_none, _p3, _ = _allow_case([_t[1]], "555013@s.whatsapp.net")
+arm("...never a group, never a chat the owner turned off, nothing at all with allow all off",
+    _g is None and not _p and _off is None and not _p2 and _none is None and not _p3, (_g, _off, _none))
+
 print(f"{'PASS' if not fails else 'FAIL'}: channel plugins ({len(fails)} failing)")
 sys.exit(1 if fails else 0)

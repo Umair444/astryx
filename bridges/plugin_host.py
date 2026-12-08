@@ -100,6 +100,38 @@ class Lane:
     def sign(self, agent: str, text: str, chat: str) -> str:
         return signed(agent, text, self.routes().chat(chat), self.bold)
 
+    async def allow(self, chat: str, label: str) -> dict | None:
+        """ALLOW ALL (routing.ANY): a DIRECT chat with no route of its own wrote, and the owner lets every chat in. Its
+        own route is added (to the ALLOW ALL agent, open, replies only), so it is listed on the plugin page for the
+        owner to brief, move or stop, and the agent only ever answers chats that wrote first. A chat the owner turned
+        off has a row and is never re-added. Groups, and any id the channel can't call a direct chat, stay out."""
+        rt = self.routes()
+        if rt.any is None or channels.chat_kind(self.name, chat) != "dm":
+            return None
+        from astryx.core import routes as table
+        from .routing import ANY, validate
+        for _ in range(3):
+            ver = await table.version(pool, self.name)
+            rows = await table.standing(pool, self.name)
+            if any(str(r.get("chat")) == str(chat) for r in rows):
+                break                              # routed meanwhile, or turned off by the owner: theirs to decide
+            agent = str(rt.any["agent"])
+            mine = [r for r in rows if r.get("agent") == agent and r.get("enabled") and str(r.get("chat")) != ANY]
+            if len(mine) == 1 and mine[0].get("home") is not True:
+                mine[0]["home"] = True             # its one chat stays its doorbell now that it has two
+            rows.append({"chat": chat, "agent": agent, "enabled": True, "open": True, "show": "replies",
+                         "note": f"{label} -> {agent} (let in: all chats allowed)"})
+            if problems := validate(rows):
+                print(f"{self.name}: allow-all did not add a chat: {problems[0]}", flush=True)
+                return None
+            try:
+                await table.put(pool, self.name, rows, ver, by="allow-all")
+                break
+            except table.Conflict:
+                continue
+        await self.book.refresh(pool)
+        return self.routes().chat(chat)
+
     def thread_of(self, chat: str) -> str:
         return f"{self.ch.thread}:{chat}"
 
@@ -300,6 +332,9 @@ class Lane:
         chat = self._chat(ev)
         uid, display, username = self._sender(ev)
         route = self.routes().chat(chat)          # the owner's routes and the agents' connections: one table
+        if route is None:
+            local = str(uid).split("@", 1)[0]
+            route = await self.allow(chat, display or (f"+{local}" if local.isdigit() else local))
         if route is None:
             print(f"{self.name}: no route for chat {chat} (from {uid}) — dropped", flush=True)
             return {"ok": True, "dropped": "no route"}
