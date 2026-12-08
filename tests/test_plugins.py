@@ -543,16 +543,16 @@ class _FakeClient:
 
     async def post(self, path, **body):
         self.asked.append((path, body))
-        return {"matches": [{"chat": "923001234567@s.whatsapp.net", "label": "+923001234567", "number": "923001234567",
+        return {"matches": [{"chat": "15555550123@s.whatsapp.net", "label": "+15555550123", "number": "15555550123",
                              "registered": True},
                             {"chat": "", "label": "+15550000000", "number": "15550000000", "registered": False},
                             "junk"]}
 
 
 fc = _FakeClient()
-got = asyncio.run(PP.PluginProvider("whatsapp", fc, ("contacts",)).search_contacts("+923001234567"))
+got = asyncio.run(PP.PluginProvider("whatsapp", fc, ("contacts",)).search_contacts("+15555550123"))
 arm("contacts: the plugin is asked with the query, and a match is a handle on the channel",
-    fc.asked == [("/v1/contacts", {"query": "+923001234567"})] and got[0].handle == "whatsapp:923001234567@s.whatsapp.net"
+    fc.asked == [("/v1/contacts", {"query": "+15555550123"})] and got[0].handle == "whatsapp:15555550123@s.whatsapp.net"
     and got[0].raw["registered"] is True and got[1].handle == "" and got[1].raw["registered"] is False and len(got) == 2, got)
 try:
     asyncio.run(PP.PluginProvider("whatsapp", fc, ()).search_contacts("x"))
@@ -587,8 +587,8 @@ arm("the host does not restart under its own update, and restarts once it is don
 from types import SimpleNamespace as _NS  # noqa: E402
 _fb = lambda uid: PH.Lane.fallback(_NS(ch=_NS(person="wa")), uid)  # noqa: E731
 arm("an unlinked sender's wire name has no '@' (the wire reads agent@org)",
-    _fb("923001234567@s.whatsapp.net") == "wa-923001234567" and _fb("1234@lid") == "wa-1234" and _fb("a b") == "wa-a-b",
-    (_fb("923001234567@s.whatsapp.net"), _fb("1234@lid"), _fb("a b")))
+    _fb("15555550123@s.whatsapp.net") == "wa-15555550123" and _fb("1234@lid") == "wa-1234" and _fb("a b") == "wa-a-b",
+    (_fb("15555550123@s.whatsapp.net"), _fb("1234@lid"), _fb("a b")))
 
 # the owner's brief for a chat: on top of each message from it, unforgeable by the sender, validated on the one write
 from bridges import common as _C, routing as _R  # noqa: E402
