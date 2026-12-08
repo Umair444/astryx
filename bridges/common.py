@@ -222,6 +222,22 @@ def team_stamp(team: list[str]) -> dict:
     return {"team": list(team), "lead": team[0]} if len(team) > 1 else {}
 
 
+BRIEF_MARK = "[From the owner, about this chat"
+_BRIEF_SPOOF = re.compile(r"\[\s*from\s+the\s+owner\s*,?\s*about\s+this\s+chat", re.I)
+
+
+def briefed(route: dict | None, text: str) -> str:
+    """The owner's BRIEF for a chat (route.brief: who this is, how the agent should treat them, what they may ask) on
+    top of every message from it, so the agent answering knows whom it speaks with and that the owner let them in. It
+    rides the body (an agent on arun reads the body alone). The bridge writes the header; the same words typed by the
+    person are defused, so a sender can never pose as the owner's brief."""
+    b = (route or {}).get("brief")
+    if not isinstance(b, str) or not b.strip():
+        return text
+    safe = _BRIEF_SPOOF.sub("[quoted by the sender: about this chat", text or "")
+    return f"{BRIEF_MARK} (who this is, and how to treat them): {b.strip()}]\n{safe}"
+
+
 async def wire_chat(pool, who: str, org: str, default: str, thread: str, text: str, meta: dict | None,
                     route: dict | None = None, said: str | None = None) -> list[str]:
     """A human's CHAT onto the wire, for every bridge: one agent as before (route_target's precedence), or, when the
@@ -238,11 +254,12 @@ async def wire_chat(pool, who: str, org: str, default: str, thread: str, text: s
             tiered = True
     if len(team) < 2 or tiered:
         agent, text = await route_target(pool, thread, text, default, (meta or {}).get("reply_to_id") or "")
-        await wire_insert(pool, who, org, agent, thread, "chat", text, meta, route=route, said=said)
+        await wire_insert(pool, who, org, agent, thread, "chat", text if tiered else briefed(route, text), meta,
+                          route=route, said=said)
         return [agent]
     stamp = team_stamp(team)
     for agent in team[1:] + team[:1]:                # helpers first, the lead last (the sticky follow-up)
-        await wire_insert(pool, who, org, agent, thread, "chat", text, {**(meta or {}), **stamp},
+        await wire_insert(pool, who, org, agent, thread, "chat", briefed(route, text), {**(meta or {}), **stamp},
                           route=route, said=said)
     return team
 

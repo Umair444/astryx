@@ -24,6 +24,7 @@ export interface ChatRef {
   home?: boolean            // the agent's doorbell: where its own un-threaded messages arrive
   open?: boolean            // anyone in the chat may write (off: its trusted senders only)
   note?: string
+  brief?: string            // the owner's words to the agent: who this is, how to treat them (bridges/common.briefed)
   tier?: string | null      // a tiered chat: replies only
 }
 export type Show = 'steps' | 'replies'
@@ -66,7 +67,7 @@ export function labelOf(r: WireRoute, channel: string): string {
 export function refOf(r: WireRoute, channel: string): ChatRef {
   return { channel, chat: String(r.chat), label: labelOf(r, channel), kind: kindOf(channel, String(r.chat)),
            agent: r.agent, enabled: r.enabled !== false, show: showOf(r), home: r.home === true, open: r.open !== false,
-           note: r.note ?? '', tier: tierOf(r) }
+           note: r.note ?? '', brief: typeof r.brief === 'string' ? r.brief : '', tier: tierOf(r) }
 }
 
 export function loadRoutes(force = false) {
@@ -155,15 +156,15 @@ function labeller(channel: string) {
 
 /* Route a chat to an agent: a routed chat MOVES (the toast names whom from), a new one is added the way the Wiring tab
    adds one. Undo is the inverse: move it back, or remove what was added. */
-export async function routeChat(c: ChatRef, to: string) {
+export async function routeChat(c: ChatRef, to: string, extra: Partial<WireRoute> = {}) {
   const prevAgent = state.data?.find((x) => x.channel === c.channel)?.routes.find((r) => String(r.chat) === c.chat)?.agent ?? null
   const d = await put(c.channel, (rows) => {
     const i = rows.findIndex((r) => String(r.chat) === c.chat)
-    if (i >= 0) return rows.map((r, k) => (k === i ? { ...r, agent: to, enabled: true } : r))
+    if (i >= 0) return rows.map((r, k) => (k === i ? { ...r, ...extra, agent: to, enabled: true } : r))
     // a person's chat is open (that person reaches the agent: the point of adding them); a group is the owner's only
     // until "Anyone in the chat can write" is turned on (everyone in a group reaching an agent is a choice, not a default)
     return [...rows, { chat: c.chat, agent: to, enabled: true, open: c.kind !== 'group', show: 'steps',
-                       note: `${c.label} -> ${to} (routed from the floor)` } as WireRoute]
+                       note: `${c.label} -> ${to} (routed from the floor)`, ...extra } as WireRoute]
   })
   const undo = prevAgent && prevAgent !== to
     ? () => routeChat({ ...c, agent: to }, prevAgent)

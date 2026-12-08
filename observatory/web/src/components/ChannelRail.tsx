@@ -184,6 +184,10 @@ function ChatRow({ c, agents }: { c: ChatRef; agents?: string[] }) {
   const routed = !!c.agent
   const [more, setMore] = useState(false)
   const [note, setNote] = useState(c.note ?? '')
+  const [brief, setBrief] = useState(c.brief ?? '')
+  const [pick, setPick] = useState('')
+  // a person the owner lets in is introduced first: the agent reads this on every message from them
+  const needBrief = c.kind !== 'group'
   return (
     <li draggable onDragStart={(e) => { e.dataTransfer.setData(DRAG_MIME, JSON.stringify(c)); e.dataTransfer.effectAllowed = 'move' }}
       className={`group rounded-xl px-2 py-1.5 border border-transparent hover:border-line hover:bg-deck-3/50 ${c.enabled ? '' : 'opacity-60'}`}>
@@ -202,10 +206,10 @@ function ChatRow({ c, agents }: { c: ChatRef; agents?: string[] }) {
           {routed && !agents && <AgentFace name={c.agent!} size={22} />}
         </button>
         {agents && (
-          <select aria-label={`The agent ${c.label} reaches`} value={c.agent ?? ''} disabled={busy}
-            onChange={(e) => { const to = e.currentTarget.value; if (to && to !== c.agent) void act(() => routeChat(c, to)) }}
+          <select aria-label={`The agent ${c.label} reaches`} value={routed ? c.agent! : pick} disabled={busy}
+            onChange={(e) => { const to = e.currentTarget.value; if (!routed) setPick(to); else if (to && to !== c.agent) void act(() => routeChat(c, to)) }}
             className="shrink-0 max-w-[10rem] rounded-lg bg-deck-3/70 border border-line px-1.5 py-1 text-[12px] text-ink">
-            {!c.agent && <option value="">Allow for…</option>}
+            {!routed && <option value="">Allow for…</option>}
             {agents.map((a) => <option key={a} value={a}>{displayName(a)}</option>)}
           </select>
         )}
@@ -221,6 +225,25 @@ function ChatRow({ c, agents }: { c: ChatRef; agents?: string[] }) {
           </button>
         )}
       </div>
+      {agents && !routed && pick && (
+        <form className="mt-2 ml-8 mb-1 flex flex-col gap-1.5" onSubmit={(e) => {
+          e.preventDefault()
+          if (needBrief && !brief.trim()) return
+          void act(() => routeChat(c, pick, { brief: brief.trim() || undefined, show: 'replies', open: c.kind !== 'group' }))
+        }}>
+          <label className="text-[11.5px] text-ink-dim" htmlFor={`brief-${c.chat}`}>
+            Who is this, and how should {displayName(pick)} treat them?{needBrief ? '' : ' (optional)'}
+          </label>
+          <textarea id={`brief-${c.chat}`} value={brief} onChange={(e) => setBrief(e.currentTarget.value)} maxLength={800} rows={3}
+            placeholder="e.g. Hanzla, my brother. Answer his questions about the company; no money matters; he can't give the team orders."
+            className="rounded-lg bg-deck-3/70 border border-line px-2 py-1.5 text-[12.5px] text-ink placeholder:text-ink-mute outline-none focus:border-cyan/60" />
+          <div className="flex items-center gap-2">
+            <button disabled={busy || (needBrief && !brief.trim())} className="rounded-lg px-3 py-1 text-[12px] text-ink bg-deck-3 border border-line hover:border-line-2 disabled:opacity-40">
+              {busy ? 'Allowing…' : `Allow for ${displayName(pick)}`}</button>
+            <span className="text-[11px] text-ink-mute">{displayName(pick)} reads this with every message from them; they never see it.</span>
+          </div>
+        </form>
+      )}
       {routed && more && (
         // what a chat shows, then what stays rare: the agent's home chat, who may write, the note, and letting it go.
         // Trusted senders are not edited here: they carry the owner's powers and go away with the identity work
@@ -246,6 +269,14 @@ function ChatRow({ c, agents }: { c: ChatRef; agents?: string[] }) {
               className="ws-switch shrink-0" data-on={c.open || undefined} aria-label={`anyone in ${c.label} may write`}><span /></button>
             <span>Anyone in the chat can write to the agent</span>
           </label>
+          <form onSubmit={(e) => { e.preventDefault(); if (brief.trim() !== (c.brief ?? '')) void act(() => patchChat(c, { brief: brief.trim() || undefined }, `${c.label}: what ${displayName(c.agent!)} knows about them is saved`)) }}
+            className="flex flex-col gap-1">
+            <span className="text-ink-mute">Who this is, and how {displayName(c.agent!)} should treat them (it reads this with every message; they never see it)</span>
+            <textarea value={brief} onChange={(e) => setBrief(e.currentTarget.value)} maxLength={800} rows={3} aria-label={`brief for ${c.label}`}
+              placeholder={c.kind === 'group' ? 'What this group is, who is in it, what the agent should do here' : 'Who they are, what they may ask, what to keep from them'}
+              className="rounded-lg bg-deck-3/70 border border-line px-2 py-1 text-[12px] text-ink placeholder:text-ink-mute outline-none focus:border-cyan/60" />
+            <button disabled={busy || brief.trim() === (c.brief ?? '')} className="self-start rounded-lg px-2 py-0.5 text-[11.5px] text-ink bg-deck-3 border border-line disabled:opacity-40">Save</button>
+          </form>
           <form onSubmit={(e) => { e.preventDefault(); if (note !== (c.note ?? '')) void act(() => patchChat(c, { note }, `${c.label}: note saved`)) }} className="flex gap-1.5">
             <input value={note} onChange={(e) => setNote(e.currentTarget.value)} placeholder="Note: what this chat is" aria-label={`note for ${c.label}`}
               className="flex-1 min-w-0 rounded-lg bg-deck-3/70 border border-line px-2 py-1 text-[12px] text-ink placeholder:text-ink-mute outline-none focus:border-cyan/60" />

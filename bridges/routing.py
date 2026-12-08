@@ -67,6 +67,8 @@ def validate(rows, agents=None) -> list[str]:
             out.append(f"{repr(label) if label else 'a chat'} is routed twice ({seen[chat]} and {agent}); a chat reaches one agent")
         else:
             seen[chat] = agent
+        if "brief" in r and (not isinstance(r["brief"], str) or len(r["brief"]) > 800):
+            out.append(f"{agent}'s brief for a chat is the owner's words about who it is: text, at most 800 characters")
         if "show" in r and r["show"] not in ("steps", "replies"):
             out.append(f"{agent}'s route shows {r['show']!r}: a route shows steps (then the reply) or replies (the reply only)")
         # a TIERED route (its `tier` key, any spelling: the release door reads an odd one as malformed) can never show
