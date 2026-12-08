@@ -14,6 +14,8 @@ Hermetic: a temp git repo whose .gitignore holds agents/, the scribe loaded from
   U1  an UNTRACKED but NOT ignored flat charter in the shared repo (`git mv` exits 128 there too) migrates on disk
   U2  ...and is never staged or committed by the scribe, on the first edit or the second
   O1  control: where agents/ is a repo of its own, an untracked flat charter migrates and IS committed there
+  N1  agents/ in no git repo at all (a hosted company's home): a self_edit succeeds, working tree only
+  N2  ...and a flat charter there migrates to folder form on disk
 Run: venv/bin/python tests/test_identity_commit_flat.py   (also wired into devtools/check.sh)
 """
 import importlib.util
@@ -131,6 +133,19 @@ with tempfile.TemporaryDirectory() as td:
     want("O1 control: agents/ its own repo: an untracked flat charter migrates and IS committed there",
          rc == 0 and (a / "vv" / "vv.md").is_file() and "vv/vv.md" in git(a, "ls-files")
          and git(a, "status", "--porcelain") == "", f"rc={rc} {out[-200:]} {git(a, 'status', '--porcelain')}")
+
+with tempfile.TemporaryDirectory() as td:
+    a = Path(td) / "agents"                                             # agents/ in NO repo (a hosted company's home)
+    (a / "seed").mkdir(parents=True)
+    (a / "seed" / "seed.md").write_text(CHARTER)
+    (a / "nn.md").write_text(CHARTER)
+    m = scribe(a)
+    rc, out = edit(m, "seed", "seed.md", CHARTER.replace("old step", "new step"))
+    want("N1 agents/ in no git repo: a self_edit succeeds (no `git add` exit 128 after the write)",
+         rc == 0 and "new step" in (a / "seed" / "seed.md").read_text() and "working-tree-only" in out, f"rc={rc} {out[-200:]}")
+    rc, out = edit(m, "nn", "nn.md", CHARTER.replace("old step", "new step"))
+    want("N2 ...and a flat charter there migrates to folder form on disk",
+         rc == 0 and (a / "nn" / "nn.md").is_file() and not (a / "nn.md").exists(), f"rc={rc} {out[-200:]}")
 
 if fails:
     print(f"FAIL: {len(fails)} arm(s)")
