@@ -369,7 +369,7 @@ export function ChannelChats({ channel, numbers, agents }: { channel: string; nu
 /* ALLOW ALL (bridges/routing.ANY, owner 12-08): every direct chat that writes in reaches one agent, and is added to the
    list below as it arrives (its own row: brief it, move it or turn it off there). The default brief is what the agent
    knows about anyone the owner hasn't described. Groups are still allowed one by one. Off keeps the brief for next time. */
-function AllowAll({ channel, agents, row }: { channel: string; agents: string[]; row: ChatRef | null }) {
+export function AllowAll({ channel, agents, row }: { channel: string; agents: string[]; row: ChatRef | null }) {
   const on = !!row?.enabled
   const [agent, setAgent] = useState(row?.agent ?? (agents.includes('seed') ? 'seed' : agents[0] ?? ''))
   const [brief, setBrief] = useState(row?.brief ?? '')

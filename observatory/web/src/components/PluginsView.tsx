@@ -3,6 +3,7 @@ import { ScrollArea } from '@mantine/core'
 import type { ReactNode } from 'react'
 import { ApiError, apiSend } from '../api'
 import { useStore } from '../store'
+import { openOnboarding, useOnboarding } from '../ui/onboard'
 import { ChannelChats } from './ChannelRail'
 import RouteToast from './RouteToast'
 import { Action, Empty, Panel, SectionHead, Skeleton, Tabs, ViewHeader } from '../ui/kit'
@@ -13,17 +14,17 @@ import { Action, Empty, Panel, SectionHead, Skeleton, Tabs, ViewHeader } from '.
    be installed here says why. Secrets are write-only: the page shows "set · …last4", never a value.
    Server: observatory/api/plugins.py. #/plugins, #/plugins/<id> opens one. */
 
-type SettingType = 'string' | 'secret' | 'bool' | 'number' | 'choice' | 'url'
-interface Setting { key: string; type: SettingType; label: string; help?: string; required?: boolean; options?: (string | number)[] }
-interface Manifest {
+export type SettingType = 'string' | 'secret' | 'bool' | 'number' | 'choice' | 'url'
+export interface Setting { key: string; type: SettingType; label: string; help?: string; required?: boolean; options?: (string | number)[] }
+export interface Manifest {
   id: string; name: string; version: string; publisher: string; description: string; kind: string
   channel?: { title: string; numbers?: boolean }; settings?: Setting[]; setup?: string
   runtime: { type: 'container' | 'process'; memory?: string; cpus?: number; shared?: boolean }
   notice?: string; auto_update?: boolean
   permissions?: { hosts?: string[]; webhook?: boolean }
 }
-interface SetupState { state: string; detail?: string; qr?: string; code?: string; url?: string }
-interface Installed {
+export interface SetupState { state: string; detail?: string; qr?: string; code?: string; url?: string }
+export interface Installed {
   id: string; version: string; enabled: boolean; source: string; verified?: boolean; manifest: Manifest
   settings: Record<string, unknown>; secrets: Record<string, { set: boolean; last4: string }>; missing: string[]
   state?: SetupState
@@ -37,7 +38,7 @@ export interface CatalogEntry {
 interface Policy { catalog: boolean; allowed: string[]; unverified: boolean; memory_mb: number; cpus: number }
 
 type Tab = 'browse' | 'installed' | 'updates'
-type Act = (id: string, what: string, fn: () => Promise<unknown>, done?: string) => Promise<boolean>
+export type Act = (id: string, what: string, fn: () => Promise<unknown>, done?: string) => Promise<boolean>
 
 const STATE: Record<string, { label: string; tone: string }> = {
   ready: { label: 'Connected', tone: 'text-good border-good/30 bg-good/10' },
@@ -53,7 +54,7 @@ function Pill({ children, className = '' }: { children: ReactNode; className?: s
   return <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] leading-none whitespace-nowrap ${className}`}>{children}</span>
 }
 
-function StatePill({ s }: { s?: SetupState }) {
+export function StatePill({ s }: { s?: SetupState }) {
   const st = STATE[s?.state ?? 'unknown'] ?? STATE.unknown
   return <Pill className={st.tone}>{st.label}</Pill>
 }
@@ -64,7 +65,7 @@ function Verified({ on }: { on: boolean }) {
     : <Pill className="text-ink-mute border-line">Unverified</Pill>
 }
 
-function Monogram({ name }: { name: string }) {
+export function Monogram({ name }: { name: string }) {
   return (
     <div aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[15px] font-semibold text-ink"
       style={{ background: 'color-mix(in srgb, var(--t-accent) 14%, var(--t-panel2))', boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--t-accent) 28%, transparent)' }}>
@@ -78,7 +79,7 @@ function routeId(): string | null {
   return tab === 'plugins' && id ? decodeURIComponent(id) : null
 }
 
-function errText(e: unknown, fallback: string): string {
+export function errText(e: unknown, fallback: string): string {
   return e instanceof ApiError ? e.message : fallback
 }
 
@@ -106,6 +107,8 @@ export default function PluginsView() {
   }, [])
 
   useEffect(() => { load() }, [load])
+  const onboarding = useOnboarding()
+  useEffect(() => { if (onboarding === null) load() }, [onboarding, load])   // the guided setup closed: what it changed
   useEffect(() => {
     const f = () => setOpen(routeId())
     window.addEventListener('hashchange', f)
@@ -170,6 +173,7 @@ export default function PluginsView() {
             <Card key={p.id} p={p} onOpen={() => go(p.id)}
               action={p.installed ? <span className="text-[12px] text-ink-mute">Installed · {p.installed}</span>
                 : p.blocked ? <span className="text-[12px] text-ink-mute" title={p.blocked}>Not allowed here</span>
+                : p.kind === 'channel' ? <Action disabled={busy !== null} onClick={() => { go(p.id); openOnboarding(p.id) }}>Set up</Action>
                 : <Action disabled={busy !== null} onClick={() => act(p.id, 'install', () => apiSend('POST', '/plugins/install', { id: p.id }), `${p.name} installed. Fill in its settings, then turn it on.`).then((ok) => { if (ok) go(p.id) })}>
                     {busy === p.id + 'install' ? 'Installing…' : 'Install'}</Action>} />
           ))}</Grid>)}
@@ -252,7 +256,7 @@ function Permissions({ m }: { m: { runtime?: { type: string; shared?: boolean } 
 
 /* What a plugin's publisher says the owner must know first (manifest.notice: a risk its platform carries). Turning
    the plugin on waits for the tick. */
-function Notice({ text, ask, agreed, setAgreed }: { text: string; ask: boolean; agreed: boolean; setAgreed: (v: boolean) => void }) {
+export function Notice({ text, ask, agreed, setAgreed }: { text: string; ask: boolean; agreed: boolean; setAgreed: (v: boolean) => void }) {
   return (
     <div role="note" className="flex flex-col gap-2.5 rounded-xl border border-warn/50 bg-warn/10 p-3.5 text-[13px]">
       <div className="font-medium text-ink">Before you turn this on</div>
@@ -294,10 +298,13 @@ function Detail({ inst, entry, home, busy, said, act, onRemoved }: {
             {inst && <StatePill s={inst.enabled ? inst.state : { state: 'disabled' }} />}
           </div>
         </div>
-        {!inst && entry && !entry.blocked && (
-          <Action disabled={busy !== null} onClick={() => act(id, 'install', () => apiSend('POST', '/plugins/install', { id }), `${name} installed. Fill in its settings, then turn it on.`)}>
-            {busy === id + 'install' ? 'Installing…' : 'Install'}</Action>
-        )}
+        {!inst && entry && !entry.blocked && (entry.kind === 'channel'
+          ? <Action disabled={busy !== null} onClick={() => openOnboarding(id)}>Set up</Action>
+          : <Action disabled={busy !== null} onClick={() => act(id, 'install', () => apiSend('POST', '/plugins/install', { id }), `${name} installed. Fill in its settings, then turn it on.`)}>
+              {busy === id + 'install' ? 'Installing…' : 'Install'}</Action>)}
+        {inst && m?.kind === 'channel' && (inst.enabled && inst.state?.state === 'ready'
+          ? <button disabled={busy !== null} onClick={() => openOnboarding(id)} className="self-center text-[12.5px] text-ink-mute hover:text-ink">Guided setup</button>
+          : <Action disabled={busy !== null} onClick={() => openOnboarding(id)}>Set up step by step</Action>)}
         {inst && (
           <Action disabled={busy !== null || mustAgree || (!inst.enabled && inst.missing.length > 0)}
             onClick={() => act(id, 'enable', () => apiSend('POST', `/plugins/${id}/enable`, { on: !inst.enabled, accepted: agreed }), inst.enabled ? `${name} is off.` : `${name} is on.`)}>
@@ -380,7 +387,7 @@ function Detail({ inst, entry, home, busy, said, act, onRemoved }: {
 
 /* A plugin pairing with its platform shows what the platform needs: a QR to scan (an image the plugin made, data: only),
    a code to type, or a link to open (https only). */
-function Pairing({ s }: { s: SetupState }) {
+export function Pairing({ s }: { s: SetupState }) {
   if (s.state === 'error') return <Panel className="p-3.5 text-[13px] text-bad/90">{s.detail || 'The plugin reports an error.'}</Panel>
   if (s.state !== 'pairing') return null
   const qr = s.qr && /^data:image\/(png|svg\+xml|jpeg);base64,[A-Za-z0-9+/=]+$/.test(s.qr) ? s.qr : null
@@ -395,7 +402,7 @@ function Pairing({ s }: { s: SetupState }) {
   )
 }
 
-function SettingsForm({ inst, busy, act }: { inst: Installed; busy: string | null; act: Act }) {
+export function SettingsForm({ inst, busy, act, submit = 'Save settings', onSaved }: { inst: Installed; busy: string | null; act: Act; submit?: string; onSaved?: () => void }) {
   const spec = inst.manifest.settings ?? []
   const [vals, setVals] = useState<Record<string, unknown>>(() => Object.fromEntries(spec.map((s) => [s.key, s.type === 'secret' ? '' : inst.settings[s.key] ?? (s.type === 'bool' ? false : '')])))
   const set = (k: string, v: unknown) => setVals((o) => ({ ...o, [k]: v }))
@@ -411,6 +418,7 @@ function SettingsForm({ inst, busy, act }: { inst: Installed; busy: string | nul
     for (const k of Object.keys(out)) if (out[k] === null) delete out[k]
     act(inst.id, 'save', () => apiSend('PUT', `/plugins/${inst.id}/settings`, { values: out }), 'Saved.').then((ok) => {
       if (ok) setVals((o) => ({ ...o, ...Object.fromEntries(spec.filter((s) => s.type === 'secret').map((s) => [s.key, ''])) }))
+      if (ok) onSaved?.()
     })
   }
   return (
@@ -435,7 +443,7 @@ function SettingsForm({ inst, busy, act }: { inst: Installed; busy: string | nul
         </label>
       ))}
       <div><button disabled={busy !== null} className="rounded-lg border border-line bg-deck-3 px-3.5 py-1.5 text-[13px] text-ink hover:border-line-2 disabled:opacity-40">
-        {busy === inst.id + 'save' ? 'Saving…' : 'Save settings'}</button></div>
+        {busy === inst.id + 'save' ? 'Saving…' : submit}</button></div>
     </form>
   )
 }
@@ -462,65 +470,5 @@ function Sideload({ busy, act }: { busy: string | null; act: Act }) {
           className="rounded-lg border border-line bg-deck-3 px-3.5 py-1.5 text-ink hover:border-line-2 disabled:opacity-40">Install</button></div>
       </div>
     </details>
-  )
-}
-
-/* ONE PLUGIN'S SETUP, on its own: its settings, turning it on, and its pairing, for a place outside this page (the
-   team-arriving modal's "Connect a channel" step). The same parts the detail page uses. */
-export function PluginSetup({ id, onDone }: { id: string; onDone: () => void }) {
-  const [inst, setInst] = useState<Installed | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [said, setSaid] = useState<string | null>(null)
-  const load = useCallback(async () => {
-    try {
-      const m = await apiSend<{ plugins: Installed[] }>('GET', '/plugins')
-      setInst(m.plugins.find((p) => p.id === id) ?? null)
-    } catch (e) { setSaid(errText(e, "Couldn't read the plugin.")) }
-  }, [id])
-  const settling = inst?.enabled && inst.state?.state !== 'ready'
-  useEffect(() => {
-    if (!settling) return
-    const t = setInterval(load, 3000)
-    return () => clearInterval(t)
-  }, [settling, load])
-  const act: Act = async (pid, what, fn, done) => {
-    setBusy(pid + what); setSaid(null)
-    let ok = false
-    try { await fn(); ok = true; if (done) setSaid(done); await load() } catch (e) { setSaid(errText(e, 'That didn\'t work.')) }
-    setBusy(null)
-    return ok
-  }
-  const [looked, setLooked] = useState(false)
-  useEffect(() => { load().then(() => setLooked(true)) }, [load])
-  const [agreed, setAgreed] = useState(false)
-  if (!inst) return (
-    <div className="flex items-center gap-2 text-[13px] text-ink-mute">
-      <span>{said ?? (looked ? "It isn't installed." : 'Installing…')}</span>
-      {(said || looked) && <button type="button" onClick={onDone} className="ml-auto hover:text-ink">Close</button>}
-    </div>
-  )
-  const ready = inst.enabled && inst.state?.state === 'ready'
-  const notice = (inst.manifest.notice ?? '').trim()
-  return (
-    <div className="flex flex-col gap-3 text-left">
-      <div className="flex items-center gap-2.5">
-        <Monogram name={inst.manifest.name} />
-        <div className="min-w-0 flex-1 text-[14px] font-medium text-ink">{inst.manifest.name}</div>
-        <StatePill s={inst.enabled ? inst.state : { state: 'disabled' }} />
-      </div>
-      {!inst.enabled && notice && <Notice text={notice} ask agreed={agreed} setAgreed={setAgreed} />}
-      {!inst.enabled && (inst.manifest.settings?.length ?? 0) > 0 && <SettingsForm inst={inst} busy={busy} act={act} />}
-      {inst.enabled && inst.state && <Pairing s={inst.state} />}
-      {said && <p role="status" className="text-[12.5px] text-ink-dim">{said}</p>}
-      <div className="flex items-center gap-2">
-        {!inst.enabled && (
-          <Action disabled={busy !== null || inst.missing.length > 0 || (notice !== '' && !agreed)}
-            onClick={() => act(id, 'enable', () => apiSend('POST', `/plugins/${id}/enable`, { on: true }))}>
-            {busy === id + 'enable' ? 'Turning on…' : 'Turn on'}</Action>
-        )}
-        <button type="button" onClick={onDone} className="ml-auto text-[13px] text-ink-mute hover:text-ink">
-          {ready ? 'Done' : 'Finish later on the Plugins page'}</button>
-      </div>
-    </div>
   )
 }

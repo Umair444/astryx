@@ -57,6 +57,12 @@ const Auth = LOGIN ? {
   Team: lazy(() => import('./components/TeamArriving')),
 } : null
 
+/* a plugin's guided setup, and the prompt that offers a channel to a company with none (PluginOnboarding.tsx) */
+const Onboarding = {
+  Wizard: lazy(() => import('./components/PluginOnboarding')),
+  Prompt: lazy(() => import('./components/PluginOnboarding').then((m) => ({ default: m.ChannelPrompt }))),
+}
+
 /* the sign-in pages are whole screens, outside the shell (as the face is) */
 function authPage() {
   if (!Auth) return null
@@ -417,6 +423,7 @@ function Shell() {
       {agentOpen && <AgentDrawer name={agentOpen} onClose={() => setAgentOpen(null)}
         onTalk={who.owner ? () => { setTalking(agentOpen); setAgentOpen(null) } : undefined} />}
       {Auth && <Suspense fallback={null}><Auth.Team /></Suspense>}
+      {who.owner && <Suspense fallback={null}><Onboarding.Wizard /><Onboarding.Prompt /></Suspense>}
       {who.owner && <DesktopOverlay />}
       {who.owner && <RoomLayer />}
       {/* VEGA is the PUBLIC concierge and floats bottom-right on every view; the Memory
