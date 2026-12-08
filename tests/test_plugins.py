@@ -560,5 +560,29 @@ try:
 except NotSupported:
     arm("contacts: without the capability the plugin is not asked", len(fc.asked) == 1)
 
+# the host's own auto-update writes installed.json before it starts the new container: the host waits, then restarts
+import bridges.plugin_host as PH  # noqa: E402
+_st, _kill, _upd = PH._stamp, PH.os.kill, PH._updating
+_stamps = iter([1] + [2] * 50)
+PH._stamp = lambda: next(_stamps)
+_killed = []
+PH.os.kill = lambda pid, sig: _killed.append(sig)
+PH._updating = 1
+
+
+async def _watch():
+    t = asyncio.create_task(PH.watch_store(every=0.01))
+    await asyncio.sleep(0.06)
+    held = not _killed
+    PH._updating = 0
+    await asyncio.sleep(0.06)
+    t.cancel()
+    return held, bool(_killed)
+
+
+_held, _restarted = asyncio.run(_watch())
+PH._stamp, PH.os.kill, PH._updating = _st, _kill, _upd
+arm("the host does not restart under its own update, and restarts once it is done", _held and _restarted, (_held, _restarted))
+
 print(f"{'PASS' if not fails else 'FAIL'}: channel plugins ({len(fails)} failing)")
 sys.exit(1 if fails else 0)

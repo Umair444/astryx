@@ -410,13 +410,18 @@ def _stamp() -> float:
         return 0.0
 
 
+_updating = 0      # this host's own auto-update in flight: its root-tool call runs in this service's cgroup
+
+
 async def watch_store(every: float = 2.0) -> None:
-    """installed.json changed (an install, an enable, an endpoint): restart, so the channel table is read again."""
+    """installed.json changed (an install, an enable, an endpoint): restart, so the channel table is read again. Not
+    while this host's own auto-update runs: the update writes installed.json BEFORE it starts the new container, and a
+    restart then killed that root-tool call mid-way (the container was created, never started). It restarts after."""
     seen = _stamp()
     while True:
         await asyncio.sleep(every)
         now = _stamp()
-        if now != seen:
+        if now != seen and not _updating:
             print("channels: installed plugins changed — restarting to read them", flush=True)
             os.kill(os.getpid(), signal.SIGTERM)
             return
@@ -479,6 +484,7 @@ async def auto_update(every: float = 6 * 3600) -> None:
     """A plugin whose manifest says auto_update (its platform changes under it, and an old plugin stops working)
     takes the catalog's newer version by itself: the same judged, signed path as the owner's Update button. The
     install rewrites installed.json, so this host restarts onto it (watch_store)."""
+    global _updating
     import random
     from astryx.plugins import catalog as C, market
     await asyncio.sleep(random.uniform(120, 900))          # not every company at the same minute
@@ -488,7 +494,11 @@ async def auto_update(every: float = 6 * 3600) -> None:
                 plugins = await asyncio.to_thread(C.fetch, C.policy())
                 for pid, ver in market.updates(plugins).items():
                     if (store.get(pid) or {}).get("manifest", {}).get("auto_update") is True:
-                        await asyncio.to_thread(market.update, pid)
+                        _updating += 1
+                        try:
+                            await asyncio.to_thread(market.update, pid)
+                        finally:
+                            _updating -= 1
                         print(f"channels: {pid} updated itself to {ver}", flush=True)
         except Exception as e:  # noqa: BLE001 — the catalog away or a refused update: say so, try again next time
             print(f"channels: auto-update: {type(e).__name__}: {str(e)[:200]}", flush=True)
