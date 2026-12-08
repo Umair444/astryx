@@ -80,7 +80,9 @@ export default function EarControl({ view }: { view: string }) {
       // the observatory's own word for an org with no ear unit: nothing is off, so nothing to show or poll
       if (r.status === 503 && (await r.clone().text()).trim() === 'this org runs no ear') { setNone(true); return }
       if (!r.ok) throw new Error(String(r.status))
-      setStatus(await r.json())
+      const j = await r.json()
+      if (j?.none === true) { setNone(true); return }
+      setStatus(j)
       setOffline(false)
     } catch {
       setOffline(true)
@@ -189,7 +191,7 @@ export default function EarControl({ view }: { view: string }) {
     return () => {
       clearInterval(t)
       removeEventListener('pagehide', bye)
-      stop(true)
+      stop(media.current !== null)                       // a lease to give back only while this tab held the mic
     }
   }, [refresh, stop, none])
 
