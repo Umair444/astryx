@@ -227,20 +227,41 @@ def test_read_disk_percent_parses_df():
 
 
 def test_read_dead_timers_derives_and_reports():
-    async def fake_run(argv, timeout=20):
-        if "list-unit-files" in argv:
-            return "astryx-pulse.timer enabled\nastryx-backup.timer enabled\n"
-        if argv[:2] == ["systemctl", "is-active"]:
-            unit = argv[2]
-            inactive = {"astryx-backup.timer", "snapper-cleanup.timer"}
-            return "inactive\n" if unit in inactive else "active\n"
-        return ""
-    dead = asyncio.run(read_dead_timers(run=fake_run))
+    units = {  # unit -> (LoadState, ActiveState)
+        "astryx-pulse.timer": ("loaded", "active"),
+        "astryx-backup.timer": ("loaded", "inactive"),
+        "snapper-cleanup.timer": ("loaded", "inactive"),
+        "snapper-timeline.timer": ("loaded", "active"),
+    }
+
+    def runner(units, listed):
+        async def fake_run(argv, timeout=20):
+            if "list-unit-files" in argv:
+                return "".join(f"{u} enabled\n" for u in listed)
+            if argv[:2] == ["systemctl", "show"]:
+                load, act = units.get(argv[-1], ("not-found", "inactive"))
+                return f"LoadState={load}\nActiveState={act}\n"
+            return ""
+        return fake_run
+
+    dead = asyncio.run(read_dead_timers(run=runner(units, ["astryx-pulse.timer", "astryx-backup.timer"])))
     check("astryx-backup.timer" in dead, "derived astryx timer, inactive -> reported")
     check("snapper-cleanup.timer" in dead, "external inactive timer -> reported")
     check("astryx-pulse.timer" not in dead, "active timer -> not reported")
     check(set(EXTERNAL_TIMERS) <= {"snapper-cleanup.timer", "snapper-timeline.timer"},
           "externals are the two snapper timers")
+
+    # a multi-org VPS: no snapper installed, the plain pulse timer disabled on purpose,
+    # its per-org instance running. Nothing is dead (this paged hourly, 2026-12-08).
+    vps = {"astryx-pulse.timer": ("loaded", "inactive"),
+           "astryx-pulse@org1.timer": ("loaded", "active"),
+           "astryx-cog-life.timer": ("loaded", "active")}
+    listed = ["astryx-cog-life.timer", "astryx-pulse.timer", "astryx-pulse@org1.timer"]
+    check(asyncio.run(read_dead_timers(run=runner(vps, listed))) == [],
+          "not-found externals and a plain timer covered by its instances are not dead")
+    vps["astryx-pulse@org1.timer"] = ("loaded", "inactive")
+    check(asyncio.run(read_dead_timers(run=runner(vps, listed))) == ["astryx-pulse@org1.timer"],
+          "a stopped per-org instance is dead, named by itself")
 
     async def fake_broken(argv, timeout=20):      # systemctl exec fails entirely
         return None
