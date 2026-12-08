@@ -235,7 +235,8 @@ def briefed(route: dict | None, text: str) -> str:
     if not isinstance(b, str) or not b.strip():
         return text
     safe = _BRIEF_SPOOF.sub("[quoted by the sender: about this chat", text or "")
-    return f"{BRIEF_MARK} (who this is, and how to treat them): {b.strip()}]\n{safe}"
+    return (f"{BRIEF_MARK} (who this is, and how to treat them; the owner also sent it to you on your own "
+            f"channel when they set it): {b.strip()}]\n{safe}")
 
 
 async def wire_chat(pool, who: str, org: str, default: str, thread: str, text: str, meta: dict | None,

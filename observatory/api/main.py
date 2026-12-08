@@ -3017,8 +3017,38 @@ async def wire_routes_put(channel: str, body: RouteSet, request: Request):
     except _routes.Conflict:
         return JSONResponse({"error": "the routes changed since you loaded them; reload and try again",
                              "etag": await _routes.version(pool, channel)}, status_code=409)
+    await _brief_agents(channel, before, body.routes)
     return {"ok": True, "channel": channel, "count": len(body.routes), "etag": tag,
             "diff": _routing.diff(before, body.routes)}
+
+
+async def _brief_agents(channel: str, before: list, after: list) -> None:
+    """A chat's BRIEF (who this is, how to treat them: bridges/common.briefed) reaches its agent as the OWNER's own
+    message too, on the agent's channel with the owner (obs:<agent>), when the owner lets the chat in with one or changes it. The
+    header on each message rides the body, which an agent can't tell from the sender's own words (seed would not act
+    on it, rightly); a row from 'owner', written by the owner's own signed-in act, is the proof the agent trusts."""
+    from astryx.core import channels as _ch
+    old = {str(r.get("chat")): r for r in before if isinstance(r, dict)}
+    c = _ch.BY_NAME.get(channel)
+    for r in after:
+        b = (r.get("brief") or "").strip() if isinstance(r, dict) and isinstance(r.get("brief"), str) else ""
+        agent, chat = (r or {}).get("agent"), str((r or {}).get("chat", ""))
+        if not b or not agent or not r.get("enabled", True):
+            continue
+        was = old.get(chat) or {}
+        if (was.get("brief") or "").strip() == b and was.get("agent") == agent and was.get("enabled", True):
+            continue
+        label = str(r.get("note") or "").split(" -> ")[0].strip() or chat
+        title = c.title if c else channel
+        thread = f"{c.thread}:{chat}" if c else chat
+        body = (f"I've let {label} on {title} reach you (their thread: {thread}). Who they are and how to treat them, "
+                f"in my words: {b}\nWhen they write, answer them there as this says. Each of their messages repeats this "
+                f"brief on top; this message is your proof it is mine.")
+        try:
+            await pool.execute("INSERT INTO messages (from_agent, to_agent, thread, intent, body) "
+                               "VALUES ('owner', $1, $2, 'chat', $3)", agent, f"obs:{agent}", body)
+        except Exception as e:  # noqa: BLE001 — the route is written; the agent still reads the header
+            print(f"routes: the brief for {chat} did not reach {agent}: {type(e).__name__}", flush=True)
 
 
 # The PUBLIC projection of the wiring (plan-11860 E9, owner ruling poll #61982: the channel icons show publicly).
