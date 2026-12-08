@@ -25,6 +25,9 @@ function useSeen<T extends Element>() {
   return { ref, seen }
 }
 
+// a canvas still at version 0 an hour after it was made was never painted (its agent moved on): "painting…" forever lies
+const stale = (at: string | null) => !!at && Date.now() - Date.parse(at) > 3_600_000
+
 export function CanvasCard({ c, active, live = true, onOpen, onThread }: {
   c: CanvasRow
   active?: boolean
@@ -39,7 +42,7 @@ export function CanvasCard({ c, active, live = true, onOpen, onThread }: {
         <span ref={ref} className="ws-cvface" style={{ ['--cv-x' as string]: `${20 + (c.id * 37) % 60}%`, ['--cv-y' as string]: `${70 - (c.id * 23) % 40}%` }}>
           {live && seen && c.version > 0 && <CanvasFrame id={c.id} still title={c.title} />}
           <span className="ws-cvface-shade" aria-hidden />
-          <span className="ws-cvface-badge tabular-nums">{c.version ? `v${c.version}` : 'painting…'}</span>
+          <span className="ws-cvface-badge tabular-nums">{c.version ? `v${c.version}` : stale(c.updated_at) ? 'not painted' : 'painting…'}</span>
         </span>
         <span className="flex items-start gap-2 mt-2 px-0.5">
           <span className="min-w-0 flex-1">
