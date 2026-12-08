@@ -26,9 +26,9 @@ export default function SystemView() {
   // an uncaught 403 on a cog, before this answer came back)
   const [sqlOff, setSqlOff] = useState<boolean | null>(null)
   useEffect(() => {
-    fetch('/api/db/databases').then(async (r) => {
-      setSqlOff(r.status === 403 && !!(await r.json().catch(() => ({})))?.sql_off)
-    }).catch(() => setSqlOff(false))
+    fetch('/api/sqlconsole').then(async (r) => {
+      setSqlOff(!(r.ok && (await r.json().catch(() => ({})))?.on === true))
+    }).catch(() => setSqlOff(true))
   }, [])
   if (sqlOff) return <div className="h-full"><MonitorView /></div>
 
