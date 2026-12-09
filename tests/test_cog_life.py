@@ -12,9 +12,10 @@ create, puts the company in a registry whose ports are this test's listening soc
      a full cog (max awake) refuses with 'full'; a capped one with 'tokens_out'
   L4 OWN LOGIN: saved sealed; the next wake hands the tool the OWN token and the row says own; removing it, shared again
   L5 METER: arun's turns become tokens (fresh + cached/10 + out); on the shared login past the cap: paused, reason
-     tokens; turns spent on the own login are own_tokens, outside the cap. DOLLARS: arun's cost_usd summed; past the
-     dollar cap (the token cap off) paused the same way; own-login dollars are own_usd, outside it; a turn with no
-     cost adds nothing
+     tokens; turns spent on the own login are own_tokens, outside the cap. DOLLARS: one cap limits a company, by its
+     cap_kind (stamped from the site's default when made, switchable per company): on tokens a dollar total under its
+     cap doesn't save it; on dollars arun's cost_usd summed past the dollar cap pauses it the same way, a turn with no
+     cost adds nothing, own-login dollars are own_usd, outside it
   L6 REAP: idle past IDLE_MIN → paused; paused past SHUTDOWN_HOURS → stopped; unvisited past EXPIRE_DAYS → removed
      (the tool's delete, the row gone); a super admin's company is never idle-paused or removed; a company whose
      services are not up → stopped. Only the owner's visits count: an agent's recent turn (a heartbeat) doesn't keep it
@@ -228,8 +229,19 @@ async def run(store: str, arun_dsn: str, t: Path):
     await conn.execute("UPDATE org_life SET tokens = 0, own_tokens = 0, usd = 0, own_usd = 0, login = 'shared', "
                        "state = 'running' WHERE key = %s", (key,))
     await a_sql("DELETE FROM rt.turn WHERE tenant = %s", key)
-    await db(st.put, {"ASTRYX_PLAYGROUND_TOKEN_CAP": 0, "ASTRYX_PLAYGROUND_USD_CAP": 3}, None)
+    await db(st.put, {"ASTRYX_PLAYGROUND_USD_CAP": 3}, None)
     await db(st.refresh, True)
+    await a_sql("INSERT INTO rt.turn (tenant, tokens_in, tokens_out, cost_usd) VALUES (%s, 1500, 0, 0.5)", key)
+    await life.meter()
+    row = await db(cog_life.of_key, key)
+    check("kind tokens (the default): 1500 tokens past the 1000 cap → paused, though only $0.50 of $3",
+          life.cap_kind(row) == "tokens" and row["state"] == "paused" and life.tokens_out(row), row)
+    await db(cog_life.set_cap_kind, key, "dollars")
+    row = await db(cog_life.of_key, key)
+    check("switched to dollars: the token count no longer limits it", life.cap_kind(row) == "dollars"
+          and not life.tokens_out(row), row)
+    await conn.execute("UPDATE org_life SET state = 'running' WHERE key = %s", (key,))
+    await a_sql("DELETE FROM rt.turn WHERE tenant = %s", key)
     await a_sql("INSERT INTO rt.turn (tenant, tokens_in, cost_usd) VALUES (%s, 10, 1.25), (%s, 10, NULL)", key, key)
     await life.meter()
     row = await db(cog_life.of_key, key)
@@ -250,8 +262,20 @@ async def run(store: str, arun_dsn: str, t: Path):
     await conn.execute("UPDATE org_life SET login = 'shared', usd_cap = 6 WHERE key = %s", (key,))
     row = await db(cog_life.of_key, key)
     check("its own cap of $6 (an admin's grant) is above $3.05: not out", life.usd_cap(row) == 6 and not life.tokens_out(row), row)
-    await conn.execute("UPDATE org_life SET usd_cap = NULL, usd = 0, own_usd = 0 WHERE key = %s", (key,))
-    await db(st.put, {"ASTRYX_PLAYGROUND_TOKEN_CAP": 1000, "ASTRYX_PLAYGROUND_USD_CAP": 0}, None)
+    await conn.execute("UPDATE org_life SET usd_cap = NULL, usd = 0, own_usd = 0, cap_kind = NULL WHERE key = %s", (key,))
+    await db(st.put, {"ASTRYX_PLAYGROUND_CAP_KIND": "dollars"}, None)
+    await db(st.refresh, True)
+    un = await user("new@fx.test")
+    fresh = await life.create(un, "new@fx.test")
+    await asyncio.sleep(0.05)
+    await settle(fresh["key"])
+    fresh = await db(cog_life.of_key, fresh["key"])
+    await db(st.put, {"ASTRYX_PLAYGROUND_CAP_KIND": "tokens"}, None)
+    await db(st.refresh, True)
+    check("a company made while the default is dollars keeps dollars after the default goes back to tokens",
+          fresh["cap_kind"] == "dollars" and life.cap_kind(fresh) == "dollars", fresh)
+    await life.remove(fresh["key"])
+    await db(st.put, {"ASTRYX_PLAYGROUND_USD_CAP": 0}, None)
     await db(st.refresh, True)
 
     print("L6 REAP")

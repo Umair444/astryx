@@ -59,6 +59,13 @@ def _model(v) -> str:
     return s
 
 
+def _cap_kind(v) -> str:
+    s = str(v).strip().lower()
+    if s not in ("tokens", "dollars"):
+        raise ValueError("must be tokens or dollars")
+    return s
+
+
 def _str(v) -> str:
     s = str(v).strip()
     if len(s) > 4000 or any(c in s for c in "\r\n\0"):
@@ -80,8 +87,11 @@ SPEC: dict[str, tuple] = {
     "ASTRYX_PLAYGROUND_RESERVE_MB": (_int(0, 100000), 1024, False),
     "ASTRYX_PLAYGROUND_TOKEN_CAP": (_int(0, 10**12), 2_000_000, False),
     # free use in dollars per company on the shared login, by the harness's own cost estimate (rt.turn.cost_usd);
-    # 0: no dollar cap. Beside the token cap: whichever runs out first pauses the company.
+    # 0: no dollar cap
     "ASTRYX_PLAYGROUND_USD_CAP": (_usd(0, 100000), 0.0, False),
+    # which cap limits a NEW company: tokens (TOKEN_CAP) or dollars (USD_CAP). Each company keeps the kind it was made
+    # with (org_life.cap_kind); a super admin switches one company from the Companies list
+    "ASTRYX_PLAYGROUND_CAP_KIND": (_cap_kind, "tokens", False),
     "ASTRYX_PLAYGROUND_IDLE_MIN": (_int(1, 100000), 30, False),
     "ASTRYX_PLAYGROUND_SHUTDOWN_HOURS": (_int(1, 100000), 6, False),
     "ASTRYX_PLAYGROUND_EXPIRE_DAYS": (_int(0, 100000), 7, False),     # 0: never removed

@@ -18,8 +18,9 @@ export default function Home() {
     readMethods().then(setWays)
   }, [])
   const play = !!ways?.playground
-  const cap = ways?.usdCap ? `$${dollars(ways.usdCap)} of` : ways?.tokenCap ? ways.tokenCap.toLocaleString() : null
-  const capWord = ways?.usdCap ? 'free use' : 'free tokens'
+  const byUsd = ways?.capKind === 'dollars'
+  const cap = byUsd ? (ways?.usdCap ? `$${dollars(ways.usdCap)} of` : null) : ways?.tokenCap ? ways.tokenCap.toLocaleString() : null
+  const capWord = byUsd ? 'free use' : 'free tokens'
 
   return (
     <div className="min-h-dvh bg-deck text-ink">

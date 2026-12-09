@@ -147,7 +147,9 @@ CREATE TABLE IF NOT EXISTS org_life (
   own_login    jsonb
 );
 -- its spend in dollars (arun's rt.turn.cost_usd: the harness's own estimate), the part on its own login, and its own
--- dollar cap (NULL: ASTRYX_PLAYGROUND_USD_CAP); checked beside the token cap, whichever runs out first
+-- dollar cap (NULL: ASTRYX_PLAYGROUND_USD_CAP); cap_kind says which of the two caps applies
 ALTER TABLE org_life ADD COLUMN IF NOT EXISTS usd float8 NOT NULL DEFAULT 0;
 ALTER TABLE org_life ADD COLUMN IF NOT EXISTS own_usd float8 NOT NULL DEFAULT 0;
 ALTER TABLE org_life ADD COLUMN IF NOT EXISTS usd_cap float8 CHECK (usd_cap IS NULL OR usd_cap >= 0);
+-- which of the two caps limits it: stamped from ASTRYX_PLAYGROUND_CAP_KIND when it is made (NULL: that setting)
+ALTER TABLE org_life ADD COLUMN IF NOT EXISTS cap_kind text CHECK (cap_kind IS NULL OR cap_kind IN ('tokens', 'dollars'));

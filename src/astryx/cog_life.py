@@ -187,7 +187,7 @@ class Arun:
 
 # ---------------------------------------------------------------- the record (the cog store's org_life)
 COLS = ("key", "uid", "name", "state", "stop_reason", "note", "created", "last_seen", "boot_at", "boot_kind", "tokens",
-        "own_tokens", "token_cap", "login", "usd", "own_usd", "usd_cap")
+        "own_tokens", "token_cap", "login", "usd", "own_usd", "usd_cap", "cap_kind")
 
 
 def _row(r) -> dict | None:
@@ -260,12 +260,19 @@ class Life:
         """Dollars spent on the shared login."""
         return max(0.0, float(row.get("usd") or 0) - float(row.get("own_usd") or 0))
 
+    def cap_kind(self, row: dict) -> str:
+        """'tokens' or 'dollars': the one cap that limits it (its own, else the site's)."""
+        return row.get("cap_kind") or self.st.get("ASTRYX_PLAYGROUND_CAP_KIND")
+
     def tokens_out(self, row: dict) -> bool:
-        """Its free use is up: the token cap or the dollar cap, whichever comes first (each 0: off)."""
+        """Its free use is up, by its one cap (tokens or dollars; a cap of 0: no limit)."""
         if row["login"] != "shared":
             return False
-        cap, usd = self.cap(row), self.usd_cap(row)
-        return (cap > 0 and int(row["tokens"]) - int(row["own_tokens"]) >= cap) or (usd > 0 and self.free_usd(row) >= usd)
+        if self.cap_kind(row) == "dollars":
+            usd = self.usd_cap(row)
+            return usd > 0 and self.free_usd(row) >= usd
+        cap = self.cap(row)
+        return cap > 0 and int(row["tokens"]) - int(row["own_tokens"]) >= cap
 
     async def login_for(self, row: dict) -> tuple[str, str]:
         """(the token it runs on, 'own' | 'shared')."""
@@ -319,7 +326,7 @@ class Life:
             await self.db(_drop_row, row["key"])
         key = new_key(uid)
         oname = org_name(email, name)
-        await self.db(_insert, key, uid, oname)
+        await self.db(_insert, key, uid, oname, self.st.get("ASTRYX_PLAYGROUND_CAP_KIND"))
         asyncio.get_running_loop().create_task(self._build(key, email, oname, mission))
         return await self.db(of_key, key)
 
@@ -418,7 +425,7 @@ class Life:
         d = {"key": key, "name": row["name"], "state": row["state"], "stop_reason": row["stop_reason"],
              "idle_min": self.st.get("ASTRYX_PLAYGROUND_IDLE_MIN"), "login": row["login"],
              "tokens": max(0, int(row["tokens"]) - int(row["own_tokens"])), "cap": self.cap(row),
-             "usd": round(self.free_usd(row), 4), "usd_cap": self.usd_cap(row),
+             "usd": round(self.free_usd(row), 4), "usd_cap": self.usd_cap(row), "cap_kind": self.cap_kind(row),
              "tokens_out": self.tokens_out(row)}
         if row["state"] == "creating":
             age = (_now() - row["created"]).total_seconds()
@@ -546,8 +553,14 @@ def _now():
     return datetime.datetime.now(datetime.timezone.utc)
 
 
-async def _insert(conn, key: str, uid: int, name: str) -> None:
-    await conn.execute("INSERT INTO org_life (key, uid, name) VALUES (%s, %s, %s)", (key, uid, name))
+async def _insert(conn, key: str, uid: int, name: str, cap_kind: str | None = None) -> None:
+    await conn.execute("INSERT INTO org_life (key, uid, name, cap_kind) VALUES (%s, %s, %s, %s)", (key, uid, name, cap_kind))
+
+
+async def set_cap_kind(conn, key: str, kind: str) -> None:
+    if kind not in ("tokens", "dollars"):
+        raise ValueError(kind)
+    await conn.execute("UPDATE org_life SET cap_kind = %s WHERE key = %s", (kind, key))
 
 
 async def _drop_row(conn, key: str) -> None:

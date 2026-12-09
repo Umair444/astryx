@@ -7,7 +7,7 @@ import { cogApi, dollars } from '../auth'
 interface Org {
   key: string; name: string; email: string; state: string; stop_reason: string | null; note: string | null
   created: string | null; last_seen: string | null; tokens: number; own_tokens: number; cap: number
-  tokens_out: boolean; login: 'own' | 'shared'; cog_admin: boolean; usd: number; usd_cap: number
+  tokens_out: boolean; login: 'own' | 'shared'; cog_admin: boolean; usd: number; usd_cap: number; cap_kind: 'tokens' | 'dollars'
 }
 
 const STATE: Record<string, string> = {
@@ -60,7 +60,7 @@ export default function CogCompanies() {
     return () => clearInterval(t)
   }, [load])
 
-  async function act(o: Org, what: 'pause' | 'wake' | 'stop' | 'delete' | 'tokens') {
+  async function act(o: Org, what: 'pause' | 'wake' | 'stop' | 'delete' | 'tokens' | 'cap-tokens' | 'cap-dollars') {
     setBusy(o.key); setError(null)
     try {
       const r = await cogApi<Record<string, unknown>>(`orgs/${encodeURIComponent(o.key)}/${what}`, 'POST', {})
@@ -92,7 +92,14 @@ export default function CogCompanies() {
                 </span>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-mute">
-                <span>{o.login === 'own' ? 'own Claude login' : <>{o.usd_cap > 0 && <>${dollars(o.usd)} of ${dollars(o.usd_cap)} · </>}{fmt(Math.max(0, o.tokens - o.own_tokens))} of {o.cap ? fmt(o.cap) : '∞'} free tokens{o.tokens_out && <span className="text-bad"> · used up</span>}</>}</span>
+                <span>{o.login === 'own' ? 'own Claude login' : <>{o.cap_kind === 'dollars'
+                  ? <>${dollars(o.usd)} of {o.usd_cap ? `$${dollars(o.usd_cap)}` : '∞'} free</>
+                  : <>{fmt(Math.max(0, o.tokens - o.own_tokens))} of {o.cap ? fmt(o.cap) : '∞'} free tokens</>}
+                  {o.tokens_out && <span className="text-bad"> · used up</span>}
+                  <button disabled={busy === o.key} className="ml-2 underline decoration-dotted hover:text-ink"
+                    title={o.cap_kind === 'dollars' ? `Limit it by tokens instead (${fmt(Math.max(0, o.tokens - o.own_tokens))} used)` : `Limit it by dollars instead ($${dollars(o.usd)} spent)`}
+                    onClick={() => act(o, o.cap_kind === 'dollars' ? 'cap-tokens' : 'cap-dollars')}>
+                    {o.cap_kind === 'dollars' ? 'use token cap' : 'use dollar cap'}</button></>}</span>
                 <span>seen {ago(o.last_seen)}</span>
                 {o.note && o.state === 'failed' && <span className="text-bad truncate max-w-full">{o.note}</span>}
                 <span className="ml-auto flex gap-3">
