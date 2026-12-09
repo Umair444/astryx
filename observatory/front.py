@@ -550,7 +550,8 @@ async def signin_methods():
     a = auth()
     play = bool(a and a.playground())
     return {**methods(a), "signup": bool(a and a.signup and a.dsn), "playground": play,
-            **({"token_cap": a.settings.get("ASTRYX_PLAYGROUND_TOKEN_CAP")} if play else {})}
+            **({"token_cap": a.settings.get("ASTRYX_PLAYGROUND_TOKEN_CAP"),
+                "usd_cap": a.settings.get("ASTRYX_PLAYGROUND_USD_CAP")} if play else {})}
 
 
 @app.get("/auth/google")
@@ -1719,6 +1720,9 @@ async def cog_orgs(request: Request):
         r["created"], r["last_seen"], r["boot_at"] = _iso(r["created"]), _iso(r["last_seen"]), _iso(r["boot_at"])
         r["cap"] = a.life.cap(r)
         r["tokens_out"] = a.life.tokens_out(r)
+        r["usd_cap"] = a.life.usd_cap(r)
+        r["usd"] = round(a.life.free_usd(r), 4)          # the free part only, as the tokens column shows it
+        r.pop("own_usd", None)
     return _json({"orgs": rows, "playground": a.playground(),
                   "max_awake": a.settings.get("ASTRYX_PLAYGROUND_MAX_AWAKE"), "capacity": a.life.capacity()})
 
@@ -1747,6 +1751,7 @@ async def cog_org_act(key: str, act: str, request: Request):
             await a.life.remove(key)
         else:
             await a.db(_more_tokens, key, a.settings.get("ASTRYX_PLAYGROUND_TOKEN_CAP"))
+            await a.db(_more_usd, key, a.settings.get("ASTRYX_PLAYGROUND_USD_CAP"))
     except cog_life.LifeError as e:
         print(f"front: admin {act} {key}: {e}", file=sys.stderr)
         return _json({"error": str(e)[-200:]}, 502)
@@ -1755,6 +1760,12 @@ async def cog_org_act(key: str, act: str, request: Request):
 
 async def _more_tokens(conn, key: str, step: int) -> None:
     await conn.execute("UPDATE org_life SET token_cap = coalesce(token_cap, %s) + %s WHERE key = %s", (step, step, key))
+
+
+async def _more_usd(conn, key: str, step: float) -> None:
+    """One more step of free dollars (the site's cap); none when the dollar cap is off."""
+    if step > 0:
+        await conn.execute("UPDATE org_life SET usd_cap = coalesce(usd_cap, %s) + %s WHERE key = %s", (step, step, key))
 
 
 @app.get("/api/cog")

@@ -174,6 +174,11 @@ class Arun:
         i, c, o = (int(x) for x in r[0])
         return i + c // 10 + o
 
+    async def spend(self, key: str) -> float:
+        """Dollars so far: the sum of its turns' own costs (the harness's estimate; a turn with none adds nothing)."""
+        r = await self.q("SELECT coalesce(sum(cost_usd), 0)::float8 FROM rt.turn WHERE tenant = %s", key)
+        return float(r[0][0])
+
     async def turning(self, key: str) -> bool:
         """An agent of it is mid-turn now (a lease still held)."""
         return bool((await self.q("SELECT count(*) FROM rt.turn WHERE tenant = %s AND ended_at IS NULL"
@@ -182,7 +187,7 @@ class Arun:
 
 # ---------------------------------------------------------------- the record (the cog store's org_life)
 COLS = ("key", "uid", "name", "state", "stop_reason", "note", "created", "last_seen", "boot_at", "boot_kind", "tokens",
-        "own_tokens", "token_cap", "login")
+        "own_tokens", "token_cap", "login", "usd", "own_usd", "usd_cap")
 
 
 def _row(r) -> dict | None:
@@ -248,9 +253,19 @@ class Life:
     def cap(self, row: dict) -> int:
         return int(row["token_cap"]) if row.get("token_cap") is not None else self.st.get("ASTRYX_PLAYGROUND_TOKEN_CAP")
 
+    def usd_cap(self, row: dict) -> float:
+        return float(row["usd_cap"]) if row.get("usd_cap") is not None else self.st.get("ASTRYX_PLAYGROUND_USD_CAP")
+
+    def free_usd(self, row: dict) -> float:
+        """Dollars spent on the shared login."""
+        return max(0.0, float(row.get("usd") or 0) - float(row.get("own_usd") or 0))
+
     def tokens_out(self, row: dict) -> bool:
-        cap = self.cap(row)
-        return row["login"] == "shared" and cap > 0 and int(row["tokens"]) - int(row["own_tokens"]) >= cap
+        """Its free use is up: the token cap or the dollar cap, whichever comes first (each 0: off)."""
+        if row["login"] != "shared":
+            return False
+        cap, usd = self.cap(row), self.usd_cap(row)
+        return (cap > 0 and int(row["tokens"]) - int(row["own_tokens"]) >= cap) or (usd > 0 and self.free_usd(row) >= usd)
 
     async def login_for(self, row: dict) -> tuple[str, str]:
         """(the token it runs on, 'own' | 'shared')."""
@@ -403,6 +418,7 @@ class Life:
         d = {"key": key, "name": row["name"], "state": row["state"], "stop_reason": row["stop_reason"],
              "idle_min": self.st.get("ASTRYX_PLAYGROUND_IDLE_MIN"), "login": row["login"],
              "tokens": max(0, int(row["tokens"]) - int(row["own_tokens"])), "cap": self.cap(row),
+             "usd": round(self.free_usd(row), 4), "usd_cap": self.usd_cap(row),
              "tokens_out": self.tokens_out(row)}
         if row["state"] == "creating":
             age = (_now() - row["created"]).total_seconds()
@@ -433,6 +449,16 @@ class Life:
             own = int(row["own_tokens"]) + (used - int(row["tokens"]) if row["login"] == "own" else 0)
             await self.db(_tokens, row["key"], used, max(0, min(own, used)))
             row.update(tokens=used, own_tokens=own)
+            try:
+                usd = await self.arun.spend(row["key"])
+            except Exception:  # noqa: BLE001 — an arun without rt.turn.cost_usd: the token cap alone
+                usd = None
+            if usd is not None:
+                prev = float(row["usd"] or 0)
+                own_usd = float(row["own_usd"] or 0) + (usd - prev if row["login"] == "own" else 0)
+                own_usd = max(0.0, min(own_usd, usd))
+                await self.db(_usd, row["key"], usd, own_usd)
+                row.update(usd=usd, own_usd=own_usd)
             if row["state"] == "running" and self.tokens_out(row):
                 try:
                     await self.pause(row["key"], "tokens")
@@ -526,6 +552,10 @@ async def _insert(conn, key: str, uid: int, name: str) -> None:
 
 async def _drop_row(conn, key: str) -> None:
     await conn.execute("DELETE FROM org_life WHERE key = %s", (key,))
+
+
+async def _usd(conn, key: str, usd: float, own: float) -> None:
+    await conn.execute("UPDATE org_life SET usd = %s, own_usd = %s WHERE key = %s", (usd, own, key))
 
 
 async def _tokens(conn, key: str, used: int, own: int) -> None:

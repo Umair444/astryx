@@ -12,7 +12,9 @@ create, puts the company in a registry whose ports are this test's listening soc
      a full cog (max awake) refuses with 'full'; a capped one with 'tokens_out'
   L4 OWN LOGIN: saved sealed; the next wake hands the tool the OWN token and the row says own; removing it, shared again
   L5 METER: arun's turns become tokens (fresh + cached/10 + out); on the shared login past the cap: paused, reason
-     tokens; turns spent on the own login are own_tokens, outside the cap
+     tokens; turns spent on the own login are own_tokens, outside the cap. DOLLARS: arun's cost_usd summed; past the
+     dollar cap (the token cap off) paused the same way; own-login dollars are own_usd, outside it; a turn with no
+     cost adds nothing
   L6 REAP: idle past IDLE_MIN → paused; paused past SHUTDOWN_HOURS → stopped; unvisited past EXPIRE_DAYS → removed
      (the tool's delete, the row gone); a super admin's company is never idle-paused or removed; a company whose
      services are not up → stopped. Only the owner's visits count: an agent's recent turn (a heartbeat) doesn't keep it
@@ -47,7 +49,7 @@ CREATE TABLE rt.agent (tenant text, name text, model text, pool text, stopped_at
 CREATE TABLE rt.proc (tenant text, pool text, started_at timestamptz);
 CREATE TABLE rt.turn (tenant text, started_at timestamptz DEFAULT now(), tokens_in bigint DEFAULT 0,
                       tokens_cached bigint DEFAULT 0, tokens_out bigint DEFAULT 0,
-                      ended_at timestamptz DEFAULT now(), lease_until timestamptz);
+                      ended_at timestamptz DEFAULT now(), lease_until timestamptz, cost_usd float8);
 """
 
 TOOL = r'''#!/usr/bin/env python3
@@ -221,6 +223,36 @@ async def run(store: str, arun_dsn: str, t: Path):
     row = await db(cog_life.of_key, key)
     check("on its own login: the new 500 are own_tokens, and it keeps running", row["tokens"] == 1500
           and row["own_tokens"] == 500 and row["state"] == "running", row)
+
+    print("L5b DOLLARS")
+    await conn.execute("UPDATE org_life SET tokens = 0, own_tokens = 0, usd = 0, own_usd = 0, login = 'shared', "
+                       "state = 'running' WHERE key = %s", (key,))
+    await a_sql("DELETE FROM rt.turn WHERE tenant = %s", key)
+    await db(st.put, {"ASTRYX_PLAYGROUND_TOKEN_CAP": 0, "ASTRYX_PLAYGROUND_USD_CAP": 3}, None)
+    await db(st.refresh, True)
+    await a_sql("INSERT INTO rt.turn (tenant, tokens_in, cost_usd) VALUES (%s, 10, 1.25), (%s, 10, NULL)", key, key)
+    await life.meter()
+    row = await db(cog_life.of_key, key)
+    check("$1.25 of $3 (a turn with no cost adds nothing): still running", abs(row["usd"] - 1.25) < 1e-9
+          and row["state"] == "running" and not life.tokens_out(row), row)
+    await a_sql("INSERT INTO rt.turn (tenant, cost_usd) VALUES (%s, 1.80)", key)
+    await life.meter()
+    row = await db(cog_life.of_key, key)
+    check("$3.05 past the $3 cap → paused, tokens; a wake is refused", abs(row["usd"] - 3.05) < 1e-9
+          and row["state"] == "paused" and row["stop_reason"] == "tokens" and life.tokens_out(row)
+          and await life.wake(row) == "tokens_out", row)
+    await conn.execute("UPDATE org_life SET login = 'own', state = 'running' WHERE key = %s", (key,))
+    await a_sql("INSERT INTO rt.turn (tenant, cost_usd) VALUES (%s, 2.00)", key)
+    await life.meter()
+    row = await db(cog_life.of_key, key)
+    check("on its own login: the new $2 is own_usd, the free part stays $3.05, it keeps running",
+          abs(row["own_usd"] - 2.0) < 1e-9 and abs(life.free_usd(row) - 3.05) < 1e-9 and row["state"] == "running", row)
+    await conn.execute("UPDATE org_life SET login = 'shared', usd_cap = 6 WHERE key = %s", (key,))
+    row = await db(cog_life.of_key, key)
+    check("its own cap of $6 (an admin's grant) is above $3.05: not out", life.usd_cap(row) == 6 and not life.tokens_out(row), row)
+    await conn.execute("UPDATE org_life SET usd_cap = NULL, usd = 0, own_usd = 0 WHERE key = %s", (key,))
+    await db(st.put, {"ASTRYX_PLAYGROUND_TOKEN_CAP": 1000, "ASTRYX_PLAYGROUND_USD_CAP": 0}, None)
+    await db(st.refresh, True)
 
     print("L6 REAP")
     await conn.execute("UPDATE org_life SET login = 'shared', tokens = 0, own_tokens = 0, state = 'running', "

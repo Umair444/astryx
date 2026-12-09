@@ -104,7 +104,7 @@ export function SignInScreen() {
     if (why) setError(why)
     readMethods().then(setWays)
   }, [])
-  const w = ways ?? { password: true, code: false, google: false, signup: false, playground: false, tokenCap: null }
+  const w = ways ?? { password: true, code: false, google: false, signup: false, playground: false, tokenCap: null, usdCap: null }
   const way = mode ?? (w.password ? 'password' : w.code ? 'code' : null)
   // PLAYGROUND MODE: an account is made from the homepage's card (the same step as signing in), never by request
   useEffect(() => { if (ways?.playground && creating) location.replace('/') }, [ways, creating])   // a real load: the hash pages don't re-render on a hash change

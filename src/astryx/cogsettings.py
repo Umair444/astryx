@@ -35,6 +35,15 @@ def _int(lo: int, hi: int):
     return parse
 
 
+def _usd(lo: float, hi: float):
+    def parse(v) -> float:
+        n = round(float(str(v).strip().lstrip("$")), 2)
+        if not lo <= n <= hi:
+            raise ValueError(f"must be between {lo:g} and {hi:g} dollars")
+        return n
+    return parse
+
+
 # the models a company's agents may default to: exactly options arun's Claude harness offers (claude-agent-sdk's
 # supportedModels; each means the newest of its family the installed harness knows: with claude-agent-acp 0.114 /
 # sdk 0.3.333, Sonnet 5.5, Opus 5.5, Haiku 5.5; "default" is its recommended one, Sonnet). A name the harness doesn't
@@ -70,6 +79,9 @@ SPEC: dict[str, tuple] = {
     "ASTRYX_PLAYGROUND_AGENT_MB": (_int(100, 100000), 600, False),
     "ASTRYX_PLAYGROUND_RESERVE_MB": (_int(0, 100000), 1024, False),
     "ASTRYX_PLAYGROUND_TOKEN_CAP": (_int(0, 10**12), 2_000_000, False),
+    # free use in dollars per company on the shared login, by the harness's own cost estimate (rt.turn.cost_usd);
+    # 0: no dollar cap. Beside the token cap: whichever runs out first pauses the company.
+    "ASTRYX_PLAYGROUND_USD_CAP": (_usd(0, 100000), 0.0, False),
     "ASTRYX_PLAYGROUND_IDLE_MIN": (_int(1, 100000), 30, False),
     "ASTRYX_PLAYGROUND_SHUTDOWN_HOURS": (_int(1, 100000), 6, False),
     "ASTRYX_PLAYGROUND_EXPIRE_DAYS": (_int(0, 100000), 7, False),     # 0: never removed

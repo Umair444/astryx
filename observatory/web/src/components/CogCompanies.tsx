@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Panel, SectionHead } from '../ui/kit'
-import { cogApi } from '../auth'
+import { cogApi, dollars } from '../auth'
 
 /* THE COMPANIES on this site (playground mode, src/astryx/cog_life.py): every account's company, its state and why it
    stopped, its free tokens against its cap, and the super admin's acts on it. From /auth/cog/orgs. */
 interface Org {
   key: string; name: string; email: string; state: string; stop_reason: string | null; note: string | null
   created: string | null; last_seen: string | null; tokens: number; own_tokens: number; cap: number
-  tokens_out: boolean; login: 'own' | 'shared'; cog_admin: boolean
+  tokens_out: boolean; login: 'own' | 'shared'; cog_admin: boolean; usd: number; usd_cap: number
 }
 
 const STATE: Record<string, string> = {
   creating: 'Setting up', running: 'Awake', paused: 'Paused', stopped: 'Shut down', failed: 'Setup failed',
 }
 const WHY: Record<string, string> = {
-  idle: 'idle', tokens: 'out of free tokens', owner: 'by its owner', admin: 'by a super admin', signed_out: 'owner signed out',
+  idle: 'idle', tokens: 'out of free use', owner: 'by its owner', admin: 'by a super admin', signed_out: 'owner signed out',
   died: 'its services stopped', create: 'setup failed',
 }
 
@@ -66,7 +66,7 @@ export default function CogCompanies() {
       const r = await cogApi<Record<string, unknown>>(`orgs/${encodeURIComponent(o.key)}/${what}`, 'POST', {})
       const j = r.data as { refused?: string; error?: string }
       if (!r.ok) setError(j.refused === 'full' ? 'The site already has as many companies awake as it allows.'
-        : j.refused === 'tokens_out' ? 'That company is out of free tokens: give it more first.' : (j.error ?? "That didn't work."))
+        : j.refused === 'tokens_out' ? 'That company is out of free use: give it more first.' : (j.error ?? "That didn't work."))
     } catch { setError("That didn't work.") }
     setBusy(null); setConfirm(null); load()
   }
@@ -92,14 +92,14 @@ export default function CogCompanies() {
                 </span>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-mute">
-                <span>{o.login === 'own' ? 'own Claude login' : <>{fmt(Math.max(0, o.tokens - o.own_tokens))} of {o.cap ? fmt(o.cap) : '∞'} free tokens{o.tokens_out && <span className="text-bad"> · used up</span>}</>}</span>
+                <span>{o.login === 'own' ? 'own Claude login' : <>{o.usd_cap > 0 && <>${dollars(o.usd)} of ${dollars(o.usd_cap)} · </>}{fmt(Math.max(0, o.tokens - o.own_tokens))} of {o.cap ? fmt(o.cap) : '∞'} free tokens{o.tokens_out && <span className="text-bad"> · used up</span>}</>}</span>
                 <span>seen {ago(o.last_seen)}</span>
                 {o.note && o.state === 'failed' && <span className="text-bad truncate max-w-full">{o.note}</span>}
                 <span className="ml-auto flex gap-3">
                   {o.state === 'running' && <button disabled={busy === o.key} className="hover:text-ink" onClick={() => act(o, 'pause')}>Pause</button>}
                   {(o.state === 'paused' || o.state === 'stopped') && <button disabled={busy === o.key} className="hover:text-ink" onClick={() => act(o, 'wake')}>Wake</button>}
                   {o.state === 'paused' && <button disabled={busy === o.key} className="hover:text-ink" onClick={() => act(o, 'stop')}>Shut down</button>}
-                  {o.login === 'shared' && <button disabled={busy === o.key} className="hover:text-ink" onClick={() => act(o, 'tokens')}>+ tokens</button>}
+                  {o.login === 'shared' && <button disabled={busy === o.key} className="hover:text-ink" onClick={() => act(o, 'tokens')}>+ free use</button>}
                   {confirm === o.key
                     ? <><button disabled={busy === o.key} className="text-bad" onClick={() => act(o, 'delete')}>Delete for good</button>
                         <button className="hover:text-ink" onClick={() => setConfirm(null)}>Keep</button></>
