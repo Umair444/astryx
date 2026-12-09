@@ -64,6 +64,9 @@ export default function Home() {
             {play && <p className="mt-6 pt-4 border-t border-line text-[12.5px] leading-relaxed text-ink-mute">
               {cap ? `Every account starts with ${cap} free tokens. ` : ''}After that, add your own Claude login and keep going. No real
               emails go out from your company.</p>}
+            {play && ways && <p className="mt-3 text-[12px] leading-relaxed text-ink-mute">By continuing you agree to the{' '}
+              <a href="/terms/" className="auth-link auth-quiet">terms</a> and the{' '}
+              <a href="/privacy/" className="auth-link auth-quiet">privacy policy</a>.</p>}
             {!ways && <div className="h-40" aria-busy="true" />}
           </div>
         </section>
@@ -162,6 +165,10 @@ export default function Home() {
       <footer className="border-t border-line">
         <div className="mx-auto max-w-6xl px-4 sm:px-8 py-8 flex flex-wrap justify-between gap-4 text-[13px] text-ink-mute">
           <span className="auth-wordmark text-[20px]">astryx</span>
+          <span className="flex flex-wrap gap-x-5 gap-y-2">
+            <a href="/privacy/" className="hover:text-ink">Privacy</a>
+            <a href="/terms/" className="hover:text-ink">Terms</a>
+          </span>
           <a href="#start" className="hover:text-ink" onClick={(e) => { e.preventDefault(); document.getElementById('start')?.scrollIntoView({ behavior: 'smooth' }) }}>Get started ↑</a>
         </div>
       </footer>
