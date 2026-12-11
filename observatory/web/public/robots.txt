@@ -1,0 +1,9 @@
+# The landing and sign-in page is public; every company's pages, the API and sign-in actions are not for crawlers.
+User-agent: *
+Allow: /$
+Disallow: /o/
+Disallow: /api/
+Disallow: /auth/
+Disallow: /canvas/
+Disallow: /brain/
+Disallow: /ear/
