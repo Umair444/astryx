@@ -44,6 +44,12 @@ The change: **the check is an MCP tool call, not a local Python function.**
 
 The schedule is the cheap check, and core already makes it: the plugin's server is called once a day, at 9 AM.
 
+**The schedule is optional.** A trigger with none (anomaly detection: wake when a value passes 5 sigma) runs on
+every tick, as often as the latency bound below allows and never overlapping: continuous, within what the tool can
+take. That is a trigger only when the data must be fetched. When the data arrives by itself (a new row via Postgres
+NOTIFY, a webhook, a stream), it is a **sense**: its MCP runs once on each new value, and nothing polls between
+events.
+
 **Only read-only tools are bound to pulse.** A tool with a side effect (an order, a payment, a message sent) is never
 a trigger: the trigger wakes the agent, and the agent decides to act. A plugin marks each tool `readonly`; an
 unmarked tool is treated as not read-only.
