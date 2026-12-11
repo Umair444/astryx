@@ -24,17 +24,25 @@ arguments pulse calls it with.
 
 ## A trigger is a tool plus arguments
 
-`get_menu` is a plain tool when an agent calls it. Bound to pulse with arguments, it is a trigger:
+This is how pulse already works, with one change. Today pulse ticks once a minute (the systemd timer), claims only
+the triggers whose cron schedule is due (`next_fire`), and evaluates each by kind: a heartbeat fires as it is, a SQL
+check fires on a new non-empty result, a Python check fires when its function returns something. A firing is a wire
+message from `pulse` to the agent.
+
+The change: **the check is an MCP tool call, not a local Python function.**
+
+    trigger = schedule + MCP tool + arguments
+
+- a heartbeat is a schedule with no tool;
+- a SQL watch is a schedule plus the SQL tool;
+- `get_menu` is a plain tool when an agent calls it, and with `0 9 * * *` and its arguments it is a trigger:
 
 ```json
-{ "trigger": "foodpanda.daily_menu",
-  "dag": [ {"id": "at",   "tool": "clock.at", "args": {"time": "09:00", "tz": "Asia/Karachi"}},
-           {"id": "menu", "tool": "foodpanda.get_menu", "args": {"city": "Lahore", "after": "$node.at"}} ],
-  "wake": "seed" }
+{ "trigger": "daily_menu", "schedule": "0 9 * * *", "tz": "Asia/Karachi",
+  "tool": "foodpanda.get_menu", "args": {"city": "Lahore"}, "wake": "seed" }
 ```
 
-The cheap check runs first. `clock.at` is a core MCP that pulse answers in microseconds; the DAG stops there until
-it is 9 AM, so the plugin's server is called once a day, not 86,400 times. The code is still only MCP tools.
+The schedule is the cheap check, and core already makes it: the plugin's server is called once a day, at 9 AM.
 
 **Only read-only tools are bound to pulse.** A tool with a side effect (an order, a payment, a message sent) is never
 a trigger: the trigger wakes the agent, and the agent decides to act. A plugin marks each tool `readonly`; an
@@ -42,7 +50,7 @@ unmarked tool is treated as not read-only.
 
 ## Pulse stays safe under a bad trigger
 
-An agent can make a trigger whose tool takes 10 s on a 1 s pulse. The rules:
+An agent can make a `* * * * *` trigger whose tool takes longer than the tick. The rules:
 
 1. **The latency bound** (the owner's). The gateway measures every tool's response time on each call, as a moving
    average it keeps itself (never the plugin's word). A trigger never fires faster than a positive multiple of its
@@ -68,7 +76,7 @@ One file, `astryx-plugin.json`, in a JSON registry:
   "store": ["shopping", "food"],
   "mcp": { "url": "https://mcp.foodpanda.pk" },
   "tools": { "get_menu": {"readonly": true}, "track_order": {"readonly": true}, "place_order": {} },
-  "triggers": [ { "name": "daily_menu", "dag": "triggers/daily_menu.json" } ],
+  "triggers": [ { "name": "daily_menu", "schedule": "0 9 * * *", "tool": "get_menu" } ],
   "senses":   [ { "name": "rider_near", "tool": "rider_near", "wake": "the order's agent" } ],
   "skills":   [ "skills/ordering.md" ],
   "login": { "kind": "oauth" },
