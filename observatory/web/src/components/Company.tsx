@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { company, readMethods } from '../auth'
+import { company, dollars, readMethods } from '../auth'
 import type { Company, Me } from '../auth'
 import { chooseOrg, chosenOrg } from '../cog'
 
@@ -114,7 +114,7 @@ export function CompanyGate({ me, fallback }: { me: Me; fallback: ReactNode }) {
 }
 
 const WHY: Record<string, string> = {
-  idle: 'It paused because nobody was using it.', tokens: 'Its free tokens are used up.',
+  idle: 'It paused because nobody was using it.', tokens: 'Its free use is used up.',
   owner: 'You paused it.', admin: 'The site’s admin paused it.', signed_out: 'It paused when you signed out.',
 }
 
@@ -141,7 +141,7 @@ export default function CompanyScreen() {
     if (r.status >= 400 && !(path === 'wake' && r.data)) { setMsg(r.error ?? "That didn't work. Try again."); return false }
     if (r.data) setC(r.data)
     if (path === 'wake' && r.data?.refused) {
-      setMsg(r.data.refused === 'full' ? 'The site is full right now. Try again in a few minutes.' : 'Its free tokens are used up: add your own Claude login below.')
+      setMsg(r.data.refused === 'full' ? 'The site is full right now. Try again in a few minutes.' : 'Its free use is used up: add your own Claude login below.')
       return false
     }
     if (done) setMsg(done)
@@ -155,7 +155,8 @@ export default function CompanyScreen() {
     </Frame>
   )
   if (!c) return <main className="min-h-dvh bg-deck" aria-busy="true" />
-  const used = c.tokens ?? 0, cap = c.cap ?? 0
+  const used = c.tokens ?? 0, cap = c.cap ?? 0, usd = c.usd ?? 0
+  const byUsd = c.cap_kind === 'dollars', usdCap = byUsd ? c.usd_cap ?? 0 : 0
   return (
     <main className="min-h-dvh bg-deck text-ink">
       <div className="mx-auto max-w-2xl px-4 sm:px-6 py-8 sm:py-12">
@@ -176,16 +177,24 @@ export default function CompanyScreen() {
         {msg && <p role="status" className="mt-3 text-[13px] text-ink-dim">{msg}</p>}
 
         <section className="mt-10">
-          <h2 className="text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-dim">Tokens</h2>
+          <h2 className="text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-dim">Free use</h2>
           {c.login === 'own' ? (
             <p className="mt-2 text-[14px] text-ink-dim">It runs on your own Claude login, with no limit here.</p>
           ) : (<>
-            <div className="mt-3 h-2 rounded-full bg-deck-3 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={cap || 1} aria-valuenow={used}
+            {byUsd && usdCap > 0 && <>
+              <div className="mt-3 h-2 rounded-full bg-deck-3 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={usdCap} aria-valuenow={usd}
+                aria-label="Free dollars used">
+                <div className={`h-full ${c.tokens_out ? 'bg-bad' : 'bg-cyan'}`} style={{ width: `${Math.min(100, 100 * usd / usdCap)}%` }} />
+              </div>
+              <p className="mt-2 text-[13px] text-ink-mute">${dollars(usd)} of ${dollars(usdCap)} free use spent (Claude's own estimate).
+                {c.tokens_out && <span className="text-bad"> Used up: add your own Claude login to keep going.</span>}</p>
+            </>}
+            {!byUsd && <><div className="mt-3 h-2 rounded-full bg-deck-3 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={cap || 1} aria-valuenow={used}
               aria-label="Free tokens used">
               <div className={`h-full ${c.tokens_out ? 'bg-bad' : 'bg-cyan'}`} style={{ width: `${cap ? Math.min(100, 100 * used / cap) : 0}%` }} />
             </div>
             <p className="mt-2 text-[13px] text-ink-mute">{fmt(used)} of {cap ? fmt(cap) : 'unlimited'} free tokens used.
-              {c.tokens_out && <span className="text-bad"> Used up: add your own Claude login to keep going.</span>}</p>
+              {c.tokens_out && <span className="text-bad"> Used up: add your own Claude login to keep going.</span>}</p></>}
           </>)}
         </section>
 

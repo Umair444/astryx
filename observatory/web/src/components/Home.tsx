@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { GOOGLE_START, nextHash, readMethods, signinReason } from '../auth'
+import { GOOGLE_START, dollars, nextHash, readMethods, signinReason } from '../auth'
 import type { Methods } from '../auth'
 import { CodeDoor, afterSignIn } from './AuthScreens'
 import GoogleMark from './GoogleMark'
@@ -18,7 +18,9 @@ export default function Home() {
     readMethods().then(setWays)
   }, [])
   const play = !!ways?.playground
-  const cap = ways?.tokenCap ? ways.tokenCap.toLocaleString() : null
+  const byUsd = ways?.capKind === 'dollars'
+  const cap = byUsd ? (ways?.usdCap ? `$${dollars(ways.usdCap)} of` : null) : ways?.tokenCap ? ways.tokenCap.toLocaleString() : null
+  const capWord = byUsd ? 'free use' : 'free tokens'
 
   return (
     <div className="min-h-dvh bg-deck text-ink">
@@ -62,7 +64,7 @@ export default function Home() {
               <p className="mt-5 text-[13px] text-ink-mute"><a href="#/sign-in" className="auth-link auth-quiet">Sign in with a password instead</a></p>
             )}
             {play && <p className="mt-6 pt-4 border-t border-line text-[12.5px] leading-relaxed text-ink-mute">
-              {cap ? `Every account starts with ${cap} free tokens. ` : ''}After that, add your own Claude login and keep going. No real
+              {cap ? `Every account starts with ${cap} ${capWord}. ` : ''}After that, add your own Claude login and keep going. No real
               emails go out from your company.</p>}
             {!ways && <div className="h-40" aria-busy="true" />}
           </div>

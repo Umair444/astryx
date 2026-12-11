@@ -81,6 +81,7 @@ export default function CogAdminView() {
 type Field =
   | { key: string; label: string; kind: 'bool'; help?: ReactNode }
   | { key: string; label: string; kind: 'int'; help?: ReactNode; unit?: string }
+  | { key: string; label: string; kind: 'usd'; help?: ReactNode }
   | { key: string; label: string; kind: 'text'; help?: ReactNode; placeholder?: string }
   | { key: string; label: string; kind: 'secret'; help?: ReactNode }
   | { key: string; label: string; kind: 'choice'; help?: ReactNode; options: { value: string; label: string }[] }
@@ -134,6 +135,14 @@ function SettingsForm({ view, fields, onSaved, title, intro }: {
                     {f.unit && <span className="text-[13px] text-ink-mute">{f.unit}</span>}
                   </div>
                 )}
+                {f.kind === 'usd' && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] text-ink-mute">$</span>
+                    <input id={`set-${f.key}`} inputMode="decimal" className="cog-input w-32"
+                      value={String(val(f) ?? '')} onChange={(e) => set(f.key, e.currentTarget.value.replace(/[^\d.]/g, ''))} />
+                    <span className="text-[13px] text-ink-mute">per company</span>
+                  </div>
+                )}
                 {f.kind === 'choice' && (
                   <select id={`set-${f.key}`} className="cog-input w-full sm:w-64"
                     value={String(val(f) ?? '')} onChange={(e) => set(f.key, e.currentTarget.value)}>
@@ -182,6 +191,9 @@ function PlaygroundSection({ view, onSaved }: { view: View; onSaved: (v: View) =
         { key: 'ASTRYX_PLAYGROUND_AGENT_MB', label: 'Memory for one working agent', kind: 'int', unit: 'MB', help: 'Room the agents runtime must still have under its own cap before another company wakes.' },
         { key: 'ASTRYX_PLAYGROUND_RESERVE_MB', label: 'Memory kept free', kind: 'int', unit: 'MB', help: 'Never handed to companies: the databases, the mail server and the site itself need it.' },
         { key: 'ASTRYX_PLAYGROUND_TOKEN_CAP', label: 'Free tokens per account', kind: 'int', unit: 'tokens', help: 'On the shared Claude login. 0: no cap. Accounts on their own login have none.' },
+        { key: 'ASTRYX_PLAYGROUND_USD_CAP', label: 'Free dollars per company', kind: 'usd', help: "On the shared Claude login, by Claude's own cost estimate for each turn (your Anthropic bill is the exact figure). 0: no dollar cap." },
+        { key: 'ASTRYX_PLAYGROUND_CAP_KIND', label: 'New companies are limited by', kind: 'choice', help: 'Which of the two caps above limits a new company. Each company keeps the one it was made with; switch a single company in the Companies list.',
+          options: [{ value: 'tokens', label: 'Tokens' }, { value: 'dollars', label: 'Dollars' }] },
         { key: 'ASTRYX_PLAYGROUND_IDLE_MIN', label: 'Pause after idle', kind: 'int', unit: 'minutes', help: 'Agents stop; the pages stay up, so waking takes seconds.' },
         { key: 'ASTRYX_PLAYGROUND_SHUTDOWN_HOURS', label: 'Shut down after paused', kind: 'int', unit: 'hours', help: 'Frees its memory; waking then takes a little longer.' },
         { key: 'ASTRYX_PLAYGROUND_EXPIRE_DAYS', label: 'Remove after unvisited', kind: 'int', unit: 'days', help: '0: never. Super admins are never removed.' },
