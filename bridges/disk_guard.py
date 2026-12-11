@@ -181,7 +181,7 @@ async def _run(argv: Sequence[str], timeout: float = 20) -> Optional[str]:
             *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         if proc.returncode not in (0, None):
-            # is-active returns non-zero for an inactive unit — callers that care read
+            # a command may exit non-zero and still say what it knows — callers read
             # stdout regardless; a truly failed exec returns None via the except below.
             return out.decode(errors="replace")
         return out.decode(errors="replace")
@@ -221,19 +221,42 @@ async def _list_astryx_timers(run: Callable[..., Awaitable[Optional[str]]]) -> l
     return names
 
 
+def _props(out: str) -> dict:
+    """Pure. `systemctl show -p …` output (KEY=value lines) as a dict."""
+    return dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+
+
+def _covered(unit: str, watched: Sequence[str]) -> bool:
+    """Pure. A plain `astryx-X.timer` is the single-org unit; a host that runs per-org
+    instances (`astryx-X@<org>.timer`) leaves it disabled on purpose. Each instance is
+    watched in its own right, so the plain one stands down."""
+    stem = unit[:-len(".timer")]
+    return "@" not in stem and any(w.startswith(stem + "@") for w in watched)
+
+
 async def read_dead_timers(run: Callable[..., Awaitable[Optional[str]]] = _run
                            ) -> list[str]:
     """Real timer-health read. Returns the INACTIVE members of (astryx-*.timer, derived)
     ∪ EXTERNAL_TIMERS. Actuator polarity: a probe that cannot run reads as 'nothing dead'
-    (never page on a broken probe); the disk arm still watches independently."""
+    (never page on a broken probe); the disk arm still watches independently.
+
+    Not dead, so never paged: a timer this host does not have (LoadState=not-found: no
+    snapper on an ext4 VPS), and a plain astryx timer whose per-org instances run in its
+    place. An installed timer that is stopped or disabled still pages: that was the
+    snapper-cleanup incident this guard exists for."""
     watched = list(dict.fromkeys(list(await _list_astryx_timers(run)) +
                                  list(EXTERNAL_TIMERS)))
     dead = []
     for unit in watched:
-        out = await run(["systemctl", "is-active", unit])
+        if _covered(unit, watched):
+            continue
+        out = await run(["systemctl", "show", "-p", "LoadState", "-p", "ActiveState", unit])
         if out is None:
             continue                                  # probe failed -> not 'dead', silent
-        if out.strip() != "active":
+        p = _props(out)
+        if not p or p.get("LoadState") != "loaded":
+            continue                                  # not installed here (or unreadable)
+        if p.get("ActiveState") != "active":
             dead.append(unit)
     return dead
 
