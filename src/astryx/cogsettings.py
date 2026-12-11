@@ -61,8 +61,14 @@ def _str(v) -> str:
 SPEC: dict[str, tuple] = {
     # playground mode: sign-up makes the company at once, idle companies pause, a free token cap per account
     "ASTRYX_PLAYGROUND": (_bool, False, False),
-    # one awake 5-agent company holds ~2.4 GB of arun's memory (its unit's MemoryMax is 5 GB): two fit (2026-12-04)
-    "ASTRYX_PLAYGROUND_MAX_AWAKE": (_int(1, 1000), 2, False),
+    # How many companies may be awake is the server's free memory (cog_life.Life.room): one more wakes only while
+    # MemAvailable less RESERVE_MB still holds COMPANY_MB, and arun's own cap (its unit's MemoryMax) has room for one
+    # warm agent (AGENT_MB). Measured 2026-12-08: a company's services ~270 MB, each warm agent ~570 MB (agents rest
+    # when idle, so a quiet company holds only its services). MAX_AWAKE is an optional ceiling on top: 0, none.
+    "ASTRYX_PLAYGROUND_MAX_AWAKE": (_int(0, 1000), 0, False),
+    "ASTRYX_PLAYGROUND_COMPANY_MB": (_int(100, 100000), 900, False),
+    "ASTRYX_PLAYGROUND_AGENT_MB": (_int(100, 100000), 600, False),
+    "ASTRYX_PLAYGROUND_RESERVE_MB": (_int(0, 100000), 1024, False),
     "ASTRYX_PLAYGROUND_TOKEN_CAP": (_int(0, 10**12), 2_000_000, False),
     "ASTRYX_PLAYGROUND_IDLE_MIN": (_int(1, 100000), 30, False),
     "ASTRYX_PLAYGROUND_SHUTDOWN_HOURS": (_int(1, 100000), 6, False),

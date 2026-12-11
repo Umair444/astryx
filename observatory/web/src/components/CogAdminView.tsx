@@ -177,7 +177,10 @@ function PlaygroundSection({ view, onSaved }: { view: View; onSaved: (v: View) =
       intro="With playground mode on, a new account gets its own company straight away (no approval), idle companies are paused to save the server, and each account runs on a free token allowance."
       fields={[
         { key: 'ASTRYX_PLAYGROUND', label: 'Playground mode', kind: 'bool', help: 'Off: sign-up files a request a super admin approves.' },
-        { key: 'ASTRYX_PLAYGROUND_MAX_AWAKE', label: 'Companies awake at once', kind: 'int', help: 'More wait until one goes idle. Each awake company needs about 2.5 GB of the agents runtime\u2019s memory (5 GB on this server).' },
+        { key: 'ASTRYX_PLAYGROUND_MAX_AWAKE', label: 'Most companies awake at once', kind: 'int', help: 'An extra ceiling. 0: none, the server\u2019s free memory alone decides (below). More wait until there\u2019s room.' },
+        { key: 'ASTRYX_PLAYGROUND_COMPANY_MB', label: 'Memory to wake a company', kind: 'int', unit: 'MB', help: 'Free memory a company needs to wake or be made. Measured: its pages ~270 MB, each working agent ~570 MB more; idle agents rest.' },
+        { key: 'ASTRYX_PLAYGROUND_AGENT_MB', label: 'Memory for one working agent', kind: 'int', unit: 'MB', help: 'Room the agents runtime must still have under its own cap before another company wakes.' },
+        { key: 'ASTRYX_PLAYGROUND_RESERVE_MB', label: 'Memory kept free', kind: 'int', unit: 'MB', help: 'Never handed to companies: the databases, the mail server and the site itself need it.' },
         { key: 'ASTRYX_PLAYGROUND_TOKEN_CAP', label: 'Free tokens per account', kind: 'int', unit: 'tokens', help: 'On the shared Claude login. 0: no cap. Accounts on their own login have none.' },
         { key: 'ASTRYX_PLAYGROUND_IDLE_MIN', label: 'Pause after idle', kind: 'int', unit: 'minutes', help: 'Agents stop; the pages stay up, so waking takes seconds.' },
         { key: 'ASTRYX_PLAYGROUND_SHUTDOWN_HOURS', label: 'Shut down after paused', kind: 'int', unit: 'hours', help: 'Frees its memory; waking then takes a little longer.' },
@@ -200,7 +203,7 @@ function SignInSection({ view, onSaved }: { view: View; onSaved: (v: View) => vo
       intro="At least one stays on. A new account can only be made while sign-up is open, and only by an address on the allowed list when that list is on."
       fields={[
         { key: 'ASTRYX_COG_SIGNUP', label: 'New accounts', kind: 'bool', help: 'Open: people can make an account here.' },
-        { key: 'ASTRYX_COG_ALLOWLIST', label: 'Only allowed emails', kind: 'bool', help: <>New accounts only for addresses on the <a className="auth-link" href="#/cog/allowed">allowed list</a>.</> },
+        { key: 'ASTRYX_COG_ALLOWLIST', label: 'Only allowed emails', kind: 'bool', help: <>On: new accounts only for addresses on the <a className="auth-link" href="#/cog/allowed">allowed list</a>. Off: anyone can join, within the limits per day and per visitor below.</> },
         { key: 'ASTRYX_SIGNIN_GOOGLE', label: 'Google', kind: 'bool', help: view.methods.google ? 'Working.' : 'Needs the client ID and secret below.' },
         { key: 'ASTRYX_SIGNIN_CODE', label: 'A code by email', kind: 'bool', help: view.methods.code ? 'Working.' : <>Needs a mailbox under <a className="auth-link" href="#/cog/connections">Connections</a>.</> },
         { key: 'ASTRYX_SIGNIN_PASSWORD', label: 'Email and password', kind: 'bool' },
