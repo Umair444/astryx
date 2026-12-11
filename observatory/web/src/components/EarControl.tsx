@@ -62,6 +62,7 @@ async function ear(path: string, body?: unknown, raw?: Blob, q = ''): Promise<Re
 export default function EarControl({ view }: { view: string }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [offline, setOffline] = useState(false)
+  const [none, setNone] = useState(false)               // the org runs no ear at all (opt-in, EAR_ENABLED): no mic to show
   const [capturing, setCapturing] = useState(false)
   const [hearing, setHearing] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -76,8 +77,12 @@ export default function EarControl({ view }: { view: string }) {
   const refresh = useCallback(async () => {
     try {
       const r = await ear('status')
+      // the observatory's own word for an org with no ear unit: nothing is off, so nothing to show or poll
+      if (r.status === 503 && (await r.clone().text()).trim() === 'this org runs no ear') { setNone(true); return }
       if (!r.ok) throw new Error(String(r.status))
-      setStatus(await r.json())
+      const j = await r.json()
+      if (j?.none === true) { setNone(true); return }
+      setStatus(j)
       setOffline(false)
     } catch {
       setOffline(true)
@@ -164,6 +169,7 @@ export default function EarControl({ view }: { view: string }) {
 
   // status every 5 s; while capturing, the heartbeat keeps the lease (TTL 30 s) and notices a mute from elsewhere
   useEffect(() => {
+    if (none) return
     refresh()
     const t = setInterval(async () => {
       if (media.current) {
@@ -185,9 +191,9 @@ export default function EarControl({ view }: { view: string }) {
     return () => {
       clearInterval(t)
       removeEventListener('pagehide', bye)
-      stop(true)
+      stop(media.current !== null)                       // a lease to give back only while this tab held the mic
     }
-  }, [refresh, stop])
+  }, [refresh, stop, none])
 
   // always-on: once the owner has chosen to listen, a reload resumes (unless the room is muted)
   const resumed = useRef(false)
@@ -245,6 +251,7 @@ export default function EarControl({ view }: { view: string }) {
     : look.live ? 'text-ink border-[color-mix(in_srgb,var(--t-accent)_35%,var(--t-line))] bg-[color-mix(in_srgb,var(--t-accent)_10%,transparent)]'
     : 'text-ink-mute border-line hover:text-ink-dim hover:bg-ink/[.06]'
 
+  if (none) return null
   return (
     <Popover opened={open} onChange={setOpen} position="bottom-end" offset={10} withinPortal
       transitionProps={{ transition: 'pop-top-right', duration: 160 }}>
