@@ -42,7 +42,7 @@ export default function HarnessKeys() {
 
         {/* keys */}
         <ul className="divide-y divide-[var(--t-line)]">
-          <KeyRow title={orgWord(s)} sub="from setup: what agents run on unless they're given a key" p={s.providers.claude}
+          <KeyRow title={orgWord(s)} sub="your company's login: every agent runs on it unless it's given a key of its own" p={s.providers.claude}
             energy={s.org.billing !== 'metered' ? s.org.energy : undefined} users={usersOf(s, null)} />
           {s.keys.map((k) => (
             <KeyRow key={k.name} k={k} title={k.name} p={s.providers[k.provider]} users={usersOf(s, k.name)}
@@ -52,8 +52,8 @@ export default function HarnessKeys() {
         </ul>
         {!s.keys.length && (
           <button onClick={() => setAdding(true)} className="w-full px-5 py-4 text-left border-t border-line hover:bg-deck-3/40">
-            <span className="block text-[13px] text-ink">Add your first key</span>
-            <span className="block text-[12px] text-ink-dim">Sign in another Claude account, or add an API key from Anthropic, DeepSeek, OpenRouter and more. Then give any agent its own.</span>
+            <span className="block text-[13px] text-ink">Add an extra key (optional)</span>
+            <span className="block text-[12px] text-ink-dim">Your agents already run on the login above. To give one agent a different account, sign in another Claude account or add an API key from Anthropic, DeepSeek, OpenRouter and more.</span>
           </button>
         )}
 
