@@ -325,7 +325,9 @@ async def projects_get(request: Request):
     viewer sees (workspace.project_visible: its maker, whom they shared it with, the owner)."""
     from observatory.api.workspace import account, project_visible
     who, live = account(request), _roster()           # nobody: no project (medic 12845), never the owner's
-    out = [{**p, "missing": [a for a in p["agents"] if a not in live], "yours": who in ("owner", project_owner(p))}
+    # mine: the viewer made it or it was shared with them (the "Mine" view); the owner SEES every project, but owns only hers
+    out = [{**p, "missing": [a for a in p["agents"] if a not in live], "yours": who in ("owner", project_owner(p)),
+            "mine": who == project_owner(p) or who in (p.get("shared") or [])}
            for p in _read_projects() if project_visible(p, who)]
     return {"etag": etag(projects_file()), "projects": out}
 
