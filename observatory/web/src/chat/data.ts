@@ -146,11 +146,12 @@ export function groupThreads(threads: WsThread[], by: GroupBy, label: (kind: 'pr
   const out = new Map<string, WsThread[]>()
   for (const t of rows) {
     if (by === 'date' && contain && t.project) continue
-    const g = by === 'date' ? groupOf(t) : by === 'project' ? t.project ?? '' : by === 'person' ? t.by || 'owner' : t.agents[0] ?? ''
+    // a pinned chat stays on top whatever the grouping (owner 12-11: grouped by person, the pinned ones sank)
+    const g = by === 'date' || t.pinned ? groupOf(t) : by === 'project' ? t.project ?? '' : by === 'person' ? t.by || 'owner' : t.agents[0] ?? ''
     out.set(g, [...(out.get(g) ?? []), t])
   }
-  const name = (g: string) => by === 'date' ? g : g === '' ? (by === 'project' ? 'No project' : 'No agent') : label(by as 'project' | 'person' | 'agent', g)
-  const keys = by === 'date' ? GROUPS.filter((g) => out.has(g)) : [...out.keys()]
+  const name = (g: string) => by === 'date' || g === 'Pinned' ? g : g === '' ? (by === 'project' ? 'No project' : 'No agent') : label(by as 'project' | 'person' | 'agent', g)
+  const keys = by === 'date' ? GROUPS.filter((g) => out.has(g)) : [...(out.has('Pinned') ? ['Pinned'] : []), ...[...out.keys()].filter((g) => g !== 'Pinned')]
   return keys.map((g) => [g, name(g), out.get(g)!])
 }
 

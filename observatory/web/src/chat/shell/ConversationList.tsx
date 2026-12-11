@@ -52,6 +52,9 @@ export default function ConversationList({ threads, loaded, current, live, proje
   const [folded, setFolded] = useStored<string[]>('ws.folded', [])
   const fold = (k: string) => setFolded((f) => (f.includes(k) ? f.filter((x) => x !== k) : [...f, k]))
 
+  // "Mine" hides the projects of others as it hides their chats (owner 12-11); the owner still sees them all under "Everyone"
+  const shownProjects = useMemo(() => (onScope && scope !== 'everyone' ? projects.filter((p) => p.mine !== false) : projects),
+    [projects, scope, onScope])
   const groups = useMemo(() => {
     const s = q.trim().toLowerCase()
     const hit = (t: WsThread) => !s || t.title.toLowerCase().includes(s) || t.preview.toLowerCase().includes(s)
@@ -59,9 +62,12 @@ export default function ConversationList({ threads, loaded, current, live, proje
     const only = filter ? new Set(projects.find((p) => p.id === filter)?.threads ?? []) : null
     const name = (kind: 'project' | 'person' | 'agent', k: string) =>
       kind === 'project' ? projects.find((p) => p.id === k)?.name ?? 'A project' : kind === 'person' ? personName(k) : displayName(k)
+    // a chat of mine inside a project the "Mine" view hides (another member's) is listed by date, never lost
+    const inHidden = (x: WsThread) => !!x.project && !shownProjects.some((p) => p.id === x.project)
+    const mine = threads.map((x) => (inHidden(x) ? { ...x, project: null } : x))
     // a search or a project's focus shows every match where it is; the plain list keeps a project's chats inside it
-    return groupThreads(threads.filter((x) => hit(x) && (!only || only.has(x.thread))), groupBy, name, !s && !only)
-  }, [threads, q, filter, projects, groupBy])
+    return groupThreads(mine.filter((x) => hit(x) && (!only || only.has(x.thread))), groupBy, name, !s && !only)
+  }, [threads, q, filter, projects, groupBy, shownProjects])
   const row = (t: WsThread) => (
     <Row key={t.thread} t={t} current={t.thread === current} live={live[t.thread] ?? null} unread={!!unread?.has(t.thread)}
       editing={editing === t.thread} menuOpen={menu === t.thread}
@@ -107,7 +113,7 @@ export default function ConversationList({ threads, loaded, current, live, proje
       {onLibrary && <Nav view={view} onLibrary={onLibrary} />}
       {filter && projects.find((p) => p.id === filter) && <FilterChip p={projects.find((p) => p.id === filter)!} onClear={() => onFilter?.(null)} />}
       <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-4" onScroll={() => menu && setMenu(null)}>
-        {!q && <ProjectRows projects={projects} threads={threads} active={view === 'project' ? project : null} filter={filter} onOpen={onProject} onNew={() => onNewProject?.()} onFilter={(id) => onFilter?.(id)}
+        {!q && <ProjectRows projects={shownProjects} threads={threads} active={view === 'project' ? project : null} filter={filter} onOpen={onProject} onNew={() => onNewProject?.()} onFilter={(id) => onFilter?.(id)}
           all={view === 'projects'} onAll={onProjects} open={(id) => !folded.includes(`project:${id}`) && groupBy === 'date'}
           onFold={groupBy === 'date' ? (id) => fold(`project:${id}`) : undefined} row={row} />}
         {groups.map(([id, g, rows]) => {

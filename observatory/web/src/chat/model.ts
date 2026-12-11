@@ -167,6 +167,7 @@ export interface Project {
   color?: string | null; emoji?: string | null; created?: string | null; updated?: string | null; missing?: string[]
   by?: string | null; shared?: string[]   // the account that made it (none = the owner); the accounts it's shared with
   yours?: boolean                         // the viewer made it, or is the owner: theirs to share (server-set)
+  mine?: boolean                          // the viewer made it or it was shared with them: shown under "Mine" (server-set)
 }
 /* who a project can be shared with: the org's members table, each by account (uid), named as the org knows them (the
    sign-in's local part); the front's list (auth.ts authPeople), asked for this org */
