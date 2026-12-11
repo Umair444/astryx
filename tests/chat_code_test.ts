@@ -72,4 +72,11 @@ arm("a human's raw HTML is escaped text", !spoof.includes('<div class="fixed') &
 const mdOk = humanHtml('**bold** and a [link](https://example.com)\n\n```sql\nSELECT 1\n```')
 arm('...while markdown still renders (bold, a link, a code block)', mdOk.includes('<strong>bold</strong>') && mdOk.includes('<a href="https://example.com"') && mdOk.includes('class="ws-cb"'), mdOk)
 
+// a chat address is no email (GFM autolinked wa:…@s.whatsapp.net as mailto:, a link that opens a mail app)
+const jid = humanHtml('their thread: wa:555012@s.whatsapp.net, a group 120363@g.us, and mail to a@example.com')
+arm('a WhatsApp address draws as text, a real email stays a link', !jid.includes('mailto:555012') && !jid.includes('mailto:120363')
+  && jid.includes('555012@s.whatsapp.net') && jid.includes('<a href="mailto:a@example.com"'), jid)
+const jidX = humanHtml('[<b>x</b>](mailto:1@lid)')
+arm('...and its text is escaped, never HTML', !jidX.includes('<b>') && !jidX.includes('mailto:'), jidX)
+
 console.log(fails ? `FAIL (${fails})` : 'ALL PASS')
