@@ -7,9 +7,10 @@ calm one emit the same nothing. `nucleus/pulse_watch.py`, the one guard that liv
 the pulse, was deleted by the one-clock ruling (2f85ec6; seed, thread pulse-watch-orphaned
 msg 15670). The liveness law still binds — the pulse's death must be learnable — so the
 witness moves INTO an always-on service that is already a separate process and a separate
-failure domain: the whatsapp bridge, the owner's lifeline. No second timer is created; the
-witness rides the bridge's existing `listen()` loop (a 60s poll timeout) and, when the
-clock looks dead, rings the owner through the bridge's own send path.
+failure domain: the channels host (astryx-channels, bridges/plugin_host.py; it was the whatsapp
+bridge until channel plugins), which every org always runs. No second timer is created; the
+witness rides the host's watchdog loop and, when the clock looks dead, rings the owner
+un-threaded (his home channel, or the web chat).
 
 THE SIGNAL is `max(triggers.last_eval)` — the freshest moment the pulse found ANY trigger
 due (pulse.py stamps last_eval=now() for every due trigger each tick). If the pulse runs,
@@ -192,7 +193,7 @@ def _alarm_body(age_sec: float, stop_age: Optional[float] = None) -> str:
             f"is down EVERY scheduled guard is silent (health and death look identical from "
             f"inside).{_since(stop_age)} No pause is declared. Check on the server: "
             f"`systemctl status {timer_unit()}` then "
-            f"`systemctl start {timer_unit()}`. — pulse-witness (whatsapp bridge)")
+            f"`systemctl start {timer_unit()}`. — pulse-witness (channels host)")
 
 
 def _paused_body(decl: dict, age_sec: float, stop_age: Optional[float] = None) -> str:
@@ -202,7 +203,7 @@ def _paused_body(decl: dict, age_sec: float, stop_age: Optional[float] = None) -
             f"has been evaluated in {age_sec/60:.0f} min, as expected while paused."
             f"{_since(stop_age)} To resume: `scripts/pause.sh off` (or "
             f"`sudo systemctl start {timer_unit()}`). This reminder repeats daily. "
-            f"— pulse-witness (whatsapp bridge)")
+            f"— pulse-witness (channels host)")
 
 
 def _recover_body(age_sec: float) -> str:

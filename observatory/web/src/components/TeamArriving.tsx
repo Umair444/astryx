@@ -10,6 +10,8 @@ import { chosenOrg } from '../cog'
      - tells the site the owner is here (a click, a key, a scroll: at most once a minute), so the idle pause counts real
        use of the chat,
      - says so when the free tokens are used up.
+   Connecting a channel is the channel prompt's, once this has closed (PluginOnboarding.tsx: ChannelPrompt, then the
+   plugin's guided setup).
    It stays out of the way on any page that isn't the viewer's own playground company (/auth/org/state: 404, none, or
    another org's key). */
 

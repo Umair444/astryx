@@ -25,6 +25,11 @@ def check(name, ok, detail=""):
 spec = importlib.util.spec_from_file_location("exposure_under_test", SRC)
 ec = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ec)
+LIVE_INTAKE = dict(ec.INTAKE)
+# the intake rule (a service bound to the docker bridge only, checking its own secret) had one live user, the wacli
+# webhook; channel plugins took it away (astryx-channels binds loopback). The rule is still the census's, so it is
+# proven on a fixture intake of that shape
+ec.INTAKE = {"astryx-whatsapp": "a fixture intake: bound to the docker bridge, checking its own secret"}
 DECL = {"astryx-observatory": {"scope": "cog", "port": 8090}, "astryx-gateway": {"scope": "cog", "port": 8845},
         "astryx-observatory-org": {"scope": "org", "registry_port": True}, "astryx-canvas": {"scope": "org", "port": 8091},
         "astryx-senses": {"scope": "org"}, "astryx-geoloc": {"scope": "org"}, "astryx-whatsapp": {"scope": "org"}}
@@ -41,6 +46,8 @@ def run(listeners=(), targets=(), decl=None, reg=REG):
 
 
 def main():
+    check("the live census declares no intake past loopback (the channel plugins' host binds loopback)",
+          LIVE_INTAKE == {}, str(LIVE_INTAKE))
     base = run()
     check("this host's healthy shape is CLEAN: front, gateway, loopback backends, a bridge-only intake, host services, "
           "the observer behind the tunnel", base == [], str(base))

@@ -79,8 +79,7 @@ restart() {
 # and can't sudo systemctl: kill the worker (Restart=always respawns it from disk),
 # then verify /health on the NEW pid — so a reload can't be reported done while a
 # bridge is still down or running stale code.
-. "$ROOT/scripts/docker_host_ip.sh"   # the whatsapp bridge binds the docker host address (172.17.0.1 on docker-ce Linux)
-declare -A BADDR=( [whatsapp]="$(_docker_host_ip "$ROOT/.env"):8477" [telegram]="127.0.0.1:8478" [discord]="127.0.0.1:8479" )   # org-home: `reload`'s only (one-org only: it refuses in a cog)
+declare -A BADDR=( [plugin_host]="127.0.0.1:8486" )   # org-home: `reload`'s only (one-org only: it refuses in a cog)
 reload() {
   local b=$1 addr=${BADDR[$1]:-} old="" new=""
   [ -z "$addr" ] && { echo "  ✗ unknown bridge: $b"; return 1; }
@@ -272,9 +271,7 @@ case "$what" in
   api)    if [ -z "$COGH" ]; then restart astryx-observatory; else restart "$(un astryx-observatory-org)"; fi ;;
   front)  [ -n "$COGH" ] || { echo "deploy.sh front: no cog here; the observatory is astryx-observatory (deploy.sh api)" >&2; exit 1; }
           front ;;
-  bridge) restart "$(un astryx-whatsapp)" ;;                      # the whatsapp bridge's routes or code changed
-  tg)     restart "$(un astryx-telegram)" ;;                      # the telegram bridge's routes or code changed
-  dc)     restart "$(un astryx-discord)" ;;                       # the discord bridge's routes or code changed
+  channels|bridge) restart "$(un astryx-channels)" ;;             # the channel plugins' host: its code changed
   gw)     # gateway.py / orgname.py / charter-resolver change. This verb exists because
           # its absence cost six days: the gateway ran pre-commit federation code
           # 08-13→08-19 and the operator reaching for the sanctioned actuator found no
@@ -306,13 +303,13 @@ for f in sorted(Path("units").glob("astryx-*")):
             sudo cp "${files[@]}" /etc/systemd/system/
             sudo systemctl daemon-reload && echo "  ✓ ${#files[@]} unit file(s) of $([ "${2:-}" = --cog ] && echo the cog || echo "org $UKEY") synced + daemon reloaded"
           fi ;;
-  all)    if [ -z "$COGH" ]; then build_web && restart astryx-observatory && restart astryx-whatsapp
-          else build_web && restart "$(un astryx-observatory-org)" && front && restart "$(un astryx-whatsapp)"; fi ;;
+  all)    if [ -z "$COGH" ]; then build_web && restart astryx-observatory && restart astryx-channels
+          else build_web && restart "$(un astryx-observatory-org)" && front && restart "$(un astryx-channels)"; fi ;;
   restart) if [ "${2:-}" = --force ]; then restart_org force; else restart_org; fi ;;                                         # the WHOLE org: db, services, residents
   residents) if [ "${2:-}" = --force ]; then restart_org residents force; else restart_org residents; fi ;;                             # ONLY the residents: no db, no services
-  reload) [ -z "$COGH" ] || { echo "deploy.sh reload: one-org only (it finds a bridge by its process name and fixed port, which a cog's orgs share); use deploy.sh bridge|tg|dc" >&2; exit 1; }
-          shift; bs=("$@"); [ ${#bs[@]} -eq 0 ] && bs=(whatsapp telegram discord)
+  reload) [ -z "$COGH" ] || { echo "deploy.sh reload: one-org only (it finds a bridge by its process name and fixed port, which a cog's orgs share); use deploy.sh channels" >&2; exit 1; }
+          shift; bs=("$@"); [ ${#bs[@]} -eq 0 ] && bs=(plugin_host)
           rc=0; for b in "${bs[@]}"; do reload "$b" || rc=1; done; exit $rc ;;
-  *) echo "usage: deploy.sh [web|obs|api|front|bridge|tg|dc|gw|units [--cog]|all|restart|residents|reload [bridge...]]  (default: all)"; exit 1 ;;
+  *) echo "usage: deploy.sh [web|obs|api|front|channels|gw|units [--cog]|all|restart|residents|reload [bridge...]]  (default: all)"; exit 1 ;;
 esac
 echo "deploy: $what done."

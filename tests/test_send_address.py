@@ -33,6 +33,7 @@ from pathlib import Path
 for _k in [k for k in os.environ if k.startswith("GIT_")]:
     del os.environ[_k]
 REPO = Path(__file__).resolve().parents[1]
+import os as _os; _os.environ.setdefault("ASTRYX_PLUGINS_DIR", str(REPO / "tests" / "fixtures" / "plugins" / "historic"))  # wa/tg/dc: plugins now (fixtures/plugins/historic)
 sys.path.insert(0, str(REPO))
 from astryx.core import address  # noqa: E402
 
@@ -84,8 +85,12 @@ try:
               not ok and ("seed" in msg or "abstractor-3" in msg), msg)
 
     print("\nB. surface classes ↔ the consumers that deliver them:")
+    from astryx.core import channels as C
     for cls, rx, consumer, pred in address.SURFACES:
         src = (REPO / consumer).read_text()
+        if consumer == "bridges/plugin_host.py" and cls in C.BY_NAME:   # a plugin's lane: the claim built from its row
+            import bridges.plugin_host as _ph
+            src = _ph.claim_sql(C.BY_NAME[cls])
         check(f"{cls}: {consumer} runs {pred}", pred in src)
     run = set()
     for f in sorted((REPO / "bridges").glob("*.py")):

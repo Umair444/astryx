@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+import os as _os; _os.environ.setdefault("ASTRYX_PLUGINS_DIR", str(REPO / "tests" / "fixtures" / "plugins" / "historic"))  # wa/tg/dc: plugins now (fixtures/plugins/historic)
 sys.path[:0] = [str(REPO), str(REPO / "src")]
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate("test_identity", REPO, deps=("psycopg",), env=False)
@@ -101,20 +102,23 @@ with fixture_db() as d, psycopg.connect(d["url"], autocommit=True) as c:
         "await _account_seen(request)" in gate_src[:gate_src.index("\n\n\n")])
 
     print("\nI3 ANSWERED WHERE THEY WROTE")
-    wa = f"(to_agent='owner' OR to_agent LIKE 'wa-%' OR {address.reaches_sql('whatsapp')})"
     import importlib
+    from astryx.core import channels as _C
+    # WhatsApp is a plugin now: its lane's claim is the plugin host's, built from the row (no home channel set, so an
+    # owner row on another thread, obs:seed, is the web chat's, never WhatsApp's: it used to claim every owner row)
+    wa = importlib.import_module("bridges.plugin_host").claim_sql(_C.BY_NAME["whatsapp"])
     canvas_where = re.search(r"WHERE status='pending' AND to_org='local' AND \((.*)\)\n  ORDER BY", importlib.import_module("bridges.canvas").CLAIM, re.S).group(1)
 
     def claims(pred, to, thread):
-        return c.execute(f"SELECT {pred.replace('%', '%%')} FROM (SELECT %s::text AS to_agent, %s::text AS thread) m", (to, thread)).fetchone()[0] is True
+        return c.execute(f"SELECT {pred.replace('%', '%%')} FROM (SELECT %s::text AS to_agent, %s::text AS thread, NULL::jsonb AS delivery) m", (to, thread)).fetchone()[0] is True
     rows = [("cv-faran.2", f"wa:{N001}@s.whatsapp.net", True, False), ("cv-faran.2", "cv:x", False, True),
             ("cv-faran.2", None, False, True), ("lending", "wa:1@g.us", False, False), ("wa-92300", "wa:1@g.us", True, False),
-            ("owner", "obs:seed", True, False)]
+            ("owner", "obs:seed", False, False), ("owner", f"wa:{N001}@s.whatsapp.net", True, False)]
     got = [(t, th, claims(wa, t, th), claims(canvas_where, t, th)) for t, th, _, _ in rows]
     arm("whatsapp / canvas claim exactly as a person's channel says", got == rows, [g for g, r in zip(got, rows) if g != r])
 
 print("\nI4 THE BRIDGES")
-for b in ("whatsapp", "telegram", "discord"):
+for b in ("plugin_host",):         # every channel plugin's bridge (WhatsApp, Telegram, Discord were their own)
     src = (REPO / "bridges" / f"{b}.py").read_text()
     arm(f"{b}: mints through identity_of, reads no trusted list", "identity_of(pool" in src
         and not re.search(r"route\.get\(\"trusted_(jids|ids)\"", src))

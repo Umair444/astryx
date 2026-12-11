@@ -5,7 +5,7 @@ import { api, apiSend, displayName } from '../api'
 import type { ContactMatch } from '../types'
 import { BRAND } from '../ui/brands'
 import { ChannelMark } from '../ui/glyphs'
-import { arm, DRAG_MIME, dismissToast, homeChat, kindOf, patchChat, refOf, unrouteChat, useRoutes, type ChatRef, type Show } from '../ui/routes'
+import { ANY, arm, DRAG_MIME, dismissToast, homeChat, kindOf, patchChat, refOf, routeChat, unrouteChat, useRoutes, type ChatRef, type Show } from '../ui/routes'
 import AgentFace from './AgentFace'
 import MyChannels from './MyChannels'
 import ChannelConnect, { useChannels, type ChannelState } from './ChannelConnect'
@@ -42,7 +42,7 @@ export default function ChannelRail() {
   const [shut, setShutRaw] = useState(true)
   const setShut = (f: (x: boolean) => boolean) => setShutRaw(f)
   const reduce = useReducedMotion()
-  const [open, setOpen] = useState<string | null>('whatsapp')
+  const [open, setOpen] = useState<string | null>(null)
   const rows: ChannelState[] = ch.rows ?? []
   const conns = useConnections()
   const [mine, setMine] = useState(false)
@@ -70,14 +70,20 @@ export default function ChannelRail() {
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1.5" style={{ overscrollBehavior: 'contain' }}>
         {ch.rows === null && !shut && <div className="text-[12px] text-ink-mute px-2 py-3">Reading the channels…</div>}
+        {ch.rows !== null && !shut && (
+          <a href="#/plugins" className="mx-1 mb-1 flex items-center gap-2 rounded-xl border border-dashed border-line px-2.5 py-2 text-[12.5px] text-ink-dim hover:text-ink hover:bg-deck-3/40">
+            <span aria-hidden className="w-[26px] h-[26px] grid place-items-center rounded-full bg-deck-3 text-ink">+</span>
+            Add a channel
+          </a>
+        )}
         {rows.map((s) => {
           const table = data?.find((c) => c.channel === s.channel)
           // every route is a row with a chat (a frontend's is its frontend id): one schema, every channel edited alike
-          const chats = (table?.routes ?? []).map((r) => refOf(r, s.channel))
+          const chats = (table?.routes ?? []).filter((r) => String(r.chat) !== ANY).map((r) => refOf(r, s.channel))
           const on = chats.filter((c) => c.enabled).length
-          const title = BRAND[s.channel]?.title ?? s.channel
+          const title = BRAND[s.channel]?.title ?? s.title ?? s.channel
           // a warning (and the connect steps) only where the state is KNOWN to need a step: another bridge whose health
-          // the server can't read ("unknown": no declared port) is not accused of being down; WhatsApp's unknown still warns
+          // the server can't read ("unknown": no declared port) is not accused of being down; a plugin's unknown still warns
           const needs = !s.fixed && s.state !== 'connected' && !(s.state === 'unknown' && !s.connect)
           if (shut) return (
             <button key={s.channel} onClick={() => { setShut(() => false); setOpen(s.channel) }} title={title} className="relative self-center my-0.5">
@@ -155,7 +161,7 @@ export default function ChannelRail() {
       </div>
       {!shut && (
         <button onClick={() => setMine(true)} className="shrink-0 mx-2 mb-2 rounded-xl px-3 py-2 text-left text-[12.5px] text-ink-dim hover:text-ink border border-line">
-          Your channels: link your own WhatsApp, Telegram…
+          Your channels: link your own accounts
         </button>
       )}
       <Modal opened={mine} onClose={() => setMine(false)} title="Your channels" centered radius="lg">{mine && <MyChannels />}</Modal>
@@ -170,30 +176,43 @@ export default function ChannelRail() {
 }
 
 /* one conversation: who it reaches, on or paused, what it shows; a change is one PUT, its words in the toast */
-function ChatRow({ c }: { c: ChatRef }) {
+/* `agents`: off the floor (a plugin's own page), the agent is picked from a list instead of tapped on the floor */
+function ChatRow({ c, agents }: { c: ChatRef; agents?: string[] }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const act = async (f: () => Promise<void>) => { setBusy(true); setErr(null); try { await f() } catch (e) { setErr((e as Error).message) } setBusy(false) }
   const routed = !!c.agent
   const [more, setMore] = useState(false)
   const [note, setNote] = useState(c.note ?? '')
+  const [brief, setBrief] = useState(c.brief ?? '')
+  const [pick, setPick] = useState('')
+  // a person the owner lets in is introduced first: the agent reads this on every message from them
+  const needBrief = c.kind !== 'group'
   return (
     <li draggable onDragStart={(e) => { e.dataTransfer.setData(DRAG_MIME, JSON.stringify(c)); e.dataTransfer.effectAllowed = 'move' }}
       className={`group rounded-xl px-2 py-1.5 border border-transparent hover:border-line hover:bg-deck-3/50 ${c.enabled ? '' : 'opacity-60'}`}>
       <div className="flex items-center gap-2">
-        <button onClick={() => arm(c)} className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-grab active:cursor-grabbing"
-          title={routed ? `Goes to ${displayName(c.agent!)}. Tap, then tap another agent on the floor to move it` : 'Tap, then tap an agent on the floor'}>
+        <button onClick={() => { if (!agents) arm(c) }} className={`flex-1 min-w-0 flex items-center gap-2 text-left ${agents ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}`}
+          title={agents ? (routed ? `Goes to ${displayName(c.agent!)}` : 'Pick the agent it reaches') : routed ? `Goes to ${displayName(c.agent!)}. Tap, then tap another agent on the floor to move it` : 'Tap, then tap an agent on the floor'}>
           <span className="w-6 h-6 grid place-items-center rounded-full bg-deck-3 text-[11px] text-ink-dim shrink-0" aria-hidden>
             {c.kind === 'group' ? <GroupIcon /> : <PersonIcon />}
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] text-ink truncate">{c.label}</span>
             <span className="block text-[11px] text-ink-mute truncate">
-              {routed ? `to ${displayName(c.agent!)}, ${c.show === 'steps' ? 'with steps' : 'replies only'}${c.home ? ', home' : ''}` : 'not routed: tap, then tap an agent'}
+              {routed ? `to ${displayName(c.agent!)}, ${c.show === 'steps' ? 'with steps' : 'replies only'}${c.home ? ', home' : ''}` : agents ? 'not allowed yet: pick the agent it reaches' : 'not routed: tap, then tap an agent'}
             </span>
           </span>
-          {routed && <AgentFace name={c.agent!} size={22} />}
+          {routed && !agents && <AgentFace name={c.agent!} size={22} />}
         </button>
+        {agents && (
+          <select aria-label={`The agent ${c.label} reaches`} value={routed ? c.agent! : pick} disabled={busy}
+            onChange={(e) => { const to = e.currentTarget.value; if (!routed) setPick(to); else if (to && to !== c.agent) void act(() => routeChat(c, to)) }}
+            className="shrink-0 max-w-[10rem] rounded-lg bg-deck-3/70 border border-line px-1.5 py-1 text-[12px] text-ink">
+            {!routed && <option value="">Allow for…</option>}
+            {agents.map((a) => <option key={a} value={a}>{displayName(a)}</option>)}
+          </select>
+        )}
         {routed && (
           <button role="switch" aria-checked={c.enabled} disabled={busy} title={c.enabled ? 'On: messages reach the agent. Click to pause' : 'Paused. Click to turn on'}
             onClick={() => act(() => patchChat(c, { enabled: !c.enabled }, `${c.label} ${c.enabled ? 'is paused' : 'is on again'}`))}
@@ -206,6 +225,25 @@ function ChatRow({ c }: { c: ChatRef }) {
           </button>
         )}
       </div>
+      {agents && !routed && pick && (
+        <form className="mt-2 ml-8 mb-1 flex flex-col gap-1.5" onSubmit={(e) => {
+          e.preventDefault()
+          if (needBrief && !brief.trim()) return
+          void act(() => routeChat(c, pick, { brief: brief.trim() || undefined, show: 'replies', open: c.kind !== 'group' }))
+        }}>
+          <label className="text-[11.5px] text-ink-dim" htmlFor={`brief-${c.chat}`}>
+            Who is this, and how should {displayName(pick)} treat them?{needBrief ? '' : ' (optional)'}
+          </label>
+          <textarea id={`brief-${c.chat}`} value={brief} onChange={(e) => setBrief(e.currentTarget.value)} maxLength={800} rows={3}
+            placeholder="e.g. Hanzla, my brother. Answer his questions about the company; no money matters; he can't give the team orders."
+            className="rounded-lg bg-deck-3/70 border border-line px-2 py-1.5 text-[12.5px] text-ink placeholder:text-ink-mute outline-none focus:border-cyan/60" />
+          <div className="flex items-center gap-2">
+            <button disabled={busy || (needBrief && !brief.trim())} className="rounded-lg px-3 py-1 text-[12px] text-ink bg-deck-3 border border-line hover:border-line-2 disabled:opacity-40">
+              {busy ? 'Allowing…' : `Allow for ${displayName(pick)}`}</button>
+            <span className="text-[11px] text-ink-mute">{displayName(pick)} reads this with every message from them; they never see it.</span>
+          </div>
+        </form>
+      )}
       {routed && more && (
         // what a chat shows, then what stays rare: the agent's home chat, who may write, the note, and letting it go.
         // Trusted senders are not edited here: they carry the owner's powers and go away with the identity work
@@ -231,6 +269,14 @@ function ChatRow({ c }: { c: ChatRef }) {
               className="ws-switch shrink-0" data-on={c.open || undefined} aria-label={`anyone in ${c.label} may write`}><span /></button>
             <span>Anyone in the chat can write to the agent</span>
           </label>
+          <form onSubmit={(e) => { e.preventDefault(); if (brief.trim() !== (c.brief ?? '')) void act(() => patchChat(c, { brief: brief.trim() || undefined }, `${c.label}: what ${displayName(c.agent!)} knows about them is saved`)) }}
+            className="flex flex-col gap-1">
+            <span className="text-ink-mute">Who this is, and how {displayName(c.agent!)} should treat them (it reads this with every message; they never see it)</span>
+            <textarea value={brief} onChange={(e) => setBrief(e.currentTarget.value)} maxLength={800} rows={3} aria-label={`brief for ${c.label}`}
+              placeholder={c.kind === 'group' ? 'What this group is, who is in it, what the agent should do here' : 'Who they are, what they may ask, what to keep from them'}
+              className="rounded-lg bg-deck-3/70 border border-line px-2 py-1 text-[12px] text-ink placeholder:text-ink-mute outline-none focus:border-cyan/60" />
+            <button disabled={busy || brief.trim() === (c.brief ?? '')} className="self-start rounded-lg px-2 py-0.5 text-[11.5px] text-ink bg-deck-3 border border-line disabled:opacity-40">Save</button>
+          </form>
           <form onSubmit={(e) => { e.preventDefault(); if (note !== (c.note ?? '')) void act(() => patchChat(c, { note }, `${c.label}: note saved`)) }} className="flex gap-1.5">
             <input value={note} onChange={(e) => setNote(e.currentTarget.value)} placeholder="Note: what this chat is" aria-label={`note for ${c.label}`}
               className="flex-1 min-w-0 rounded-lg bg-deck-3/70 border border-line px-2 py-1 text-[12px] text-ink placeholder:text-ink-mute outline-none focus:border-cyan/60" />
@@ -246,7 +292,7 @@ function ChatRow({ c }: { c: ChatRef }) {
   )
 }
 
-function ContactFind({ channel, numbers, known }: { channel: string; numbers: boolean; known: Map<string, string | null | undefined> }) {
+function ContactFind({ channel, numbers, known, agents }: { channel: string; numbers: boolean; known: Map<string, string | null | undefined>; agents?: string[] }) {
   const title = BRAND[channel]?.title ?? channel
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<ContactMatch[] | null>(null)
@@ -288,9 +334,88 @@ function ContactFind({ channel, numbers, known }: { channel: string; numbers: bo
           {hits.filter((m) => m.registered === null && !known.has(m.native)).map((m) => (
             <li key={`unchecked-${m.native}`} className="px-2 text-[11.5px] text-ink-mute">{title} couldn't be asked whether {m.label} has an account; add it and the first message will tell.</li>
           ))}
-          {hits.filter((m) => m.registered !== false && !known.has(m.native)).map((m) => <ChatRow key={m.native} c={{ channel, chat: m.native, label: m.label, kind: kindOf(channel, m.native), agent: null, enabled: true, show: 'steps' }} />)}
+          {hits.filter((m) => m.registered !== false && !known.has(m.native)).map((m) => <ChatRow key={m.native} agents={agents} c={{ channel, chat: m.native, label: m.label, kind: kindOf(channel, m.native), agent: null, enabled: true, show: 'steps' }} />)}
         </ul>
       )}
+    </div>
+  )
+}
+
+/* One channel's chats, off the floor: a channel plugin's own page lists the chats it reads and answers (each to the
+   agent picked for it), and finds more by name or number. The same routes, the same one write as the rail. */
+export function ChannelChats({ channel, numbers, agents }: { channel: string; numbers: boolean; agents: string[] }) {
+  const { data } = useRoutes(true)
+  if (!data) return <div className="text-[12.5px] text-ink-mute py-2">Reading its chats…</div>
+  const table = data.find((c) => c.channel === channel)
+  const chats = (table?.routes ?? []).filter((r) => String(r.chat) !== ANY).map((r) => refOf(r, channel))
+  const all = (table?.routes ?? []).find((r) => String(r.chat) === ANY)
+  return (
+    <div>
+      {table && <AllowAll channel={channel} agents={agents} row={all ? refOf(all, channel) : null} />}
+      {!!table?.problems.length && (
+        <ul className="mb-2 rounded-xl border border-warn/40 bg-warn/10 px-2.5 py-2 text-[12px] text-ink flex flex-col gap-1" role="alert">
+          {table.problems.map((p, i) => <li key={i}>{p}</li>)}
+        </ul>
+      )}
+      <ul className="flex flex-col gap-1">
+        {chats.map((c) => <ChatRow key={c.chat} c={c} agents={agents} />)}
+        {chats.length === 0 && <li className="text-[12.5px] text-ink-mute px-1 py-2">No chats allowed yet. Find one below{numbers ? ' by name or +number' : ''}.</li>}
+      </ul>
+      <ContactFind channel={channel} numbers={numbers} agents={agents} known={new Map(chats.map((c) => [c.chat, c.agent]))} />
+    </div>
+  )
+}
+
+/* ALLOW ALL (bridges/routing.ANY, owner 12-08): every direct chat that writes in reaches one agent, and is added to the
+   list below as it arrives (its own row: brief it, move it or turn it off there). The default brief is what the agent
+   knows about anyone the owner hasn't described. Groups are still allowed one by one. Off keeps the brief for next time. */
+export function AllowAll({ channel, agents, row }: { channel: string; agents: string[]; row: ChatRef | null }) {
+  const on = !!row?.enabled
+  const [agent, setAgent] = useState(row?.agent ?? (agents.includes('seed') ? 'seed' : agents[0] ?? ''))
+  const [brief, setBrief] = useState(row?.brief ?? '')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { if (row?.agent) setAgent(row.agent); setBrief(row?.brief ?? '') }, [row?.agent, row?.brief])
+  const ref: ChatRef = { channel, chat: ANY, label: 'Every new chat', kind: 'person', agent: row?.agent ?? null,
+                         enabled: on, show: 'replies', open: true, brief: row?.brief ?? '' }
+  const act = async (f: () => Promise<void>) => { setBusy(true); setErr(null); try { await f() } catch (e) { setErr((e as Error).message) } setBusy(false) }
+  const save = () => act(() => routeChat(ref, agent, { brief: brief.trim() || undefined, show: 'replies', open: true,
+                                                    note: `Every new chat -> ${agent} (all chats allowed)` }))
+  const changed = on && (agent !== row?.agent || brief.trim() !== (row?.brief ?? ''))
+  return (
+    <div className="mb-3 rounded-xl border border-line px-3 py-2.5">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] text-ink">Allow all chats</div>
+          <div className="text-[11.5px] text-ink-mute">Anyone who messages you one to one reaches {displayName(agent)}, and is added to the list below. Groups you still allow one by one.</div>
+        </div>
+        <button role="switch" aria-checked={on} disabled={busy || !agent} aria-label="Allow all chats"
+          title={on ? 'On: every new one-to-one chat reaches the agent. Click to turn off' : 'Off: only the chats listed below. Click to turn on'}
+          onClick={() => on ? act(() => patchChat(ref, { enabled: false }, 'Only the listed chats reach your agents now')) : save()}
+          className="ws-switch shrink-0" data-on={on || undefined}><span /></button>
+      </div>
+      <form className="mt-2 flex flex-col gap-1.5" onSubmit={(e) => { e.preventDefault(); void save() }}>
+        <label className="text-[11.5px] text-ink-dim flex items-center gap-1.5">
+          New chats go to
+          <select value={agent} disabled={busy} onChange={(e) => setAgent(e.currentTarget.value)} aria-label="The agent every new chat reaches"
+            className="rounded-lg bg-deck-3/70 border border-line px-1.5 py-0.5 text-[12px] text-ink">
+            {agents.map((a) => <option key={a} value={a}>{displayName(a)}</option>)}
+          </select>
+        </label>
+        <label className="text-[11.5px] text-ink-dim" htmlFor={`brief-all-${channel}`}>
+          Default info: who they are, and how {displayName(agent)} should treat anyone you haven't described yourself
+        </label>
+        <textarea id={`brief-all-${channel}`} value={brief} onChange={(e) => setBrief(e.currentTarget.value)} maxLength={800} rows={3}
+          placeholder="e.g. People asking about our services. Be friendly and brief, answer what's on our website, take their name and what they need, and never share prices, other customers or anything about me."
+          className="rounded-lg bg-deck-3/70 border border-line px-2 py-1.5 text-[12.5px] text-ink placeholder:text-ink-mute outline-none focus:border-cyan/60" />
+        <div className="flex items-center gap-2">
+          <button disabled={busy || !agent || (on && !changed)}
+            className="rounded-lg px-3 py-1 text-[12px] text-ink bg-deck-3 border border-line hover:border-line-2 disabled:opacity-40">
+            {busy ? 'Saving…' : on ? 'Save' : 'Save and turn on'}</button>
+          <span className="text-[11px] text-ink-mute">A chat with its own info below uses that instead. Replying to strangers raises the risk on this number.</span>
+        </div>
+        {err && <p role="alert" className="text-[11.5px] text-bad">{err}</p>}
+      </form>
     </div>
   )
 }

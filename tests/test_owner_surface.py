@@ -332,8 +332,6 @@ CLASSIFIED = {   # (relpath, function, constructor): why it may serve bytes with
     ("observatory/api/main.py", "events", "StreamingResponse"): "the wire's SSE: org JSON, a fixed text/event-stream type",
     ("bridges/canvas.py", "events", "StreamingResponse"): "canvas's SSE: org JSON, a fixed text/event-stream type",
     ("observatory/front.py", "cog_stream", "StreamingResponse"): "the cog's SSE: org JSON, a fixed text/event-stream type",
-    ("observatory/api/main.py", "whatsapp_pair", "StreamingResponse"): "wacli's pairing lines (a QR as text), a fixed "
-        "text/plain type",
     ("observatory/api/main.py", "_pipe", "StreamingResponse"): "the /canvas and /ear proxies: their upstream modules are "
         "IN this census (the derived domain)",
     ("observatory/front.py", "_relay", "StreamingResponse"): "the cog front's relay to each org's observatory, which is "

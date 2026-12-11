@@ -323,7 +323,7 @@ export default function AdminView() {
             <Fact label="Last sign-in" value={activity.user.last_session ? fmtAgoWords(activity.user.last_session) : 'never'} />
             {activity.a.voice_minutes_today != null && <Fact label="Voice today" value={`${activity.a.voice_minutes_today} min`} />}
             {activity.a.scope === 'owner' && <p className="col-span-3 text-[12.5px] text-ink-mute leading-relaxed">
-              Every message written as the owner, from the chat, WhatsApp and Discord together, not this account alone.</p>}
+              Every message written as the owner, from the chat and every channel together, not this account alone.</p>}
           </div>
         ))}
       </Modal>

@@ -45,10 +45,9 @@ def tunnel_config() -> Path:
                 return Path(argv[i + 1].decode())
     return TUNNEL
 CLASSES = {"astryx-observatory": "front", "astryx-gateway": "federation"}
-INTAKE = {
-    "astryx-whatsapp": "the wacli webhook (CLAUDE.md's <docker host> hook port), bound to the docker bridge only and "
-                       "checked against WA_WEBHOOK_SECRET",
-}
+# an intake bound past loopback (the wacli webhook was the one, until channel plugins: astryx-channels binds loopback
+# and a plugin's webhook reaches it through the front's proxy)
+INTAKE: dict[str, str] = {}
 HOST = {
     22: "sshd (the host's own)", 139: "samba (the host's own)", 445: "samba (the host's own)",
     53: "a DNS stub (the host's resolver)", 8096: "the host's docker media stack (not astryx)",

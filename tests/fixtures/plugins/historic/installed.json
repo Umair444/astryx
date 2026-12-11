@@ -1,0 +1,152 @@
+{
+ "plugins": [
+  {
+   "id": "whatsapp",
+   "version": "0.0.0",
+   "manifest": {
+    "schema": 1,
+    "id": "whatsapp",
+    "name": "WhatsApp",
+    "version": "0.0.0",
+    "publisher": "astryx-tests",
+    "description": "WhatsApp as a plugin, shaped as astryx's own bridge was (tests only: no runtime of its own)",
+    "kind": "channel",
+    "channel": {
+     "title": "WhatsApp",
+     "person": "wa",
+     "thread": "wa",
+     "group": ".+@g\\.us",
+     "dm": ".+@(s\\.whatsapp\\.net|lid)",
+     "capabilities": [
+      "edit",
+      "unsend",
+      "typing",
+      "react",
+      "poll",
+      "media",
+      "inbound"
+     ],
+     "markup": "whatsapp",
+     "link": "reply",
+     "numbers": true
+    },
+    "settings": [],
+    "setup": "none",
+    "runtime": {
+     "type": "process",
+     "command": [
+      "true"
+     ]
+    },
+    "permissions": {
+     "hosts": [],
+     "webhook": false
+    }
+   },
+   "enabled": false,
+   "endpoint": "",
+   "settings": {},
+   "source": "fixture",
+   "installed": "2026-12-04T00:00:00Z"
+  },
+  {
+   "id": "telegram",
+   "version": "0.0.0",
+   "manifest": {
+    "schema": 1,
+    "id": "telegram",
+    "name": "Telegram",
+    "version": "0.0.0",
+    "publisher": "astryx-tests",
+    "description": "Telegram as a plugin, shaped as astryx's own bridge was (tests only: no runtime of its own)",
+    "kind": "channel",
+    "channel": {
+     "title": "Telegram",
+     "person": "tg",
+     "thread": "tg",
+     "group": "-\\d+",
+     "dm": "\\d+",
+     "capabilities": [
+      "edit",
+      "unsend",
+      "typing",
+      "react",
+      "poll",
+      "media",
+      "inbound"
+     ],
+     "markup": "plain",
+     "link": "reply",
+     "numbers": false
+    },
+    "settings": [],
+    "setup": "none",
+    "runtime": {
+     "type": "process",
+     "command": [
+      "true"
+     ]
+    },
+    "permissions": {
+     "hosts": [],
+     "webhook": false
+    }
+   },
+   "enabled": false,
+   "endpoint": "",
+   "settings": {},
+   "source": "fixture",
+   "installed": "2026-12-04T00:00:00Z"
+  },
+  {
+   "id": "discord",
+   "version": "0.0.0",
+   "manifest": {
+    "schema": 1,
+    "id": "discord",
+    "name": "Discord",
+    "version": "0.0.0",
+    "publisher": "astryx-tests",
+    "description": "Discord as a plugin, shaped as astryx's own bridge was (tests only: no runtime of its own)",
+    "kind": "channel",
+    "channel": {
+     "title": "Discord",
+     "person": "dc",
+     "thread": "dc",
+     "group": ".+",
+     "dm": "",
+     "capabilities": [
+      "edit",
+      "unsend",
+      "typing",
+      "react",
+      "poll",
+      "media",
+      "inbound"
+     ],
+     "markup": "markdown",
+     "link": "",
+     "numbers": false
+    },
+    "settings": [],
+    "setup": "none",
+    "runtime": {
+     "type": "process",
+     "command": [
+      "true"
+     ]
+    },
+    "permissions": {
+     "hosts": [],
+     "webhook": false
+    }
+   },
+   "enabled": false,
+   "endpoint": "",
+   "settings": {},
+   "source": "fixture",
+   "installed": "2026-12-04T00:00:00Z"
+  }
+ ],
+ "home": ""
+}

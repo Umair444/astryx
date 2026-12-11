@@ -36,7 +36,7 @@ from pathlib import Path
 REPO = repo_root(__file__)
 KEEP = ("HOME", "USER", "LOGNAME", "PATH", "PGPASSFILE")
 from astryx.core import channels  # noqa: E402  every channel's bridge is a unit astryx-<name>
-SERVICES = ("astryx-observatory", "astryx-gateway", *(f"astryx-{c.name}" for c in channels.CHANNELS),
+SERVICES = ("astryx-observatory", "astryx-gateway", "astryx-channels", *(f"astryx-{c.name}" for c in channels.bridged()),
             "astryx-senses", "astryx-geoloc", "astryx-growbot", "genesis-observer")
 DSN_FILES = (paths.estate(__file__) / ".env", Path.home() / "genesis/services/observer/.env")
 
