@@ -2551,6 +2551,13 @@ def _is_read(sql: str) -> bool:
     return head in ("select", "with", "table", "values", "show", "explain")
 
 
+@app.get("/api/sqlconsole")
+async def sql_console():
+    """Whether this host has the SQL console (off on a host of several companies), asked before the page mounts it,
+    so a cog's System page makes no refused /api/db/ call to find out."""
+    return {"on": not _SQL_OFF}
+
+
 @app.get("/api/db/databases")
 async def db_databases():
     return {"databases": await _databases(), "current": urlsplit(DSN).path.lstrip("/")}
