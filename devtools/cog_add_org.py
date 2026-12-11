@@ -64,7 +64,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(1, str(ROOT))                 # devtools.cog_roles, for --shared
 
-from astryx import config, orgs  # noqa: E402
+from astryx import config, orgs, paths  # noqa: E402
 from astryx.core import orgname  # noqa: E402
 from astryx.pulse.shipped_triggers import shims  # noqa: E402
 
@@ -173,7 +173,15 @@ def plan(a) -> dict:
         owner_sub = cogauth.sub(uid, cog["id"])
     elif a.owner:
         raise Refused("--owner needs a cog with sign-in (the registry's `cog` block); this one has none")
-    primary_dsn = config.dsn()                    # the primary's: the env first, else its estate's .env (never printed)
+    try:
+        primary_dsn = config.dsn()                # the primary's: the env first, else its estate's .env (never printed)
+    except paths.NoHome:
+        # A cog whose registry holds only its companies (no primary org: the host's own org applied apart) has no
+        # estate to read; its role is the cog home's (the account store's .env, the same `astryx` role), which is all
+        # CREATE DATABASE needs. Without this every sign-up's company failed (2026-12-07, hq out of the registry).
+        if cog is None:
+            raise
+        primary_dsn = config.dsn(Path(cog["home"]) / ".env")
     if current is None:                          # no registry at all: the checkout becomes its primary
         units = json.loads((ROOT / "src" / "astryx" / "data" / "org_units.json").read_text())["units"]
         pports = {k: v["port"] for k, v in units.items() if v["scope"] == "org" and "port" in v}
