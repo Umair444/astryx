@@ -84,6 +84,7 @@ external-reachability probe) to break; it depends on a signature that already ex
 from __future__ import annotations
 
 import asyncio
+import shutil
 import time
 from typing import Awaitable, Callable, Optional, Sequence
 
@@ -106,9 +107,24 @@ ALARM = "alarm"
 RECOVER = "recover"
 SILENT = "silent"
 
-# the proven reclaim, carried IN the alarm so the owner acts without a lookup
-RECLAIM = ("Reclaim: (1) systemctl enable --now snapper-cleanup.timer && sudo snapper "
-           "-c root cleanup  (2) docker builder prune -f  (3) sudo pacman -Scc")
+# the proven reclaim, carried IN the alarm so the owner acts without a lookup. Each step
+# names the tool it needs; only the steps whose tool this host has are offered (an ext4
+# Debian VPS has no snapper or pacman, an Arch laptop no apt-get).
+RECLAIM_STEPS = (
+    ("snapper", "systemctl enable --now snapper-cleanup.timer && sudo snapper -c root cleanup"),
+    ("docker", "docker builder prune -f"),
+    ("pacman", "sudo pacman -Scc"),
+    ("apt-get", "sudo apt-get clean"),
+    ("journalctl", "sudo journalctl --vacuum-size=500M"),
+)
+
+
+def reclaim_line(have=shutil.which) -> str:
+    """Pure given `have`. The reclaim steps this host can run, numbered; empty if none."""
+    steps = [cmd for tool, cmd in RECLAIM_STEPS if have(tool)]
+    if not steps:
+        return ""
+    return "Reclaim: " + "  ".join(f"({i}) {c}" for i, c in enumerate(steps, 1))
 
 
 def disk_band(pct: Optional[float]) -> Optional[int]:
@@ -152,7 +168,8 @@ def _band_name(band: int) -> str:
     return {WARN: "WARN", ESCALATE: "ESCALATE", CRITICAL: "CRITICAL"}.get(band, "?")
 
 
-def _alarm_body(band: int, pct: Optional[float], dead_timers: Sequence[str]) -> str:
+def _alarm_body(band: int, pct: Optional[float], dead_timers: Sequence[str],
+                have=shutil.which) -> str:
     head = "\U0001F534" if band == CRITICAL else "\U0001F7E0"
     parts = [f"{head} ASTRYX disk-guard [{_band_name(band)}]"]
     if pct is not None:
@@ -161,8 +178,9 @@ def _alarm_body(band: int, pct: Optional[float], dead_timers: Sequence[str]) -> 
         parts.append("INACTIVE timer(s): " + ", ".join(dead_timers) +
                      " — a stopped janitor fills the disk silently; "
                      "`systemctl enable --now <timer>`")
-    if band >= ESCALATE or dead_timers:
-        parts.append(RECLAIM)
+    reclaim = reclaim_line(have) if (band >= ESCALATE or dead_timers) else ""
+    if reclaim:
+        parts.append(reclaim)
     if band == CRITICAL:
         parts.append("The DB crashes on ENOSPC — act now, this repeats until it drops.")
     return " | ".join(parts) + " — disk-guard (whatsapp bridge)"

@@ -135,6 +135,22 @@ def test_fires_at_critical():
     check(g.last_band == CRITICAL, "latch set to CRITICAL after firing")
 
 
+# ── the reclaim playbook names only what this host can run ───────────────────────────
+def test_reclaim_fits_the_host():
+    debian = {"docker", "apt-get", "journalctl"}.__contains__
+    line = W.reclaim_line(debian)
+    check("apt-get clean" in line and "docker builder prune" in line, f"debian steps offered: {line}")
+    check("snapper" not in line and "pacman" not in line, f"no snapper/pacman on ext4 debian: {line}")
+    check(line.startswith("Reclaim: (1) docker"), f"steps renumbered from 1: {line}")
+    arch = {"snapper", "docker", "pacman", "journalctl"}.__contains__
+    line = W.reclaim_line(arch)
+    check("snapper -c root cleanup" in line and "pacman -Scc" in line, f"arch steps offered: {line}")
+    check("apt-get" not in line, f"no apt-get on arch: {line}")
+    check(W.reclaim_line(lambda _t: None) == "", "no tools -> no reclaim line")
+    body = W._alarm_body(CRITICAL, 96.0, [], have=lambda _t: None)
+    check("Reclaim" not in body and "96%" in body, f"empty playbook leaves no stub: {body}")
+
+
 # ── the CONTROL: a healthy disk stays silent (would catch a guard stuck-on) ───────────
 def test_silent_when_healthy():
     sends: list[str] = []
