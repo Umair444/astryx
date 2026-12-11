@@ -136,8 +136,13 @@ export function useCamera({ box, paint, local, min = 0.05, max = 20, initial = D
       d.pts.delete(e.pointerId)
       if (d.pts.size < 2) d.pinch0 = undefined
     },
-    // a drag that ends over a node must not count as a click on it
-    onClickCapture: (e: React.MouseEvent) => { if (drag.current.moved > 4) { e.stopPropagation(); e.preventDefault() } },
+    // a drag that ends over a node must not count as a click on it. A dock is never part of the map (pointerdown above
+    // skips it, so its press never resets `moved`): after a pan, a click on the channel rail was swallowed here and
+    // the rail "sometimes didn't open"
+    onClickCapture: (e: React.MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('[data-dock]')) return
+      if (drag.current.moved > 4) { e.stopPropagation(); e.preventDefault() }
+    },
   }
   // a control over the map stops its pointerdown reaching the box: it forgets the last drag, so its click counts
   const forgetDrag = () => { drag.current.moved = 0 }
