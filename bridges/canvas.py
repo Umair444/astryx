@@ -39,7 +39,7 @@ from pathlib import Path
 import asyncpg
 import psycopg
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -510,8 +510,8 @@ async def avatar(name: str):
     charter = next((f for f in (ESTATE / "agents").rglob(f"{name}.md") if ".example" not in str(f)), None)
     pic = next((charter.parent / f"avatar{ext}" for ext in _AVATAR_TYPES
                 if charter and (charter.parent / f"avatar{ext}").is_file()), None)
-    if not pic:
-        return deny(404, "no avatar")
+    if not pic:      # an agent with no picture is a state, not a failure: 204 (the <img> falls back to its letter, no red line)
+        return Response(status_code=204, headers={"cache-control": "public, max-age=300"})
     return FileResponse(pic, media_type=_AVATAR_TYPES[pic.suffix], headers={
         "cache-control": "public, max-age=300",
         "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
