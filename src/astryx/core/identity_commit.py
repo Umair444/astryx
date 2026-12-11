@@ -52,6 +52,12 @@ def _tracked(rel: str) -> bool:
                           capture_output=True).returncode == 0
 
 
+def _in_repo() -> bool:
+    """Is agents/ inside any git work tree? A company on a hosted site keeps its agents/ in its own home, in no repo."""
+    return subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=AGENTS,
+                          capture_output=True).returncode == 0
+
+
 def _shared() -> bool:
     """agents/ sits inside a larger repo (the shared one) rather than being a repo of its own."""
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=AGENTS, capture_output=True, text=True)
@@ -150,6 +156,11 @@ def main() -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(content)
     rel = str(target.relative_to(AGENTS))
+    # agents/ in no repo at all (a hosted company's home): there is nothing to commit into, and `git add` exits 128
+    # AFTER the write, so the edit landed but the caller saw a traceback (seed's charter note, 12-04 to 12-06).
+    if not _in_repo():
+        print(f"committed: {rel} (working-tree-only; agents/ is in no git repo)")
+        return
     # agents/ may be gitignored in the SHARED repo (charters kept private by .gitignore rather than a
     # repo of their own). There is then no repo to commit identity into: `git add` of an ignored path
     # exits non-zero and crashes the self_edit, while `git add -f` would stage a private charter into

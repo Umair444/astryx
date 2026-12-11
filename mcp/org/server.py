@@ -237,7 +237,7 @@ def amend_charter(agent: str, directive: str, section: str = "Standing directive
         commit = subprocess.run([PY, str(REPO / "nucleus/identity_commit.py"), agent, rel],
                                 input=text, capture_output=True, text=True, timeout=30)
         if commit.returncode != 0:
-            return f"error committing charter: {commit.stderr.strip()[:300]}"
+            return f"error committing charter: {commit.stderr.strip()[-300:]}"   # a traceback's cause is its LAST line
         return (f"{agent}'s charter amended under '{section}' and committed. Takes effect on next "
                 f"respawn — run `nucleus/refresh.sh {agent}` when it is safe (not auto-respawned).")
     except Exception as exc:
