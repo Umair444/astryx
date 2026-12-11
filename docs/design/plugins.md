@@ -12,9 +12,10 @@ built on those tools, and the skills that teach agents to use them. There is no 
 - A **tool** is an MCP function. An agent calls it whenever it wants.
 - A **trigger** is the org sending a packet out on its own: pulse calls an MCP tool with bound arguments. An empty
   result does nothing; a non-empty one is written to the wire, and the agent it names wakes (PG notify).
-- A **sense** is the outside world sending a packet in: a webhook or a live connection delivers it, and an MCP
-  function decides whether it crosses the threshold that wakes an agent. Below the threshold nothing wakes and no
-  tokens are spent.
+- A **sense** is an API the org serves: the outside world calls in (a webhook pointed at it, an app querying it, another
+  org over federation) and gets an answer at code speed, from an MCP function. Only when that function decides a
+  threshold has crossed does it also wake an agent (`focus`: one row on the wire). Perception is free; attention costs
+  a wake. This is how `sensors/<agent>/*.py` already work (`astryx-senses`).
 - A **composite** is a DAG of tools (`mcp/compose`, `dags/*.json`), registered as a tool of its own. Humans build tools
   from tools; so do agents. A composite turns ten button presses into one, and the tool economy rewards the tools
   that get reused.
