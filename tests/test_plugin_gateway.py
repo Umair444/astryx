@@ -109,9 +109,12 @@ async def main(dsn: str, sock: str, log: Path):
                        r3["approval"])
     c2 = await asyncpg.connect(dsn)
     both = await asyncio.gather(go("place_order", ORDER), go("place_order", ORDER, c=c2))
-    arm("two identical calls on one approval: exactly one reaches the plugin",
-        sorted(b["do"] for b in both) == ["call", "deny"] and reached(log, "place_order") == 2,
-        [b["do"] for b in both])
+    dos = sorted(b["do"] for b in both)
+    # the loser read the approval before the winner consumed it (deny: CONSUME's race lost) or after (approve: it asks
+    # a human again); both are safe, which one happened is timing, so the arm holds the invariant and says which
+    print(f"        (race: the loser read the approval {'BEFORE' if dos == ['call', 'deny'] else 'after'} the winner used it)")
+    arm("two identical calls on one approval: exactly one reaches the plugin, the other never runs",
+        dos in (["call", "deny"], ["approve", "call"]) and reached(log, "place_order") == 2, dos)
     await conn.execute("INSERT INTO plugin_allowances (plugin, tool, currency, cap_minor, set_by) "
                        "VALUES ('shop', 'place_order', 'PKR', 300000, 'owner')")
     small = dict(ORDER, amount=250000)
