@@ -454,6 +454,17 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   entity lands in ledgers members read), rolling up card+viewer → viewer → the drawing agent → org, per call, so two
   viewers of one card charge two viewer nodes. Its approval reads "asked by a card's page (drawn by <agent>), viewed by
   <viewer>" in core's text outside the frame; the asker rule stays as it is for agents.
+- **A person's link (as built).** A channel can't draw a card: the channel host turns `[[card:<key>]]` into the card's
+  text (`card.summary`, the plugin's words, marked and bounded) and, when the org names its front (`ASTRYX_FRONT_URL`)
+  and the card's agent doesn't reach the tier, a link `<front>/card/<token>`. The token is signed with the org's
+  release key under its own domain and names ONE card id, ONE viewer (`person:<the row's recipient>`) and an expiry
+  (6 h); it never carries the card's key. The link's GET is core's own page that reads nothing until a click in a
+  browser (a platform's preview crawler is every link's first viewer: it reads no card and spends no read); the click
+  POSTs the token (`/api/cards/open`, `/api/cards/call`, public, the token their only key). A person reads only: an
+  effect is refused outright (an owner allowance for people is not built), and nothing is asked of the owner. A card
+  whose agent reaches the tier, or whose label can't be read, never opens for a person and its channel text carries no
+  link. Residue: an allowance-covered effect runs with no approval, so it notifies its agent on every call, bounded by
+  the card's 30 a minute and the allowance's own limit (the owner's opt-in; abstractor-1 70076).
 - **Who reads a card now:** the owner. A member, once the check that they can see the message embedding it lands; a
   person, only with a token bound to that one card, and a card drawn by an agent that reaches the tier
   (`sense.holds_tier`'s rule) is never given a person token, like any release of the tier. Until then both are refused.

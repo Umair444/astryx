@@ -115,6 +115,21 @@ try:
         K.SANDBOX == "allow-scripts" and 'sandbox="allow-scripts"' in tsx and "allow-same-origin" not in tsx.replace("never allow-same-origin", ""))
     arm("the frame answers only its own window's messages", "ev.source !== frame.current?.contentWindow" in tsx)
 
+    print("K8 A PERSON'S TOKEN (pure)")
+    KEY = b"k" * 40
+    tk = K.token(KEY, 7, "person:wa-acct7", 2_000_000_000)
+    arm("a token opens one card for one viewer", K.verify(KEY, tk, 1_000_000_000) == {"card": 7, "viewer": "person:wa-acct7"})
+    import base64 as _b
+    body, mac = tk.split(".")
+    forged = _b.urlsafe_b64encode(json.dumps({"c": 8, "v": "person:wa-acct7", "e": 2_000_000_000}, separators=(",", ":")).encode()).decode().rstrip("=")
+    arm("card N+1 with card N's token is refused (the card is inside the signature)", K.verify(KEY, f"{forged}.{mac}", 1_000_000_000) is None)
+    arm("an expired token is refused", K.verify(KEY, tk, 2_000_000_001) is None)
+    arm("another key's token is refused", K.verify(b"x" * 40, tk, 1_000_000_000) is None)
+    arm("a token can only name a person", K.verify(KEY, K.token(KEY, 7, "owner", 2_000_000_000), 1_000_000_000) is None)
+    arm("a channel's text of a card is the plugin's words, marked and bounded",
+        K.summary("shop", "track_order", {"content": [{"type": "text", "text": "x" * 400}]}).startswith("[shop · track_order] ")
+        and len(K.summary("shop", "t", {"content": [{"type": "text", "text": "x" * 400}]})) < 340)
+
     try:
         from astryx.security.sqlguard.fixture import fixture_db
         fx = fixture_db()
@@ -265,6 +280,45 @@ try:
                 arm("once the drawing agent loses the grant, its card can't call the plugin either", r.status_code == 403, r.text)
                 r = await c.post(f"/api/plugins/cards/{key}/call", json={"name": "get_menu", "arguments": {}}, headers={"x-role": "member"})
                 arm("a member can't call through a card yet", r.status_code == 403)
+                print("K9 A PERSON'S LINK (served)")
+                ch.write_text(f"# {drawer}\nGrants: shop\n\nAn oracle's agent.\n")
+                os.environ["ASTRYX_RELEASE_KEY"] = "r" * 40
+                os.environ["ASTRYX_FRONT_URL"] = "https://org.example/o/acme"
+                from astryx.security import release
+                API.CARD_RATE.clear()
+                import bridges.channels as H
+                H.pool = pool
+                sent = await H.cards_for(f"here it is [[card:{key}]] ok", "wa-acct7")
+                link = next((w for w in sent.split() if "/card/" in w), "")
+                arm("a channel gets the card's text and a link for that recipient; the card's key never leaves",
+                    "[shop · track_order]" in sent and link.startswith("https://org.example/o/acme/card/") and key not in sent, sent)
+                tok = link.rsplit("/", 1)[1]
+                r = await c.get(f"/card/{tok}")
+                arm("the link's GET (a preview crawler's) reads no card: core's empty page only",
+                    r.status_code == 200 and r.text == K.INTERSTITIAL and "Your order" not in r.text and "o-1" not in r.text
+                    and r.headers.get("cache-control") == "no-store")
+                r = await c.post("/api/cards/open", json={"token": tok})
+                arm("a click opens that one card, framed", r.status_code == 200 and r.json()["html"].count(K.META) == 1, r.text[:200])
+                r = await c.post("/api/cards/call", json={"token": tok, "name": "get_menu", "arguments": {"city": "x"}})
+                led = await conn.fetchrow("SELECT caller FROM plugin_calls WHERE tool = 'get_menu' ORDER BY id DESC LIMIT 1")
+                arm("a person reads through it as card:<id>/person:<them>", r.status_code == 200
+                    and led["caller"] == f"card:{cid}/person:wa-acct7", (r.text[:200], dict(led or {})))
+                n_ap = await conn.fetchval("SELECT count(*) FROM plugin_approvals")
+                r = await c.post("/api/cards/call", json={"token": tok, "name": "place_order", "arguments": {"payee": "x", "amount": 1, "order": "z"}})
+                arm("a person reaches no effect (no allowance for people exists): refused, nothing asked of the owner",
+                    r.status_code == 403 and await conn.fetchval("SELECT count(*) FROM plugin_approvals") == n_ap, r.text)
+                body_, mac_ = tok.split(".")
+                arm("a token edited to another card is refused", (await c.post("/api/cards/open", json={
+                    "token": _b.urlsafe_b64encode(json.dumps({"c": cid + 1, "v": "person:wa-acct7", "e": 2_000_000_000},
+                                                             separators=(",", ":")).encode()).decode().rstrip("=") + "." + mac_})).status_code == 404)
+                await conn.execute("UPDATE plugin_cards SET made_by = 'agent:nobody-has-this-charter' WHERE key = $1", key)
+                arm("a card whose agent may reach the tier (here: its label can't be read) never opens for a person",
+                    (await c.post("/api/cards/open", json={"token": tok})).status_code == 404)
+                sent = await H.cards_for(f"[[card:{key}]]", "wa-acct7")
+                arm("... and its channel text carries no link", "/card/" not in sent and "[shop · track_order]" in sent, sent)
+                await conn.execute("UPDATE plugin_cards SET made_by = $2 WHERE key = $1", key, f"agent:{drawer}")
+                del os.environ["ASTRYX_FRONT_URL"]
+                arm("no front configured: the text alone, never a guessed link", "/card/" not in await H.cards_for(f"[[card:{key}]]", "wa-x"))
             finally:
                 ch.unlink(missing_ok=True)
             await c.aclose()

@@ -124,7 +124,7 @@ class Lane:
             if not await door_org_ok(pool, row, self.name, self.book.routes(), chat):
                 return
         agent, route, out = row["from_agent"], self.book.routes().chat(chat), Outcome()
-        text, files = split_files(stamped[1] if stamped else row["body"])
+        text, files = split_files(await cards_for(stamped[1] if stamped else row["body"], row["to_agent"] or ""))
         text, polls = split_polls(text, max_options=12)
         text = self.sign(agent, text, chat)
         try:
@@ -222,6 +222,36 @@ class Lane:
         dst = media_path(self.name, name)
         dst.write_bytes(data)
         return await describe_media(dst, str(m.get("kind") or ""))
+
+
+CARD_RE = __import__("re").compile(r"\[\[card:([A-Za-z0-9_-]{24,64})\]\]")
+
+
+async def cards_for(body: str, to: str) -> str:
+    """A channel can't draw a card (§8b): each [[card:<key>]] becomes the card's text and, when the org has a front
+    (ASTRYX_FRONT_URL) and the card's agent doesn't reach the tier, a link signed for THIS recipient (person:<to>) that
+    expires. The card's key never leaves: a link carries its id, its viewer and its expiry, signed."""
+    if "[[card:" not in body:
+        return body
+    import time
+    from astryx.plugins import card as K
+    base = env("ASTRYX_FRONT_URL").rstrip("/")
+    for key in set(CARD_RE.findall(body)):
+        row = await pool.fetchrow("SELECT id, plugin, tool, result, made_by FROM plugin_cards WHERE tenant = cog.tenant() "
+                                  "AND key = $1", key)
+        if row is None:
+            body = body.replace(f"[[card:{key}]]", "")
+            continue
+        res = row["result"] if isinstance(row["result"], dict) else json.loads(row["result"])
+        line = K.summary(row["plugin"], row["tool"], res)
+        if base and to and not K.reaches_tier(row["made_by"]):
+            try:
+                from astryx.security import release
+                line += f"\n{base}/card/{K.token(release.mac_key(), row['id'], f'person:{to}', int(time.time()) + K.TOKEN_TTL)}"
+            except Exception:  # noqa: BLE001 — no release key: the text alone, never an unsigned link
+                pass
+        body = body.replace(f"[[card:{key}]]", line)
+    return body
 
 
 LANES: dict[str, Lane] = {}                        # by inbound socket path
