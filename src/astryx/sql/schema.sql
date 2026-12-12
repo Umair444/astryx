@@ -1718,13 +1718,16 @@ CREATE TABLE IF NOT EXISTS plugin_calls (
   tool       text NOT NULL,
   call_hash  text NOT NULL,                       -- decide.call_hash: the tool and its arguments, canonical
   approval   bigint,                              -- the approval row this call consumed
+  trigger    bigint,                              -- the trigger whose pulse call this is (via='pulse')
   ms         integer,                             -- NULL while the call runs (an open call: due()'s "running")
-  ok         boolean,
+  ok         boolean,                             -- NULL with ms set: the outcome is UNKNOWN (a side effect timed out)
   status     integer,                             -- the platform's HTTP status when it said one (401/403: relogin)
   bytes      integer,
   CONSTRAINT plugin_calls_pkey PRIMARY KEY (tenant, id)
 );
 CREATE INDEX IF NOT EXISTS plugin_calls_tool_ts ON plugin_calls (tenant, plugin, tool, ts DESC);
+-- a trigger's open call is due()'s "running", bounded by age: a killed gateway never closes its row
+CREATE INDEX IF NOT EXISTS plugin_calls_open ON plugin_calls (tenant, trigger) WHERE ms IS NULL;
 
 CREATE TABLE IF NOT EXISTS plugin_approvals (
   tenant      text NOT NULL DEFAULT 'astryx',
@@ -1733,14 +1736,19 @@ CREATE TABLE IF NOT EXISTS plugin_approvals (
   plugin      text NOT NULL,
   tool        text NOT NULL,
   call_hash   text NOT NULL,                      -- binds the EXACT call: a changed argument is a new call
+  pin         text NOT NULL,                      -- and the exact tools: an update the owner accepts voids it
   card        jsonb NOT NULL,                     -- decide.render: core's own text of the call, what the human saw
   asked_by    text NOT NULL,                      -- the entity whose call asked
   approved_by text,                               -- the owner, or the payer for their own order (§8b)
   approved_at timestamptz,
   declined_at timestamptz,
   used_at     timestamptz,                        -- set once, by the call that consumes it
+  expires     timestamptz NOT NULL DEFAULT now() + interval '24 hours',
   CONSTRAINT plugin_approvals_pkey PRIMARY KEY (tenant, id)
 );
+-- one pending card per exact call: an agent retrying in a loop asks the human once, not N times
+CREATE UNIQUE INDEX IF NOT EXISTS plugin_approvals_pending ON plugin_approvals (tenant, call_hash, pin)
+  WHERE approved_at IS NULL AND declined_at IS NULL AND used_at IS NULL;
 CREATE INDEX IF NOT EXISTS plugin_approvals_open ON plugin_approvals (tenant, call_hash)
   WHERE approved_at IS NOT NULL AND used_at IS NULL;
 

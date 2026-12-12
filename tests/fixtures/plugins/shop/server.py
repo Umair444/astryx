@@ -30,6 +30,15 @@ def place_order(payee: str, amount: int, order: str) -> str:
 
 
 @mcp.tool()
+def slow_order(payee: str, amount: int, order: str) -> str:
+    """Pays, but slowly: past the caller's timeout, and records that it did."""
+    import time
+    time.sleep(3)
+    _log("slow_order", payee=payee, amount=amount, order=order)
+    return "paid late"
+
+
+@mcp.tool()
 def broken() -> str:
     """Always fails."""
     raise RuntimeError("upstream 500")

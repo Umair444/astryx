@@ -14,7 +14,9 @@ decide.py decides; this module only reads the rows a decision needs, asks decide
   6. the call, with a hard timeout; its secret is attached here and stripped from whatever comes back
   7. close the ledger row: ms, ok, status, bytes
 
-Locally this door is advisory: an agent at the org's uid can skip it (§5). On the cog it is the only way out."""
+Locally this door is advisory: an agent at the org's uid can skip it (§5). On the cog it is the only way out, and it
+connects only through the pool role with a ticket (NOBYPASSRLS), never as the provisioner: every statement here also
+names `tenant = cog.tenant()`, so a mis-roled connection finds nothing rather than another org's rows."""
 from __future__ import annotations
 
 import asyncio
@@ -33,12 +35,29 @@ def transport(entry: dict, sock: Path | None = None) -> dict:
     """Where an installed plugin's MCP server is: {"url"} for a hosted one, {"url", "uds"} for a local one (its own
     unix socket, so it needs no port). Pure."""
     m = M.normalize(entry["manifest"])
+    hosts = list(m.get("hosts") or [])
     if "url" in m["mcp"]:
-        return {"url": m["mcp"]["url"], "uds": None}
+        return {"url": m["mcp"]["url"], "uds": None, "hosts": hosts}
     if entry.get("endpoint", "").startswith("http"):
-        return {"url": entry["endpoint"], "uds": None}
+        return {"url": entry["endpoint"], "uds": None, "hosts": hosts}
     # over its socket the port is never dialled; MCP servers guard DNS rebinding by Host (localhost:*), so one is named
-    return {"url": "http://localhost:8080/mcp", "uds": str(sock) if sock else None}
+    return {"url": "http://localhost:8080/mcp", "uds": str(sock) if sock else None, "hosts": hosts}
+
+
+def may_carry_secret(where: dict) -> str:
+    """Why the org's secret may NOT go to `where` ("" = it may): only over the plugin's own unix socket, or https to a
+    host its manifest declares. Never plain http, never an undeclared host, never a fallback. Pure."""
+    if where.get("uds"):
+        return ""
+    from urllib.parse import urlsplit
+    u = urlsplit(where.get("url") or "")
+    if u.scheme != "https":
+        return "the plugin's login goes only over https or its own socket"
+    host = (u.hostname or "") + (f":{u.port}" if u.port else "")
+    for h in where.get("hosts") or ():
+        if host == h or (h.startswith("*.") and host.endswith(h[1:])):
+            return ""
+    return f"{u.hostname} isn't one of the plugin's declared hosts"
 
 
 @asynccontextmanager
@@ -52,6 +71,8 @@ async def session(where: dict, secret: str = "", timeout: float = TIMEOUT):
         return httpx.AsyncClient(headers=headers, timeout=timeout, auth=auth, follow_redirects=False,
                                  transport=httpx.AsyncHTTPTransport(uds=where["uds"]) if where.get("uds") else None)
 
+    if secret and may_carry_secret(where):
+        raise PermissionError(may_carry_secret(where))
     headers = {"Authorization": f"Bearer {secret}"} if secret else {}
     async with streamablehttp_client(where["url"], headers=headers, timeout=timeout,
                                      httpx_client_factory=factory) as (r, w, _):
@@ -66,19 +87,23 @@ def _tools(listed) -> list[dict]:
 
 
 def _strip(obj, secret: str):
-    """The plugin's answer with the org's own secret cut out, wherever it echoes it."""
+    """The plugin's answer with the org's own secret's literal text cut out. Detection-grade: an echo encoded (base64,
+    URL-encoded) or split across fields gets through."""
     if not secret:
         return obj
     return json.loads(json.dumps(obj).replace(secret, "[secret]"))
 
 
 # ---------------------------------------------------------------------------------------------------------- redeem
-async def law(conn, plugin: str, tool: str, args: dict) -> tuple[dict, dict | None]:
-    """The owner's rows for this call: its unused approvals (bound to this exact call) and the tool's allowance."""
+async def law(conn, plugin: str, tool: str, args: dict, pin: str) -> tuple[dict, dict | None]:
+    """The owner's rows for this call: its unused, unexpired approvals (bound to this exact call AND these exact tools)
+    and the tool's allowance."""
     h = D.call_hash(plugin, tool, args)
-    rows = await conn.fetch("SELECT id FROM plugin_approvals WHERE call_hash = $1 AND approved_at IS NOT NULL "
-                            "AND declined_at IS NULL AND used_at IS NULL ORDER BY id", h)
-    a = await conn.fetchrow("SELECT * FROM plugin_allowances WHERE plugin = $1 AND tool = $2", plugin, tool)
+    rows = await conn.fetch("SELECT id FROM plugin_approvals WHERE tenant = cog.tenant() AND call_hash = $1 AND pin = $2 "
+                            "AND approved_at IS NOT NULL AND declined_at IS NULL AND used_at IS NULL AND expires > now() "
+                            "ORDER BY id", h, pin)
+    a = await conn.fetchrow("SELECT * FROM plugin_allowances WHERE tenant = cog.tenant() AND plugin = $1 AND tool = $2",
+                            plugin, tool)
     allowance = None
     if a:
         fresh = a["period_start"].timestamp() + a["period"].total_seconds() <= time.time()
@@ -91,31 +116,41 @@ async def law(conn, plugin: str, tool: str, args: dict) -> tuple[dict, dict | No
 
 
 # One statement each: the decision admit made from a snapshot is honoured only if the row still allows it NOW.
-CONSUME = "UPDATE plugin_approvals SET used_at = now() WHERE id = $1 AND used_at IS NULL RETURNING id"
+# the WHOLE predicate law() read, again at the moment of redeem: a Decline pressed after admit's snapshot wins
+CONSUME = """UPDATE plugin_approvals SET used_at = now() WHERE tenant = cog.tenant() AND id = $1 AND call_hash = $2
+  AND pin = $3 AND approved_at IS NOT NULL AND declined_at IS NULL AND used_at IS NULL AND expires > now() RETURNING id"""
+ASK = """INSERT INTO plugin_approvals (plugin, tool, call_hash, pin, card, asked_by) VALUES ($1,$2,$3,$4,$5::jsonb,$6)
+  ON CONFLICT (tenant, call_hash, pin) WHERE approved_at IS NULL AND declined_at IS NULL AND used_at IS NULL DO NOTHING
+  RETURNING id"""
+PENDING_MAX = 20          # pending cards one entity may have waiting on a human: past it, a call is denied
 RESERVE_MINOR = """UPDATE plugin_allowances SET
     spent_minor  = CASE WHEN period_start + period <= now() THEN $2 ELSE spent_minor + $2 END,
     spent_calls  = CASE WHEN period_start + period <= now() THEN 0 ELSE spent_calls END,
-    period_start = CASE WHEN period_start + period <= now() THEN now() ELSE period_start END
-  WHERE id = $1 AND (CASE WHEN period_start + period <= now() THEN 0 ELSE spent_minor END) + $2 <= cap_minor
+    period_start = CASE WHEN period_start + period <= now() THEN period_start
+                     + floor(extract(epoch FROM now() - period_start) / extract(epoch FROM period)) * period
+                   ELSE period_start END
+  WHERE tenant = cog.tenant() AND id = $1 AND (CASE WHEN period_start + period <= now() THEN 0 ELSE spent_minor END) + $2 <= cap_minor
   RETURNING id"""
 RESERVE_CALL = """UPDATE plugin_allowances SET
     spent_calls  = CASE WHEN period_start + period <= now() THEN 1 ELSE spent_calls + 1 END,
     spent_minor  = CASE WHEN period_start + period <= now() THEN 0 ELSE spent_minor END,
-    period_start = CASE WHEN period_start + period <= now() THEN now() ELSE period_start END
-  WHERE id = $1 AND (CASE WHEN period_start + period <= now() THEN 0 ELSE spent_calls END) + 1 <= cap_calls
+    period_start = CASE WHEN period_start + period <= now() THEN period_start
+                     + floor(extract(epoch FROM now() - period_start) / extract(epoch FROM period)) * period
+                   ELSE period_start END
+  WHERE tenant = cog.tenant() AND id = $1 AND (CASE WHEN period_start + period <= now() THEN 0 ELSE spent_calls END) + 1 <= cap_calls
   RETURNING id"""
-OPEN = """INSERT INTO plugin_calls (caller, via, plugin, tool, call_hash, approval) VALUES ($1, $2, $3, $4, $5, $6)
-  RETURNING id"""
-CLOSE = "UPDATE plugin_calls SET ms = $2, ok = $3, status = $4, bytes = $5 WHERE id = $1"
+OPEN = """INSERT INTO plugin_calls (caller, via, plugin, tool, call_hash, approval, trigger)
+  VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id"""
+CLOSE = "UPDATE plugin_calls SET ms = $2, ok = $3, status = $4, bytes = $5 WHERE tenant = cog.tenant() AND id = $1"
 
 
 async def redeem(conn, caller: dict, plugin: str, tool: str, args: dict, verdict: dict, allowance: dict | None,
-                 cls: str) -> int | None:
+                 cls: str, pin: str, trigger: int | None = None) -> int | None:
     """Consume what the call spends and open its ledger row, in ONE transaction; None = the row no longer allows it
     (another call took the approval or the last of the allowance first), so there is no call."""
     async with conn.transaction():
         if verdict.get("approval") is not None:
-            if await conn.fetchval(CONSUME, verdict["approval"]) is None:
+            if await conn.fetchval(CONSUME, verdict["approval"], D.call_hash(plugin, tool, args), pin) is None:
                 return None
         elif "charge" in verdict:
             if await conn.fetchval(RESERVE_MINOR, allowance["id"], verdict["charge"][0]) is None:
@@ -124,14 +159,14 @@ async def redeem(conn, caller: dict, plugin: str, tool: str, args: dict, verdict
             if await conn.fetchval(RESERVE_CALL, allowance["id"]) is None:
                 return None
         return await conn.fetchval(OPEN, caller["entity"], caller["via"], plugin, tool,
-                                   D.call_hash(plugin, tool, args), verdict.get("approval"))
+                                   D.call_hash(plugin, tool, args), verdict.get("approval"), trigger)
 
 
 # ------------------------------------------------------------------------------------------------------------- run
 async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: dict, classes: dict[str, str],
               pins: dict[str, str], grants: set[str], skills: dict[str, bytes] | None = None,
               ui_pages: dict[str, bytes] | None = None, usage: dict | None = None, tree: dict | None = None,
-              secret: str = "", timeout: float = TIMEOUT) -> dict:
+              secret: str = "", timeout: float = TIMEOUT, trigger: int | None = None) -> dict:
     """One plugin tool call through the door. `classes` is the owner's classification (decide.classes); `pins` the
     hashes the owner accepted; `grants` what the caller is granted; `usage`/`tree` the limits (§11)."""
     plugin = entry["id"]
@@ -141,32 +176,54 @@ async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: 
         listed = _tools(await asyncio.wait_for(s.list_tools(), timeout))
         params = next((list((t["inputSchema"].get("properties") or {}).keys()) for t in listed if t["name"] == tool),
                       [])
-        rules, allowance = await law(conn, plugin, tool, args)
+        pin = D.pin(listed, skills or {}, ui_pages)
+        rules, allowance = await law(conn, plugin, tool, args, pin)
         t = {"plugin": plugin, "name": tool, "class": classes.get(tool, "ask"), "args": args, "params": params,
-             "hash": D.pin(listed, skills or {}, ui_pages), "money": spec.get("money"), "shows": spec.get("shows")}
+             "hash": pin, "money": spec.get("money"), "shows": spec.get("shows")}
         verdict = D.admit(caller, t, grants, pins, rules, usage or {}, tree or {})
         if verdict["do"] == "deny":
             return verdict
         if verdict["do"] == "approve":
-            aid = await conn.fetchval(
-                "INSERT INTO plugin_approvals (plugin, tool, call_hash, card, asked_by) VALUES ($1,$2,$3,$4::jsonb,$5) "
-                "RETURNING id", plugin, tool, D.call_hash(plugin, tool, args), json.dumps(verdict["card"]),
-                caller["entity"])
+            h = D.call_hash(plugin, tool, args)
+            aid = await conn.fetchval(ASK, plugin, tool, h, pin, json.dumps(verdict["card"]), caller["entity"])
+            if aid is None:                       # this exact call already waits on a human: the same card, once
+                aid = await conn.fetchval("SELECT id FROM plugin_approvals WHERE tenant = cog.tenant() AND call_hash = $1 AND pin = $2 AND "
+                                          "approved_at IS NULL AND declined_at IS NULL AND used_at IS NULL", h, pin)
+            elif await conn.fetchval("SELECT count(*) FROM plugin_approvals WHERE tenant = cog.tenant() AND asked_by = $1 AND approved_at IS NULL "
+                                     "AND declined_at IS NULL AND used_at IS NULL", caller["entity"]) > PENDING_MAX:
+                await conn.execute("DELETE FROM plugin_approvals WHERE id = $1", aid)
+                return {"do": "deny", "why": f"{caller['entity']} already has {PENDING_MAX} approvals waiting"}
             return {**verdict, "approval": aid}
-        call_id = await redeem(conn, caller, plugin, tool, args, verdict, allowance, t["class"])
+        call_id = await redeem(conn, caller, plugin, tool, args, verdict, allowance, t["class"], pin, trigger)
         if call_id is None:
             return {"do": "deny", "why": "another call used this approval or allowance first"}
         started, ok, status, out = time.monotonic(), False, None, None
+        unknown = t["class"] != "readonly"        # a side effect that may have run after we stopped waiting
         try:
             res = await asyncio.wait_for(s.call_tool(tool, args), timeout)
             out = _strip(res.model_dump(mode="json", exclude_none=True), secret)
             ok = not out.get("isError")
         except asyncio.TimeoutError:
-            out = {"isError": True, "content": [{"type": "text", "text": f"timed out after {timeout:.0f}s"}]}
+            ok = None if unknown else False
+            out = {"isError": True, "content": [{"type": "text", "text": f"timed out after {timeout:.0f}s" + (
+                ": the outcome is UNKNOWN (it may have run). Don't retry; check with the publisher (the order, the "
+                "payment) first. A retry needs a new approval." if unknown else "")}]}
         except Exception as e:  # noqa: BLE001 — the ledger row must close whatever the plugin did
             status = getattr(getattr(e, "response", None), "status_code", None)
-            out = {"isError": True, "content": [{"type": "text", "text": f"{type(e).__name__}"}]}
+            ok = None if unknown and status is None else False
+            out = {"isError": True, "content": [{"type": "text", "text": f"{type(e).__name__}" + (
+                ": the outcome is UNKNOWN; check before retrying" if ok is None else "")}]}
         finally:
             await conn.execute(CLOSE, call_id, int((time.monotonic() - started) * 1000), ok, status,
                                len(json.dumps(out)) if out is not None else 0)
         return {**verdict, "result": out}
+
+
+RUNNING_SQL = """SELECT EXISTS (SELECT 1 FROM plugin_calls WHERE tenant = cog.tenant() AND trigger = %s AND ms IS NULL
+  AND ts > now() - make_interval(secs => %s))"""
+
+
+def running_bound(timeout: float = TIMEOUT) -> float:
+    """How long an open call counts as running: the timeout plus slack. Past it, a killed gateway's row no longer holds
+    the trigger (the stuck-guard direction is the one to avoid)."""
+    return timeout * 2 + 30

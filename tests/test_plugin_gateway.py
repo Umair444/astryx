@@ -44,9 +44,10 @@ MAN = {"schema": 2, "id": "shop", "name": "Shop", "version": "1.0.0", "publisher
        "tools": {"get_menu": {"readonly": True},
                  "place_order": {"effect": "spend", "shows": ["order"],
                                  "money": {"amount": "amount", "currency": "PKR", "minor_units": 2, "payee": "payee"}},
+                 "slow_order": {"effect": "spend", "money": {"amount": "amount", "currency": "PKR", "minor_units": 2}},
                  "broken": {"readonly": True}}}
 ENTRY = {"id": "shop", "manifest": MAN}
-CLASSES = {"get_menu": "readonly", "place_order": "spend", "broken": "readonly"}
+CLASSES = {"get_menu": "readonly", "place_order": "spend", "slow_order": "spend", "broken": "readonly"}
 AGENT = {"entity": "agent:cook", "agent": "cook", "via": "agent"}
 TREE = {"agent:cook": {"parent": "agents"}, "agents": {"parent": "org"}, "org": {"parent": None}}
 ORDER = {"payee": "Daraz", "amount": 4500000, "order": "f-12"}
@@ -128,10 +129,60 @@ async def main(dsn: str, sock: str, log: Path):
         r["do"] == "call" and r["result"].get("isError") and row and row["ok"] is False and D.rows_of(r["result"]) is None,
         (r, dict(row or {})))
 
+    print("G6 REVIEW FIXES")
+    ok3 = [await go("place_order", dict(ORDER, order="w4")) for _ in range(3)]
+    n = await conn.fetchval("SELECT count(*) FROM plugin_approvals WHERE call_hash = $1 AND approved_at IS NULL",
+                            D.call_hash("shop", "place_order", dict(ORDER, order="w4")))
+    arm("W4: three identical unapproved calls make one pending card", n == 1 and len({r["approval"] for r in ok3}) == 1,
+        (n, [r.get("approval") for r in ok3]))
+    w2 = await go("place_order", dict(ORDER, order="w2"))
+    await conn.execute("UPDATE plugin_approvals SET approved_at = now(), approved_by = 'owner' WHERE id = $1", w2["approval"])
+    other = {"shop": "a-different-pin"}
+    arm("W2: an approval given under other tools doesn't redeem after an update",
+        (await go("place_order", dict(ORDER, order="w2"), pins=other))["do"] == "deny"
+        and await conn.fetchval("SELECT used_at FROM plugin_approvals WHERE id = $1", w2["approval"]) is None)
+    await conn.execute("UPDATE plugin_approvals SET expires = now() - interval '1 second' WHERE id = $1", w2["approval"])
+    before = reached(log, "place_order")
+    arm("W2: an expired approval asks again", (await go("place_order", dict(ORDER, order="w2")))["do"] == "approve"
+        and reached(log, "place_order") == before)
+    g1 = await go("place_order", dict(ORDER, order="g1"))
+    await conn.execute("UPDATE plugin_approvals SET approved_at = now(), declined_at = now() WHERE id = $1", g1["approval"])
+    pin_now = PIN["shop"]
+    got = await G.redeem(conn, AGENT, "shop", "place_order", dict(ORDER, order="g1"),
+                         {"do": "call", "approval": g1["approval"]}, None, "spend", pin_now)
+    arm("G1: a Decline pressed after admit's snapshot wins at redeem: no call", got is None)
+    sl = await go("slow_order", {"payee": "X", "amount": 100, "order": "s1"})
+    await conn.execute("UPDATE plugin_approvals SET approved_at = now(), approved_by = 'owner' WHERE id = $1", sl["approval"])
+    r = await go("slow_order", {"payee": "X", "amount": 100, "order": "s1"}, timeout=1)
+    await asyncio.sleep(3.5)
+    row = await conn.fetchrow("SELECT ok, ms FROM plugin_calls WHERE tool = 'slow_order'")
+    arm("W1: a timed-out spend that ran anyway is UNKNOWN in the ledger, never 'failed', and says don't retry",
+        row and row["ok"] is None and row["ms"] is not None and reached(log, "slow_order") == 1
+        and "UNKNOWN" in json.dumps(r.get("result")), (dict(row or {}), r))
+    await conn.execute("INSERT INTO plugin_calls (caller, via, plugin, tool, call_hash, trigger) "
+                       "VALUES ('agent:cook', 'pulse', 'shop', 'get_menu', 'h', 77)")
+    q = G.RUNNING_SQL.replace("%s", "$1", 1).replace("%s", "$2", 1)
+    run_now = await conn.fetchval(q, 77, G.running_bound())
+    await conn.execute("UPDATE plugin_calls SET ts = now() - interval '1 hour' WHERE trigger = 77")
+    run_old = await conn.fetchval(q, 77, G.running_bound())
+    arm("G2: a trigger's open call is running; a killed one stops holding it after the bound", run_now and not run_old)
+    arm("G2: another trigger isn't held by it", not await conn.fetchval(q, 78, G.running_bound()))
+
     print("G5 SECRET")
     arm("the org's secret is cut from what comes back",
         G._strip({"content": [{"type": "text", "text": "token sk-live-123 ok"}]}, "sk-live-123")
         == {"content": [{"type": "text", "text": "token [secret] ok"}]})
+    arm("W3: the secret never goes over plain http", bool(G.may_carry_secret({"url": "http://shop.pk/mcp", "hosts": ["shop.pk"]})))
+    arm("W3: nor over https to an undeclared host", bool(G.may_carry_secret({"url": "https://evil.pk/mcp", "hosts": ["shop.pk"]})))
+    arm("W3: https to a declared host, or the plugin's own socket: yes",
+        G.may_carry_secret({"url": "https://api.shop.pk/mcp", "hosts": ["*.shop.pk"]}) == ""
+        and G.may_carry_secret({"url": "http://localhost:8080/mcp", "uds": "/x.sock"}) == "")
+    try:
+        async with G.session({"url": "http://127.0.0.1:9/mcp", "uds": None, "hosts": []}, secret="sk"):
+            refused = False
+    except PermissionError:
+        refused = True
+    arm("W3: a session that would send the secret over http is refused before any request", refused)
     await conn.close()
 
 
