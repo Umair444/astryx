@@ -53,16 +53,29 @@ async def _listed(e: dict) -> list[dict]:
 
 @server.list_tools()
 async def list_tools() -> list[types.Tool]:
+    """Only what the owner accepted reaches the agent's context: a plugin whose listing no longer has the accepted pin
+    lists NOTHING (its new text is a stranger's words in the most instruction-shaped place a model reads; the pin stops
+    its calls, this stops its words; abstractor-1 A1). A name past 64 characters is skipped, never cut (A2: a cut name
+    could be another tool's)."""
+    from astryx.plugins import decide as D
     out = []
     for e in reachable():
         try:
             tools = await asyncio.wait_for(_listed(e), 15)
         except Exception:  # noqa: BLE001 — a plugin that doesn't answer offers nothing this time
             continue
-        for t in tools:
-            out.append(types.Tool(name=f"{e['id']}{SEP}{t['name']}"[:64], inputSchema=t["inputSchema"] or {"type": "object"},
+        if D.pin(tools, {}) != (e.get("accepted") or {}).get("pin"):
+            continue                               # its tools moved: waiting on the owner (pulse tells seed)
+        for name, t in exposed(e["id"], tools):
+            out.append(types.Tool(name=name, inputSchema=t["inputSchema"] or {"type": "object"},
                                   description=f"[plugin {e['id']}] {t['description']}"[:1024]))
     return out
+
+
+def exposed(pid: str, tools: list[dict]) -> list[tuple[str, dict]]:
+    """Each tool's name for the agent, <plugin>__<tool>: a name past 64 characters is skipped, never cut, so no two
+    tools can come out as one name (A2). Pure."""
+    return [(f"{pid}{SEP}{t['name']}", t) for t in tools if len(f"{pid}{SEP}{t['name']}") <= 64]
 
 
 def _text(s: str, error: bool = False) -> types.CallToolResult:

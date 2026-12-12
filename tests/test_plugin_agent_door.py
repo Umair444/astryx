@@ -29,6 +29,16 @@ def arm(name, ok, detail=""):
         FAILS.append(name)
 
 
+sys.path.insert(0, str(REPO / "mcp/plugins"))
+import importlib.util  # noqa: E402
+_spec = importlib.util.spec_from_file_location("plugins_door", REPO / "mcp/plugins/server.py")
+door = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(door)
+long_a, long_b = {"name": "x" * 60 + "_a"}, {"name": "x" * 60 + "_b"}
+names = [n for n, _ in door.exposed("shop", [long_a, long_b, {"name": "ok"}])]
+arm("A2: two tools sharing a 60-character prefix are never one name: past 64, skipped, never cut",
+    names == ["shop__ok"], names)
+
 try:
     from astryx.security.sqlguard.fixture import fixture_db
     fx = fixture_db()
@@ -108,6 +118,14 @@ try:
         arm("approved, the SAME call runs once", not res.isError and "paid 45000" in text(res) and ran == 1, (text(res), ran))
         res = await as_agent(AGENT, lambda c: c.call_tool("shop__place_order", args))
         arm("a third time it waits again (single use)", "Waiting for the owner's approval" in text(res), text(res))
+
+        print("A5 MOVED")
+        moved = {**entry, "accepted": {**entry["accepted"], "pin": "0" * 64}}   # what the server lists is no longer it
+        (base / "installed.json").write_text(json.dumps({"plugins": [moved]}))
+        names = await as_agent(AGENT, lambda c: c.list_tools())
+        arm("A1: tools that moved since the owner accepted them list NOTHING of the plugin's text",
+            not [t for t in names.tools if t.name.startswith("shop__")], [t.name for t in names.tools])
+        (base / "installed.json").write_text(json.dumps({"plugins": [entry]}))
 
         print("A4 STRANGER")
         names = await as_agent("nobody-granted", lambda c: c.list_tools())
