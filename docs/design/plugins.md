@@ -222,8 +222,12 @@ only with its money block), enable, and the waiting approvals. Every DECISION ne
 machine key: any process at the org's uid, agents included, can read that key from `.env`. The asker never approves
 its own call; an approval is the same single-use, pin-bound, expiring row the gateway consumes, refused once its
 plugin's tools have moved; a decline is terminal, and the asking agent hears either way as a wire row. Locally a
-same-uid process could still forge a session or write the row itself, so approvals stay detection-grade here until the
-reconciler (H3) lands; on the cog the gateway's own database role is the wall. A standalone org (no `cog` block) has no
+same-uid process could still forge a session or write the row itself, so approvals are detection-grade here, and the
+reconciler (H3, as built) is that detection: every ledger row says what let it run (`plugin_calls.class` and `basis`:
+read, approval, allowance, channel, written by redeem), and the view `plugin_unexplained` lists every effect whose
+basis doesn't hold (none; an approval row not approved and consumed for exactly that call; an allowance basis with no
+allowance; an effect claiming to be a read) and every approval consumed with no call. Empty is the only healthy state;
+a pulse watch on it (armed at deploy) wakes seed. On the cog the gateway's own database role is the wall. A standalone org (no `cog` block) has no
 signed-in owner, so nobody there can accept, enable or approve: it fails closed, and the key door is not reopened for
 it. Its owner's path is to seat the org on a cog (a cog of one is enough); this org is seated (measured 12-12).
 

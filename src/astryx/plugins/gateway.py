@@ -188,8 +188,8 @@ RESERVE_CALL = """UPDATE plugin_allowances SET
                    ELSE period_start END
   WHERE tenant = cog.tenant() AND id = $1 AND (CASE WHEN period_start + period <= now() THEN 0 ELSE spent_calls END) + 1 <= cap_calls
   RETURNING id"""
-OPEN = """INSERT INTO plugin_calls (caller, via, plugin, tool, call_hash, approval, trigger)
-  VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id"""
+OPEN = """INSERT INTO plugin_calls (caller, via, plugin, tool, call_hash, approval, trigger, class, basis)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id"""
 CLOSE = "UPDATE plugin_calls SET ms = $2, ok = $3, status = $4, bytes = $5 WHERE tenant = cog.tenant() AND id = $1"
 
 
@@ -207,8 +207,11 @@ async def redeem(conn, caller: dict, plugin: str, tool: str, args: dict, verdict
         elif verdict.get("charge_call"):
             if await conn.fetchval(RESERVE_CALL, allowance["id"]) is None:
                 return None
+        basis = ("approval" if verdict.get("approval") is not None else
+                 "allowance" if "charge" in verdict or verdict.get("charge_call") else
+                 "channel" if caller.get("via") == "channel" else "read")   # what let it run: the reconciler's input
         return await conn.fetchval(OPEN, caller["entity"], caller["via"], plugin, tool,
-                                   D.call_hash(plugin, tool, args), verdict.get("approval"), trigger)
+                                   D.call_hash(plugin, tool, args), verdict.get("approval"), trigger, cls, basis)
 
 
 # ---------------------------------------------------------------------------------------------------------- limits

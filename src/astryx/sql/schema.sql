@@ -1734,6 +1734,8 @@ CREATE TABLE IF NOT EXISTS plugin_calls (
   call_hash  text NOT NULL,                       -- decide.call_hash: the tool and its arguments, canonical
   approval   bigint,                              -- the approval row this call consumed
   trigger    bigint,                              -- the trigger whose pulse call this is (via='pulse')
+  class      text,                                -- the owner's class of the tool when it was called (readonly, send…)
+  basis      text CHECK (basis IN ('read', 'approval', 'allowance', 'channel')),   -- what let it run (redeem)
   ms         integer,                             -- NULL while the call runs (an open call: due()'s "running")
   ok         boolean,                             -- NULL with ms set: the outcome is UNKNOWN (a side effect timed out)
   status     integer,                             -- the platform's HTTP status when it said one (401/403: relogin)
@@ -1824,6 +1826,27 @@ CREATE TABLE IF NOT EXISTS plugin_cards (
   result    jsonb NOT NULL,
   CONSTRAINT plugin_cards_pkey PRIMARY KEY (tenant, id)
 );
+
+-- THE RECONCILER (H3; plugins §5): every call that did something must say what let it, and that must hold. Locally a
+-- process at the org's uid could write a call or an approval itself, so the walls are detection there: this view is
+-- the detection. A row here is a call nothing explains (an effect with no basis, an approval basis whose row wasn't
+-- approved and consumed for exactly this call, an allowance basis with no allowance for it), or an approval consumed
+-- with no call recorded. Empty is the only healthy state; a pulse watch on it wakes seed.
+CREATE OR REPLACE VIEW plugin_unexplained AS
+  SELECT 'call' AS kind, c.id, c.ts, c.caller, c.plugin, c.tool, coalesce(c.basis, 'none') AS basis
+    FROM plugin_calls c
+   WHERE c.tenant = cog.tenant() AND coalesce(c.class, 'ask') <> 'readonly' AND (
+         c.basis IS NULL OR c.basis = 'read'
+      OR (c.basis = 'approval' AND NOT EXISTS (SELECT 1 FROM plugin_approvals a WHERE a.tenant = c.tenant AND a.id = c.approval
+            AND a.call_hash = c.call_hash AND a.approved_at IS NOT NULL AND a.used_at IS NOT NULL AND a.declined_at IS NULL))
+      OR (c.basis = 'allowance' AND NOT EXISTS (SELECT 1 FROM plugin_allowances l WHERE l.tenant = c.tenant
+            AND l.plugin = c.plugin AND l.tool = c.tool AND NOT l.for_people))
+      OR (c.basis = 'channel' AND c.via <> 'channel'))
+  UNION ALL
+  SELECT 'approval', a.id, a.used_at, a.asked_by, a.plugin, a.tool, 'consumed with no call'
+    FROM plugin_approvals a
+   WHERE a.tenant = cog.tenant() AND a.used_at IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM plugin_calls c WHERE c.tenant = a.tenant AND c.approval = a.id);
 
 -- what each member and agent may spend a day (docs/design/plugins.md §11; astryx.core.limits walks them). An entity is a
 -- node of the org: org, agents, members, branch:<folder>, agent:<name>, member:<wire name>, key:<credential id>. A
