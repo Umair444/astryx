@@ -11,19 +11,13 @@ THE INDEX (`marketplace.json`, published anywhere: a GitHub release, a static ho
   - The whole index is refused unless a TRUSTED key signed it (the policy's keys). An unsigned or badly signed index
     is no catalog at all, never a partly trusted one.
   - `verified` is the catalog's word that its publisher reviewed the plugin. Signed by a trusted key, it is believed.
-  - A `process` plugin needs a `package` (its code, a .tar.gz pinned by sha256). A `container` plugin needs none:
-    its manifest pins the image by digest.
+  - Where each version's code is, and its pin, is the manifest's own `source` (a git commit, a package's sha256) or
+    its hosted `mcp.url`; a catalog never names a local folder.
 
-THE POLICY (what the super admin decides; on a one-org host its owner is that admin):
-  catalog      the index URL ("" = no catalog: only sideloads, when unverified plugins are allowed)
-  keys         the Ed25519 public keys (base64) a catalog must be signed by
-  allowed      the plugin ids companies may install ("*" = any the catalog offers)
-  unverified   whether an unverified plugin may be installed (a sideload is always unverified)
-  memory_mb, cpus   the most one container plugin may ask for
-A PROCESS plugin runs as the company's own code on the host, so it must be verified whatever the policy says.
-
-Where the policy comes from: a cog's front mirrors its super admin's settings (cogsettings ASTRYX_PLUGINS_*) into
-<cog home>/plugins-policy.json, which every company reads; a one-org host reads the same keys from its own .env.
+THE POLICY is the org's (on the public site, the root org's: docs/design/plugins.md §12), a plain dict that
+decide.plan reads: {"catalog": index URL, "keys": [trusted Ed25519 public keys], "sideload": bool}. A one-org host reads
+it from its own .env (ASTRYX_PLUGINS_CATALOG, ASTRYX_PLUGINS_KEYS, ASTRYX_PLUGINS_SIDELOAD: on by default locally).
+What may run where is decide.plan's, not this module's.
 
     python -m astryx.plugins.catalog keygen <secret-key-file>          # prints the public key
     python -m astryx.plugins.catalog sign <secret-key-file> <marketplace.json>   # writes marketplace.json.sig
@@ -39,7 +33,6 @@ import os
 import re
 import tarfile
 import time
-from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import manifest as M
@@ -50,7 +43,6 @@ MAX_PACKAGE = 64 * 1024 * 1024       # bytes: a package (compressed, and unpacke
 TTL = 600.0                          # seconds a fetched index is reused
 SHA256 = re.compile(r"[0-9a-f]{64}")
 KEY = re.compile(r"[A-Za-z0-9+/]{43}=")    # an Ed25519 public key, base64 (32 bytes)
-POLICY_FILE = "plugins-policy.json"
 
 
 class Refused(ValueError):
@@ -58,80 +50,16 @@ class Refused(ValueError):
 
 
 # ---------------------------------------------------------------- policy
-@dataclass
-class Policy:
-    catalog: str = ""
-    keys: list[str] = field(default_factory=list)
-    allowed: list[str] = field(default_factory=list)
-    unverified: bool = False
-    memory_mb: int = 512
-    cpus: int = 1
-
-    def allows(self, pid: str) -> bool:
-        return "*" in self.allowed or pid in self.allowed
-
-    def view(self) -> dict:
-        return {"catalog": bool(self.catalog), "allowed": list(self.allowed), "unverified": self.unverified,
-                "memory_mb": self.memory_mb, "cpus": self.cpus}
-
-
-def _list(v) -> list[str]:
-    if isinstance(v, list):
-        return [str(x).strip() for x in v if str(x).strip()]
-    return [x.strip() for x in str(v or "").split(",") if x.strip()]
-
-
-def _int(v, lo: int, hi: int, default: int) -> int:
-    try:
-        n = int(str(v).strip())
-    except (TypeError, ValueError):
-        return default
-    return n if lo <= n <= hi else default
-
-
-def policy_from(d: dict, *, one_org: bool) -> Policy:
-    """A policy from settings named as the cog's (ASTRYX_PLUGINS_*). A one-org host's owner is its own super admin,
-    so there an unset allow list means any plugin; in a cog, none until the super admin allows some."""
-    allowed = _list(d.get("ASTRYX_PLUGINS_ALLOWED"))
-    if not allowed and one_org and "ASTRYX_PLUGINS_ALLOWED" not in d:
-        allowed = ["*"]
-    keys = [k for k in _list(d.get("ASTRYX_PLUGINS_KEYS")) if KEY.fullmatch(k)]
-    unv = d.get("ASTRYX_PLUGINS_UNVERIFIED")
-    return Policy(catalog=str(d.get("ASTRYX_PLUGINS_CATALOG") or "").strip(), keys=keys, allowed=allowed,
-                  unverified=unv is True or str(unv).strip().lower() in ("1", "true", "yes", "on"),
-                  memory_mb=_int(d.get("ASTRYX_PLUGINS_MEMORY_MB"), 32, 16384, 512),
-                  cpus=_int(d.get("ASTRYX_PLUGINS_CPUS"), 1, 4, 1))
-
-
-KEYS = ("ASTRYX_PLUGINS_CATALOG", "ASTRYX_PLUGINS_KEYS", "ASTRYX_PLUGINS_ALLOWED", "ASTRYX_PLUGINS_UNVERIFIED",
-        "ASTRYX_PLUGINS_MEMORY_MB", "ASTRYX_PLUGINS_CPUS")
-
-
-def policy() -> Policy:
-    """This company's policy: its cog's mirrored file when it is in one, else its own .env."""
-    if os.environ.get("ASTRYX_PLUGINS_POLICY"):                       # oracles
-        return policy_from(json.loads(Path(os.environ["ASTRYX_PLUGINS_POLICY"]).read_text()), one_org=False)
-    try:
-        from astryx import orgs
-        cog = orgs.cog()
-    except Exception:  # noqa: BLE001 — an unreadable registry: the strictest policy (nothing allowed)
-        return Policy()
-    if cog is not None:
-        try:
-            return policy_from(json.loads((cog["home"] / POLICY_FILE).read_text()), one_org=False)
-        except (OSError, ValueError):
-            return Policy()                                           # a cog that never set one allows nothing
-    from astryx import config
-    return policy_from({k: config.get(k, "") for k in KEYS if config.get(k, "") != ""}, one_org=True)
-
-
-def write_policy(cog_home: Path, values: dict) -> None:
-    """The cog front's mirror of its super admin's settings, for every company to read (no secret in it)."""
-    p = Path(cog_home) / POLICY_FILE
-    tmp = p.with_name(f".{p.name}.{os.getpid()}")
-    tmp.write_text(json.dumps({k: values.get(k) for k in KEYS}, indent=1, sort_keys=True))
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, p)
+def policy(env: dict | None = None) -> dict:
+    """The org's plugin policy, for decide.plan and fetch: its catalog, the keys that may sign it, and whether
+    sideloads are allowed (default on for one org; the root org sets it for a cog)."""
+    if env is None:
+        from astryx import config
+        env = {k: config.get(k, "") for k in ("ASTRYX_PLUGINS_CATALOG", "ASTRYX_PLUGINS_KEYS", "ASTRYX_PLUGINS_SIDELOAD")}
+    keys = [k.strip() for k in str(env.get("ASTRYX_PLUGINS_KEYS") or "").split(",") if KEY.fullmatch(k.strip())]
+    side = str(env.get("ASTRYX_PLUGINS_SIDELOAD", "1")).strip().lower()
+    return {"catalog": str(env.get("ASTRYX_PLUGINS_CATALOG") or "").strip(), "keys": keys,
+            "sideload": side in ("1", "true", "yes", "on")}
 
 
 # ---------------------------------------------------------------- signatures
@@ -192,25 +120,19 @@ def parse(index: bytes) -> list[dict]:
         vers = []
         for v in (p.get("versions") if isinstance(p.get("versions"), list) else []):
             m = v.get("manifest") if isinstance(v, dict) else None
-            if not isinstance(m, dict) or M.validate(m) or m.get("id") != p["id"]:
+            if not isinstance(m, dict) or M.validate(m) or M.normalize(m).get("id") != p["id"] \
+                    or "path" in (M.normalize(m).get("source") or {}):        # a catalog never names a local folder
                 continue
-            pkg = v.get("package")
-            if (m.get("runtime") or {}).get("type") == "process":
-                if not isinstance(pkg, dict) or not isinstance(pkg.get("url"), str) \
-                        or not pkg["url"].startswith("https://") or not SHA256.fullmatch(str(pkg.get("sha256", ""))):
-                    continue
-                pkg = {"url": pkg["url"], "sha256": pkg["sha256"]}
-            else:
-                pkg = None
-            vers.append({"version": m["version"], "manifest": m, "package": pkg})
+            m = M.normalize(m)
+            vers.append({"version": m["version"], "manifest": m})
         if not vers:
             continue
         vers.sort(key=lambda v: _semver(v["version"]), reverse=True)
         seen.add(p["id"])
         latest = vers[0]["manifest"]
         out.append({"id": p["id"], "name": latest["name"], "publisher": latest["publisher"],
-                    "description": latest["description"], "kind": latest["kind"],
-                    "runtime": latest["runtime"]["type"], "verified": p.get("verified") is True,
+                    "description": latest["description"], "kind": "channel" if M.is_channel(latest) else "tools",
+                    "shelves": latest.get("shelves", []), "runtime": M.runtime(latest), "verified": p.get("verified") is True,
                     "recommended": p.get("recommended") is True, "latest": vers[0]["version"], "versions": vers})
     return out
 
@@ -275,14 +197,14 @@ _cache: dict[tuple, tuple[float, list[dict] | Refused]] = {}
 NEG_TTL = 30.0                       # seconds a refused catalog is not asked for again (a page that polls)
 
 
-def fetch(pol: Policy, *, fresh: bool = False) -> list[dict]:
+def fetch(pol: dict, *, fresh: bool = False) -> list[dict]:
     """The policy's catalog, verified against its keys, cached for TTL. Refused: no catalog set, no key to trust it
     with, it can't be fetched, or no trusted key signed it."""
-    if not pol.catalog:
-        raise Refused("no catalog is set (the super admin sets it in Site settings → Plugins)")
-    if not pol.keys:
-        raise Refused("no key to trust a catalog with is set")
-    key = (pol.catalog, tuple(sorted(pol.keys)))     # a key the super admin removed stops being trusted at once
+    if not pol.get("catalog"):
+        raise Refused("no catalog is set (ASTRYX_PLUGINS_CATALOG)")
+    if not pol.get("keys"):
+        raise Refused("no key to trust a catalog with is set (ASTRYX_PLUGINS_KEYS)")
+    key = (pol["catalog"], tuple(sorted(pol["keys"])))     # a key removed stops being trusted at once
     hit = _cache.get(key)
     if hit and not fresh:
         if isinstance(hit[1], Refused):
@@ -291,9 +213,9 @@ def fetch(pol: Policy, *, fresh: bool = False) -> list[dict]:
         elif time.monotonic() - hit[0] < TTL:
             return hit[1]
     try:
-        index = _get(pol.catalog, MAX_INDEX)
-        sig = _get(pol.catalog + ".sig", 4096).decode("ascii", "replace")
-        if not verify(index, sig, pol.keys):
+        index = _get(pol["catalog"], MAX_INDEX)
+        sig = _get(pol["catalog"] + ".sig", 4096).decode("ascii", "replace")
+        if not verify(index, sig, pol["keys"]):
             raise Refused("the catalog's signature doesn't match a trusted key")
         got = parse(index)
     except Refused as e:
@@ -313,34 +235,6 @@ def find(plugins: list[dict], pid: str, version: str = "") -> tuple[dict, dict]:
     if v is None:
         raise Refused(f"{pid} {version}: no such version in the catalog")
     return p, v
-
-
-# ---------------------------------------------------------------- may it be installed?
-def _mb(mem: str) -> int:
-    return int(mem[:-1]) * (1024 if mem.endswith("g") else 1)
-
-
-def judge(m: dict, verified: bool, pol: Policy) -> str | None:
-    """Why this manifest may not be installed here, or None when it may."""
-    errs = M.validate(m)
-    if errs:
-        return "its manifest is invalid: " + "; ".join(errs[:3])
-    if not pol.allows(m["id"]):
-        return "the site's plugin settings don't allow it"
-    rt = m["runtime"]
-    if rt["type"] == "process" and not verified:
-        return "a plugin that runs on the host as code must be verified"
-    if not verified and not pol.unverified:
-        return "it isn't verified, and the site allows only verified plugins"
-    if rt["type"] == "container" and rt.get("shared") is True:
-        if not verified:                           # it holds every company's sessions: the catalog must vouch for it
-            return "a plugin shared by every company must be verified"
-    elif rt["type"] == "container":
-        if _mb(str(rt.get("memory") or "256m")) > pol.memory_mb:
-            return f"it asks for more memory than the site allows ({pol.memory_mb} MB)"
-        if float(rt.get("cpus") or 0.5) > pol.cpus:
-            return f"it asks for more CPU than the site allows ({pol.cpus})"
-    return None
 
 
 # ---------------------------------------------------------------- packages
