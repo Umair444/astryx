@@ -271,6 +271,22 @@ def light(recent_calls: list[dict]) -> str:
     return "unknown"
 
 
+def light_of(readings: list[dict]) -> str:
+    """A harness login's light from its newest usage readings (newest first, {"state", "h5"}): fresh is ok, or limited
+    when its 5-hour window is full; auth_rejected is relogin (a Claude session that needs /login); a reading that says
+    nothing about the login (unavailable) is skipped. The same rule as a plugin login's (light)."""
+    calls = []
+    for r in readings:
+        if r.get("state") == "auth_rejected":
+            calls.append({"ok": False, "state": "auth_rejected"})
+        elif r.get("state") == "fresh":
+            full = r.get("h5") is not None and float(r["h5"]) >= 100
+            calls.append({"ok": False, "state": "limited"} if full else {"ok": True})
+        else:
+            calls.append({"ok": False})
+    return light(calls)
+
+
 # ------------------------------------------------------------------------------------------------------------- due
 K = 4                     # a trigger never fires faster than K × its tool's measured average latency (the owner's rule)
 BACKOFF_MAX = 3600        # seconds: repeated failures double the wait, up to an hour; a trigger is never deleted

@@ -127,6 +127,22 @@ async def _energy(names: list) -> dict:
                               "d7_reset": r["seven_day_reset"], "age_s": r["age"]} for r in rows}
 
 
+async def _lights(names: list) -> dict:
+    """{login name | None (the org's): its light}, from its last few usage readings of any state."""
+    if _pool is None or _pool() is None:
+        return {}
+    rows = await _pool().fetch(
+        "SELECT credential, state, five_hour_pct FROM (SELECT credential, state, five_hour_pct, row_number() OVER "
+        "(PARTITION BY credential ORDER BY fetched_at DESC) AS n FROM usage_readings WHERE fetched_at > now() - "
+        "interval '7 days' AND (credential IS NULL OR credential = ANY($1::text[]))) x WHERE n <= 5 "
+        "ORDER BY credential, n", names)
+    by: dict = {}
+    for r in rows:
+        by.setdefault(r["credential"], []).append({"state": r["state"], "h5": r["five_hour_pct"]})
+    from astryx.plugins.decide import light_of
+    return {k: light_of(v) for k, v in by.items()}
+
+
 async def _spent(names: list) -> dict:
     """{key: billable tokens its agents ran on it today} (energy.spent's sum, for every key in one read)."""
     if not names or _pool is None or _pool() is None:
@@ -146,6 +162,7 @@ async def _view() -> dict:
     uses = V.used_by(rt)
     energy = await _energy([n for n, e in vault.items() if e["kind"] == "login"])
     spend = await _spent([n for n, e in vault.items() if e["kind"] == "key"])
+    lights = await _lights([n for n, e in vault.items() if e["kind"] == "login"])
     keys = []
     for n, e in sorted(vault.items()):
         has = bool(env.get(V.PREFIX + V.slug(n)))
@@ -153,11 +170,14 @@ async def _view() -> dict:
                      "fits": [h for h, r in rows.items() if C.fits(r, e["provider"], e, cat)],
                      "why_not": {h: _usable(e, r, has, cat, on) for h, r in rows.items() if C.fits(r, e["provider"], e, cat)},
                      "energy": energy.get(n) if e["kind"] == "login" else None,
-                     "spent_today": spend.get(n, 0.0) if e["kind"] == "key" else None})
+                     "spent_today": spend.get(n, 0.0) if e["kind"] == "key" else None,
+                     "light": (lights.get(n, "unknown") if e["kind"] == "login"
+                               else "ok" if spend.get(n) else "unknown") if has else "unknown"})
     roster = sorted(_roster()) if _roster else []
     alive = _alive() if _alive else set()
     return {"harnesses": _harnesses(cat, on), "providers": cat, "keys": keys,
-            "org": {"billing": org["billing"], "harness": org["cli"], "energy": energy.get(None)},
+            "org": {"billing": org["billing"], "harness": org["cli"], "energy": energy.get(None),
+                    "light": lights.get(None, "unknown")},
             "default": {k: v for k, v in (rt.get("*") or {}).items() if k in ("harness", "credential", "model", "effort")},
             "agents": [{"name": a, "own": a in rt, "alive": a in alive,
                         "connection": {k: v for k, v in V.connection(rt, a).items()

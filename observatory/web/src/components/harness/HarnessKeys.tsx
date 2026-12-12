@@ -4,7 +4,7 @@ import AgentFace from '../AgentFace'
 import { Panel, SectionHead, Skeleton } from '../../ui/kit'
 import AddKey from './AddKey'
 import ConnectionPicker from './ConnectionPicker'
-import type { Connection, Key, State } from './model'
+import type { Connection, Key, Light, State } from './model'
 import { EVERYONE, harnessOf, keyOf, orgWord, useHarness } from './model'
 import { EnergyBar, HarnessChip, Mark, SpendBar, quiet } from './parts'
 
@@ -43,10 +43,10 @@ export default function HarnessKeys() {
         {/* keys */}
         <ul className="divide-y divide-[var(--t-line)]">
           <KeyRow title={orgWord(s)} sub="your company's login: every agent runs on it unless it's given a key of its own" p={s.providers.claude}
-            energy={s.org.billing !== 'metered' ? s.org.energy : undefined} users={usersOf(s, null)} />
+            energy={s.org.billing !== 'metered' ? s.org.energy : undefined} users={usersOf(s, null)} light={s.org.light} />
           {s.keys.map((k) => (
             <KeyRow key={k.name} k={k} title={k.name} p={s.providers[k.provider]} users={usersOf(s, k.name)}
-              sub={describe(s, k)} energy={k.kind === 'login' ? k.energy : undefined}
+              sub={describe(s, k)} energy={k.kind === 'login' ? k.energy : undefined} light={k.light}
               onRenew={() => setAdding(k)} onRemoved={(next) => saved(next, `${k.name} is removed.`)} />
           ))}
         </ul>
@@ -96,8 +96,27 @@ function describe(s: State, k: Key): string {
   return k.kind === 'key' ? `${base} · up to ${(k.cap_tokens_day ?? 0).toLocaleString()} tokens a day${why ? ` · ${why}` : ''}` : base
 }
 
-function KeyRow({ k, title, sub, p, energy, users, onRenew, onRemoved }: {
+const LIGHT: Record<Light, { dot: string; word: string }> = {
+  ok: { dot: 'bg-good', word: 'Working' },
+  relogin: { dot: 'bg-bad', word: 'Needs sign-in' },
+  limited: { dot: 'bg-warn', word: 'At its limit' },
+  unknown: { dot: 'bg-[var(--t-line)]', word: 'Not checked yet' },
+}
+
+/* the live light: what the last calls on this login or key said (owner 12-12: "the green light should be dynamic") */
+function LightDot({ light }: { light: Light }) {
+  const l = LIGHT[light]
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-mute shrink-0" title={l.word}>
+      <span className={`inline-block w-2 h-2 rounded-full ${l.dot}`} aria-hidden />
+      <span className={light === 'relogin' ? 'text-bad' : ''}>{l.word}</span>
+    </span>
+  )
+}
+
+function KeyRow({ k, title, sub, p, energy, users, light, onRenew, onRemoved }: {
   k?: Key; title: string; sub: string; p: State['providers'][string] | undefined; energy?: Key['energy']; users: string[]
+  light?: Light
   onRenew?: () => void; onRemoved?: (next: State) => void
 }) {
   const [err, setErr] = useState<string | null>(null)
@@ -110,7 +129,10 @@ function KeyRow({ k, title, sub, p, energy, users, onRenew, onRemoved }: {
     <li className="px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
       <Mark p={p} size={34} />
       <div className="min-w-0 flex-1 basis-[220px]">
-        <div className="text-[13.5px] font-medium text-ink truncate">{title}</div>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[13.5px] font-medium text-ink truncate">{title}</span>
+          {light && <LightDot light={light} />}
+        </div>
         <div className={`text-[12px] truncate ${k && !k.has_value ? 'text-warn' : 'text-ink-mute'}`}>{sub}</div>
       </div>
       {energy !== undefined && <EnergyBar e={energy} />}
@@ -122,7 +144,7 @@ function KeyRow({ k, title, sub, p, energy, users, onRenew, onRemoved }: {
       </span>
       {k && (
         <span className="flex items-center gap-3">
-          <button onClick={onRenew} className="text-[12px] text-ink-mute hover:text-ink">{k.kind === 'login' ? 'Sign in again' : 'New value'}</button>
+          <button onClick={onRenew} className={`text-[12px] hover:text-ink ${light === 'relogin' ? 'text-bad font-medium' : 'text-ink-mute'}`}>{k.kind === 'login' ? 'Sign in again' : 'New value'}</button>
           <button onClick={() => void remove()} disabled={users.length > 0} title={users.length ? 'Move its agents to another key first' : `Remove ${k.name}`}
             className="text-[12px] text-ink-mute hover:text-bad disabled:opacity-35 disabled:hover:text-ink-mute">Remove</button>
         </span>

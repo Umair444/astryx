@@ -232,6 +232,12 @@ arm("last call ok: ok", D.light([{"ok": True}, {"ok": False, "status": 401}]) ==
 arm("401: relogin", D.light([{"ok": False, "status": 401}, {"ok": True}]) == "relogin")
 arm("auth_rejected (harness usage): relogin", D.light([{"ok": False, "state": "auth_rejected"}]) == "relogin")
 arm("429: limited", D.light([{"ok": False, "status": 429}]) == "limited")
+arm("harness login: fresh is ok", D.light_of([{"state": "fresh", "h5": 40}]) == "ok")
+arm("harness login: auth_rejected (needs /login) is relogin, even after older good readings",
+    D.light_of([{"state": "auth_rejected"}, {"state": "fresh", "h5": 10}]) == "relogin")
+arm("harness login: a full 5-hour window is limited", D.light_of([{"state": "fresh", "h5": 100}]) == "limited")
+arm("harness login: unavailable says nothing; the reading before it decides",
+    D.light_of([{"state": "unavailable"}, {"state": "fresh", "h5": 5}]) == "ok" and D.light_of([]) == "unknown")
 arm("a 500 doesn't turn a working login red", D.light([{"ok": False, "status": 500}, {"ok": True}]) == "ok")
 
 print("D7 TABLE")
