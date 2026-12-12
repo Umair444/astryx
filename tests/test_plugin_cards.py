@@ -443,6 +443,10 @@ try:
                 M_ = lambda me, reach="": {"x-role": "member", "x-me": me, "x-reach": reach}  # noqa: E731
                 arm("a member who sees no message embedding the card can't open it", (await c.get(
                     f"/api/plugins/cards/{key}", headers=M_("cv-ann.1", drawer))).status_code == 403)
+                await conn.execute("INSERT INTO messages (from_agent, to_agent, thread, intent, body) VALUES ('cv-ann.1', $1, "
+                                   "'chat:ann-9', 'chat', $2)", drawer, f"look [[card:{key}]]")
+                arm("M1: a key a member pastes into their own chat opens nothing (only the drawer's delivery counts)",
+                    (await c.get(f"/api/plugins/cards/{key}", headers=M_("cv-ann.1"))).status_code == 403)
                 await conn.execute("INSERT INTO messages (from_agent, to_agent, thread, intent, body) VALUES ($1, 'owner', "
                                    "'t-cards', 'chat', $2)", drawer, f"your order [[card:{key}]]")
                 r = await c.get(f"/api/plugins/cards/{key}", headers=M_("cv-ann.1", drawer))

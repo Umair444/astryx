@@ -174,10 +174,16 @@ async def _viewer(request: Request, c, key: str) -> str | None:
     me = getattr(request.state, "me", None) or ""
     if getattr(request.state, "role", None) not in MEMBER_ROLES or not me:
         return None
+    made_by = await c.fetchval("SELECT made_by FROM plugin_cards WHERE tenant = cog.tenant() AND key = $1", key) or ""
+    if not made_by.startswith("agent:"):
+        return None
     await scope.load(c, request)
     r, m, o = scope.args(request)
-    sees = await c.fetchval("SELECT EXISTS (SELECT 1 FROM messages WHERE strpos(body, $4) > 0 AND "
-                            f"{scope.sql('$1', '$2', '$3')})", r, m, o, f"[[card:{key}]]")
+    # the card's own DELIVERY: a message its drawer wrote (never one a human typed: a key learned elsewhere and pasted
+    # into one's own chat would make the key the capability again; abstractor-1 M1), that this member may read
+    sees = await c.fetchval("SELECT EXISTS (SELECT 1 FROM messages WHERE strpos(body, $4) > 0 AND from_agent = $5 AND "
+                            f"coalesce(from_org, 'local') = 'local' AND {scope.sql('$1', '$2', '$3')})",
+                            r, m, o, f"[[card:{key}]]", made_by.split(":", 1)[1])
     return f"member:{me}" if sees else None
 
 
