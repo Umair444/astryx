@@ -415,8 +415,15 @@ try:
                 d1 = await c.post(f"/api/plugins/approvals/{a2}", json={"approve": False}, headers=O)
                 d2 = await c.post("/api/cards/decide", json={"token": tok_me, "approval": a2, "approve": True})
                 arm("the owner can still decline it, and the first decision wins", d1.status_code == 200 and d2.status_code == 409, (d1.text, d2.text))
-                src = (REPO / "observatory/api/plugins.py").read_text().split("async def _card_call")[1].split("\nasync def ")[0]
-                arm("a card's call carries no org secret (the payer pays from their own account)", "secret" not in src)
+                recs = [json.loads(x) for x in (tmp / "p.jsonl").read_text().splitlines() if '"pay_own_order"' in x]
+                arm("T2: the payer's call ARRIVES at the plugin with no Authorization header (measured at the plugin)",
+                    recs and recs[-1]["auth"] == "", recs[-1:] if recs else recs)
+                ctrl = await G.run(conn, {"entity": f"agent:{drawer}", "agent": drawer, "via": "agent"}, installed | {"manifest": pm},
+                                   "pay_own_order", {**args, "order": "o-ctl"}, where={"url": "http://localhost:8080/mcp", "uds": str(psock)},
+                                   classes={"pay_own_order": "readonly"}, pins={"shop": pin}, grants={"shop"}, secret="org-login")
+                recs = [json.loads(x) for x in (tmp / "p.jsonl").read_text().splitlines() if '"pay_own_order"' in x]
+                arm("T2 control: a call that carries the org's login arrives WITH it (so the recorder sees headers)",
+                    ctrl["do"] == "call" and recs[-1]["auth"] == "Bearer org-login", (ctrl.get("do"), recs[-1:]))
                 await c.post("/api/plugins/shop/people", json={"tool": "pay_own_order", "on": False}, headers=O)
                 r = await c.post("/api/cards/call", json={"token": tok_me, "name": "pay_own_order", "arguments": {**args, "order": "o-78"}})
                 arm("closed to people again: refused", r.status_code == 403, r.text)

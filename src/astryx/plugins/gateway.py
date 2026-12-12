@@ -96,6 +96,7 @@ def _tools(listed) -> list[dict]:
     return out
 
 
+BEFORE_REDEEM = None      # tests only: an awaitable hook(conn) run after admit's snapshot, before redeem (G3 races)
 APP_MIME = "text/html;profile=mcp-app"       # MCP Apps (stable 2026-01-26): the only page a card may be
 PAGE_MAX = 512 * 1024
 
@@ -269,6 +270,8 @@ async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: 
                 await conn.execute("DELETE FROM plugin_approvals WHERE id = $1", aid)
                 return {"do": "deny", "why": f"{caller['entity']} already has {PENDING_MAX} approvals waiting"}
             return {**verdict, "approval": aid}
+        if BEFORE_REDEEM is not None:              # a test's await point between the snapshot and the redeem (G3)
+            await BEFORE_REDEEM(conn)
         call_id = await redeem(conn, caller, plugin, tool, args, verdict, allowance, t["class"], pin, trigger)
         if call_id is None:
             return {"do": "deny", "why": "another call used this approval or allowance first"}

@@ -4,7 +4,7 @@ import json
 import sys
 
 import uvicorn
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 
 SOCK, LOG = sys.argv[1], sys.argv[2]
 BAD_CARD = len(sys.argv) > 3 and sys.argv[3] == "bad-card"     # a tool naming a page the server doesn't serve
@@ -30,9 +30,11 @@ def track_order(order: str) -> dict:
 
 
 @mcp.tool()
-def pay_own_order(order: str, amount: int, payer: str) -> str:
+def pay_own_order(order: str, amount: int, payer: str, ctx: Context) -> str:
     """The customer pays `amount` (paisa) for `order` from their own shop account (`payer`)."""
-    _log("pay_own_order", order=order, amount=amount, payer=payer)
+    req = getattr(ctx.request_context, "request", None)
+    _log("pay_own_order", order=order, amount=amount, payer=payer,
+         auth=(req.headers.get("authorization") if req is not None else None) or "")   # what arrived, not what was meant
     return f"paid {amount} from {payer}'s own account"
 
 

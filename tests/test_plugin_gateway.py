@@ -108,13 +108,31 @@ async def main(dsn: str, sock: str, log: Path):
     await conn.execute("UPDATE plugin_approvals SET approved_at = now(), approved_by = 'owner' WHERE id = $1",
                        r3["approval"])
     c2 = await asyncpg.connect(dsn)
-    both = await asyncio.gather(go("place_order", ORDER), go("place_order", ORDER, c=c2))
-    dos = sorted(b["do"] for b in both)
-    # the loser read the approval before the winner consumed it (deny: CONSUME's race lost) or after (approve: it asks
-    # a human again); both are safe, which one happened is timing, so the arm holds the invariant and says which
-    print(f"        (race: the loser read the approval {'BEFORE' if dos == ['call', 'deny'] else 'after'} the winner used it)")
-    arm("two identical calls on one approval: exactly one reaches the plugin, the other never runs",
-        dos in (["call", "deny"], ["approve", "call"]) and reached(log, "place_order") == 2, dos)
+    # BEFORE, forced (abstractor-1 T1): the loser has read the approval in its snapshot, then waits at the await point
+    # until the winner has consumed it and called; its own redeem must then fail (CONSUME's conditional)
+    won, read = asyncio.Event(), asyncio.Event()
+
+    async def hold(conn_):                          # both are past their snapshot here: order the two redeems
+        if conn_ is c2:
+            read.set()                              # the loser HAS read the approval
+            await won.wait()                        # ... and redeems only after the winner used it
+        else:
+            await read.wait()                       # the winner redeems only once the loser has read it
+    G.BEFORE_REDEEM = hold
+
+    async def winner():
+        try:
+            return await go("place_order", ORDER)
+        finally:
+            won.set()
+    both = await asyncio.gather(winner(), go("place_order", ORDER, c=c2))
+    G.BEFORE_REDEEM = None
+    arm("BEFORE: the loser read the approval, the winner used it first: the loser's redeem fails, one call reached",
+        [b["do"] for b in both] == ["call", "deny"] and "another call used" in both[1].get("why", "")
+        and reached(log, "place_order") == 2, [(b["do"], b.get("why", "")[:60]) for b in both])
+    after = await go("place_order", ORDER, c=c2)
+    arm("AFTER: a call reading after the approval was used asks a human again, and nothing runs",
+        after["do"] == "approve" and reached(log, "place_order") == 2, after)
     await conn.execute("INSERT INTO plugin_allowances (plugin, tool, currency, cap_minor, set_by) "
                        "VALUES ('shop', 'place_order', 'PKR', 300000, 'owner')")
     small = dict(ORDER, amount=250000)
