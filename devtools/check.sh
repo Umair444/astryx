@@ -1234,6 +1234,9 @@ run "release ingress: a tier route's inbound text reaches only its tier's member
 run "bridge door: an unstamped row reaches only a declared org route; a stamped one only its stamp's" "$PY" tests/test_bridge_door.py
 run "session strip: a tier-labelled session's steps and turns carry metadata only, it starts no child session" "$PY" tests/test_session_strip.py
 run "release migrate: a labelled identity's history moves to the tier store; the census counts what is left" "$PY" tests/test_release_migrate.py
+# Plugins (docs/design/plugins.md, goal 12922): the pure decisions, then the one door on a real MCP server and Postgres.
+run "plugins: the pure decisions (manifest, plan, pin, admit, render, due, the channel table), each wall with a red control" "$PY" tests/test_plugin_decide.py
+run "plugins: the gateway on a real MCP server and Postgres (single-use approvals, concurrent redeem, core's card, the ledger)" "$PY" tests/test_plugin_gateway.py
 if "$PY" -c 'import av' 2>/dev/null; then
   run "media in-process decode"        "$PY" src/astryx/core/media_probe.py
 else

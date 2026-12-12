@@ -183,7 +183,7 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
         if amt and allow.get("currency") == amt[1] and amt[0] <= int(allow.get("left_minor", 0)):
             return {"do": "call", "why": "within the owner's allowance", "charge": amt}
     elif cls in ("send", "delete") and int(allow.get("left", 0)) > 0:
-        return {"do": "call", "why": "within the owner's allowance"}
+        return {"do": "call", "why": "within the owner's allowance", "charge_call": True}
     return {"do": "approve", "why": f"{p}.{name} is {cls}: it needs approval", "card": render(tool)}
 
 

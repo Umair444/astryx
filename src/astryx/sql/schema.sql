@@ -1702,6 +1702,70 @@ BEGIN
   RETURN route_version(p_channel);
 END $put$;
 
+-- ── PLUGINS (docs/design/plugins.md §5): the gateway's three tables. Every plugin tool call is one plugin_calls row (the
+-- ledger the economy, the login light and the reconciler read). An approval is SINGLE-USE: the gateway consumes it in
+-- the same statement that admits the call (used_at IS NULL), so an approved message or payment can't be replayed. An
+-- allowance is the owner's standing line for a tool; a charge is RESERVED in one conditional UPDATE (spent + amount
+-- <= cap), so two concurrent spends can't both pass on one snapshot. Prevention on the cog; locally an agent with the
+-- DSN could write these rows itself (detection, §5).
+CREATE TABLE IF NOT EXISTS plugin_calls (
+  tenant     text NOT NULL DEFAULT 'astryx',
+  id         bigserial,
+  ts         timestamptz NOT NULL DEFAULT now(),
+  caller     text NOT NULL,                       -- the entity: agent:x, member:y, person:z
+  via        text NOT NULL,                       -- the door: agent, card, pulse, sense
+  plugin     text NOT NULL,
+  tool       text NOT NULL,
+  call_hash  text NOT NULL,                       -- decide.call_hash: the tool and its arguments, canonical
+  approval   bigint,                              -- the approval row this call consumed
+  ms         integer,                             -- NULL while the call runs (an open call: due()'s "running")
+  ok         boolean,
+  status     integer,                             -- the platform's HTTP status when it said one (401/403: relogin)
+  bytes      integer,
+  CONSTRAINT plugin_calls_pkey PRIMARY KEY (tenant, id)
+);
+CREATE INDEX IF NOT EXISTS plugin_calls_tool_ts ON plugin_calls (tenant, plugin, tool, ts DESC);
+
+CREATE TABLE IF NOT EXISTS plugin_approvals (
+  tenant      text NOT NULL DEFAULT 'astryx',
+  id          bigserial,
+  created     timestamptz NOT NULL DEFAULT now(),
+  plugin      text NOT NULL,
+  tool        text NOT NULL,
+  call_hash   text NOT NULL,                      -- binds the EXACT call: a changed argument is a new call
+  card        jsonb NOT NULL,                     -- decide.render: core's own text of the call, what the human saw
+  asked_by    text NOT NULL,                      -- the entity whose call asked
+  approved_by text,                               -- the owner, or the payer for their own order (§8b)
+  approved_at timestamptz,
+  declined_at timestamptz,
+  used_at     timestamptz,                        -- set once, by the call that consumes it
+  CONSTRAINT plugin_approvals_pkey PRIMARY KEY (tenant, id)
+);
+CREATE INDEX IF NOT EXISTS plugin_approvals_open ON plugin_approvals (tenant, call_hash)
+  WHERE approved_at IS NOT NULL AND used_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS plugin_allowances (
+  tenant       text NOT NULL DEFAULT 'astryx',
+  id           bigserial,
+  plugin       text NOT NULL,
+  tool         text NOT NULL,
+  currency     text,                              -- a money allowance: ISO code, with cap_minor
+  cap_minor    bigint,
+  cap_calls    integer,                           -- a send/delete allowance: calls per period
+  spent_minor  bigint NOT NULL DEFAULT 0,
+  spent_calls  integer NOT NULL DEFAULT 0,
+  period       interval NOT NULL DEFAULT '1 day',
+  period_start timestamptz NOT NULL DEFAULT now(),
+  covers       text[] NOT NULL DEFAULT '{agents}', -- decide.covered: an agent under one of these, or a member named
+  set_by       text NOT NULL,
+  created      timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT plugin_allowances_pkey PRIMARY KEY (tenant, id),
+  CONSTRAINT plugin_allowances_one UNIQUE (tenant, plugin, tool),
+  CONSTRAINT plugin_allowances_kind CHECK ((cap_minor IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND cap_calls IS NULL)
+                                           OR (cap_calls IS NOT NULL AND cap_minor IS NULL AND currency IS NULL)),
+  CONSTRAINT plugin_allowances_covers CHECK (NOT covers && ARRAY['org', 'members'])
+);
+
 -- ── ROW-LEVEL SECURITY (cog-rls slice 3, RLS.md §2). LAST-but-one: it covers every table above. ─────────────────────
 -- Every table with a `tenant` column in the core schemas (partitions included: a partition queried directly does not
 -- inherit its parent's policies, so ear_day secures each new day too) is ENABLEd and FORCEd (the owner obeys it as
