@@ -486,7 +486,11 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   declares a `payer`; reads stay as they are, and nothing else lets a stranger act. One pure `may_decide(row, decider,
   tool)` says who decides an approval: the owner decides any; `person:x` decides only one asked by `card:<id>/person:x`
   for such a tool; nobody else (the asker rule is untouched: `card:17/person:x` is never `person:x`). A `for_people`
-  call carries NO org secret: a publisher that charges the payer's own account needs none of ours; one that can't work
+  call carries NO org secret. Core does NOT authenticate the payer (corrected 12-13, abstractor-1 G1): the card has no
+  network or storage, so the customer signs in nowhere in this flow; the person's Approve proves only a click on core's
+  button by whoever holds the link, and `payer` is a claim. The publisher must confirm it with the account holder out of
+  band (an OTP to that account, an approval in its own app) before moving money: that confirmation is the
+  authentication. A publisher that charges the payer's own account needs none of ours; one that can't work
   without the org's credential would charge the org, so its row must carry a money cap from the org's allowance and the
   owner's text says "can charge THIS org's account, up to <cap> a day". The payer approves on core's buttons on the
   link's page, through the same conditional UPDATE (first decision wins). As built: `POST /api/plugins/{id}/people`

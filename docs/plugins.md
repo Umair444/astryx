@@ -33,7 +33,6 @@ network only once the owner turns it on.
   "description": "Order food and track the rider.",
   "mcp": {"url": "https://mcp.foodpanda.pk/mcp"},
   "hosts": ["mcp.foodpanda.pk"],
-  "login": {"kind": "oauth", "authorize": "https://…", "token": "https://…", "scopes": ["orders"]},
   "tools": {
     "get_menu":    {"readonly": true},
     "track_order": {"readonly": true},
@@ -46,7 +45,10 @@ network only once the owner turns it on.
 ```
 
 - `id`: lowercase letters, digits and dashes. It is your plugin's name in every org, and its tools appear to agents
-  as `<id>__<tool>`.
+  as `<id>__<tool>`. Keep that whole name to 64 characters or fewer: a longer one is skipped (never cut), so the tool
+  silently never appears.
+- `login` (signing the org in to your service, e.g. OAuth) is **planned, not built**: today no org credential is sent
+  to any plugin. Design for that.
 - `tools` is your **proposal**. The owner classifies every tool at install time, and the owner's word wins. Until the
   owner classifies them, a plugin from outside the org has every tool on "ask me every time".
   - `readonly: true`: it only reads.
@@ -73,7 +75,10 @@ limits are all checked before your server is called, and every call is written t
 - **Senses** are how your platform calls the org, with no polling. The org gives you a URL
   `https://<org>/s/<install-id>/<sense>`. Each request becomes a call of your sense tool with
   `{"method", "query", "body"}`, and the tool returns `{"answer": …, "wake": null | "text"}`. A non-null `wake`
-  wakes the order's agent. Check your platform's signature inside the tool: you hold the payload.
+  wakes the one agent the owner chose when turning that sense on. Your `answer` goes back to the caller in full only
+  for a hosted plugin or a plain local one; a channel plugin, or one granted to an agent that can reach the owner's
+  private tier, answers only `{"ok", "woke"}` unless the owner allows full answers. Check your platform's signature
+  inside the tool: you hold the payload.
 - **Channels** are a messaging plugin: a `channel` block plus core's fixed tools (`send`, `edit`, `unsend`, `typing`,
   `react`, `poll`) with core's argument names. Inbound messages are POSTed to the socket in `$ASTRYX_PLUGIN_INBOUND`
   with your install token. You say which account wrote; core decides who that person is. See
@@ -101,10 +106,12 @@ def track_order(order_id: str) -> dict:
   `tools/call`, and only for tools visible to apps. A tool marked `"visibility": ["model"]` is never callable from a
   card.
 - It runs in a sandbox with **no network, no cookies and no storage**. Everything it shows comes from the call's
-  result or a `tools/call`.
+  result or a `tools/call`. Images and fonts must be inline: `data:` URIs or inline SVG (your logo included); nothing
+  loads from a URL.
 - It can never approve anything. When a card asks for a payment, the Approve and Decline buttons are core's, drawn
   outside your page, with core's text of the actual call. A page that shows Rs 450 can't get Rs 45,000 approved.
-- On WhatsApp or Telegram, a card arrives as its text plus a private link that expires.
+- On WhatsApp or Telegram, a card arrives as its text, plus a private link that expires when the org has set its
+  public address and the card's agent isn't one that handles the owner's private matters; otherwise as text only.
 
 ### Letting customers pay (checkout)
 
@@ -116,9 +123,11 @@ their own order from a card:
    - `payment_confirm` (read-only): stores a pending order and returns its id; it moves nothing.
    - `payment_execute` (spend): takes the order id **and the payee and amount again**. Refuse it if they differ from
      the pending order.
-3. The customer approves on core's buttons. The call reaches you **without the org's credentials**: charge the
-   customer's own account with you. Require your own second factor too (a wallet PIN, an OTP in your app): core's
-   approval is one key, and yours is the second.
+3. The customer approves on core's buttons, and the call reaches you **without the org's credentials**.
+4. **Core does NOT authenticate the payer.** Approve proves only that whoever holds the link clicked core's button; the
+   `payer` argument is a claim (a page or an agent wrote it). Before moving money you MUST confirm it with the account
+   holder yourself, out of band: an OTP to that account's phone, an approval in your own app, a wallet PIN. Your
+   confirmation is the authentication, not a second factor on top of one.
 
 ## 5. Trying it
 
@@ -127,7 +136,8 @@ their own order from a card:
   `python -m astryx.plugins.install git https://github.com/you/your-plugin <commit>`.
 - Review its tools, accept them, turn it on, then grant it to an agent with a `Grants: your-id` line on the agent's
   charter.
-- A plugin from a URL is marked unverified until a catalog vouches for it.
+- A plugin installed from a URL is marked unverified. Signed catalogs (an index a publisher signs, which orgs trust)
+  are partly built (signatures, fetching) and not yet an install path: planned.
 
 ## 6. What astryx promises your users, and so asks of you
 
