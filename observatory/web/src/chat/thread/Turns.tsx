@@ -8,6 +8,7 @@ import { embeds, parseReply, parts, PROJECT_BLOCK, stripEmbeds, type Reply, type
 import { InlineFile } from './Inline'
 import { inlineParts } from './flow'
 import CanvasEmbed from '../canvas/CanvasEmbed'
+import CardEmbed from '../card/CardEmbed'
 import FileChip, { type OpenRequest } from '../artifacts/FileChip'
 import LiveActivity, { type Pending, type RemindFn, type StopFn } from './LiveActivity'
 import Replay from './Replay'
@@ -423,6 +424,7 @@ function Mine({ m, to, by = null, onEdit, onOpenFile, onOpenAsk }: { m: Msg; to:
           {ask ? text : flow.map((p, i) => ('embed' in p
             ? <InlineFile key={`f:${p.embed.path}`} e={p.embed} from={m.from} msg={m} onOpen={onOpenFile} />
             : 'canvas' in p ? <CanvasEmbed key={`c:${p.canvas}:${i}`} id={p.canvas} />
+            : 'card' in p ? <CardEmbed key={`k:${p.card}:${i}`} cardKey={p.card} />
             : <HumanText key={`t:${i}`} text={p.text} />))}
         </div>}
         {long && <button onClick={() => setMore((x) => !x)} className="mt-1 text-[12px] text-ink-mute hover:text-ink">{more ? 'Show less' : 'Show all'}</button>}
@@ -462,6 +464,7 @@ function Theirs({ m, turn, cont, role, onOpenFile }: { m: Msg; turn: WTurn | nul
         {flow.map((p, i) => ('embed' in p
           ? <InlineFile key={`f:${p.embed.path}`} e={p.embed} from={m.from} msg={m} onOpen={onOpenFile} />
           : 'canvas' in p ? <CanvasEmbed key={`c:${p.canvas}:${i}`} id={p.canvas} />
+          : 'card' in p ? <CardEmbed key={`k:${p.card}:${i}`} cardKey={p.card} />
           : <Prose key={`t:${i}`} text={p.text} msg={m} />))}
         {done && files.length > 0 && <div className="mt-2.5 flex flex-wrap gap-1.5">{files.map((f) => <FileChip key={f.path} path={f.path} label={f.label} from={m.from} msg={m} onOpen={onOpenFile} />)}</div>}
       </div>

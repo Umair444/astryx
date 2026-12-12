@@ -292,14 +292,15 @@ async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: 
         lt = next((x for x in listed if x["name"] == tool), {})
         if ok and lt.get("ui") and caller.get("via") == "agent":   # a card: what the person will see, pinned (§8b)
             import hashlib
+            import secrets
             cid = await conn.fetchval(CARD, plugin, tool, lt["ui"], hashlib.sha256(ui_pages[lt["ui"]]).hexdigest(), pin,
-                                      caller["entity"], json.dumps(args), json.dumps(out))
+                                      caller["entity"], json.dumps(args), json.dumps(out), secrets.token_urlsafe(24))
             return {**verdict, "result": out, "ui_card": cid}
         return {**verdict, "result": out}
 
 
-CARD = """INSERT INTO plugin_cards (plugin, tool, uri, page_sha, pin, made_by, args, result)
-  VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb) RETURNING id"""
+CARD = """INSERT INTO plugin_cards (key, plugin, tool, uri, page_sha, pin, made_by, args, result)
+  VALUES ($9, $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb) RETURNING key"""
 RUNNING_SQL = """SELECT EXISTS (SELECT 1 FROM plugin_calls WHERE tenant = cog.tenant() AND trigger = %s AND ms IS NULL
   AND ts > now() - make_interval(secs => %s))"""
 

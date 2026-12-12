@@ -1809,6 +1809,7 @@ CREATE TABLE IF NOT EXISTS plugin_senses (
 CREATE TABLE IF NOT EXISTS plugin_cards (
   tenant    text NOT NULL DEFAULT 'astryx',
   id        bigserial,
+  key       text NOT NULL UNIQUE CHECK (length(key) >= 24),   -- the card's capability in [[card:<key>]], never the id
   created   timestamptz NOT NULL DEFAULT now(),
   plugin    text NOT NULL,
   tool      text NOT NULL,

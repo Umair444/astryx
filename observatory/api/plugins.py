@@ -5,6 +5,8 @@
   POST /api/plugins/{id}/accept             {pin, classes}: accepted only if the server still lists exactly that pin
   POST /api/plugins/{id}/enable             {on}: a container plugin moves between review (no network) and its network
   POST /api/plugins/install                 {git, commit} | {path}: fetched, judged by decide.plan, installed OFF
+  GET  /api/plugins/cards/{key}             a card's page, framed (card.framed), only while the plugin still serves the
+                                            SAME bytes under the SAME pin it was drawn with; the owner only, for now
   GET  /api/plugins/approvals               calls waiting on the owner, each with core's own text of it (decide.render)
   POST /api/plugins/approvals/{aid}         {approve: bool}: the owner decides; the asking agent hears, and its retry of
                                             the SAME call consumes the approval (single use, 24 h, bound to the pin)
@@ -158,6 +160,36 @@ async def install_one(request: Request, body: Install):
     except Exception as x:  # noqa: BLE001 — a clone or a build that failed: said by type, its output stays in the log
         return _err(f"it didn't install ({type(x).__name__})", 502)
     return out if out.get("ok") else JSONResponse(out, status_code=409)
+
+
+@router.get("/api/plugins/cards/{key}")
+async def card_page(request: Request, key: str):
+    """A card is read by its key (a capability), never its id. Who may read it: the owner. A member reads a card once
+    the check that they can see the message embedding it lands; a person only with a token bound to that one card
+    (§8b), and never a card drawn by an agent that reaches the tier. Until then both are refused (fail closed)."""
+    if (d := _deny(request)):
+        return d
+    import hashlib
+    from astryx.plugins import card as K
+    async with _pool().acquire() as c:
+        row = await c.fetchrow("SELECT plugin, tool, uri, page_sha, pin, args, result FROM plugin_cards WHERE "
+                               "tenant = cog.tenant() AND key = $1", key)
+    if row is None:
+        return _err("no such card", 404)
+    e = store.get(row["plugin"])
+    if e is None or not e.get("enabled") or (e.get("accepted") or {}).get("pin") != row["pin"]:
+        return _err("its plugin is off, or its tools changed since this card was drawn", 409)
+    try:
+        async with G.session(G.transport(e, runtime.sock_of(e))) as s:
+            pin, pages = await G.pin_now(s, G._tools(await s.list_tools()))
+    except Exception as x:  # noqa: BLE001
+        return _err(f"its plugin didn't answer ({type(x).__name__})", 502)
+    page = pages.get(row["uri"])
+    if pin != row["pin"] or page is None or hashlib.sha256(page).hexdigest() != row["page_sha"]:
+        return _err("its page changed since it was drawn: it isn't shown", 409)
+    load = lambda v: v if isinstance(v, (dict, list)) else __import__("json").loads(v)  # noqa: E731
+    return {"plugin": row["plugin"], "tool": row["tool"], "html": K.framed(page.decode("utf-8", "replace")),
+            "sandbox": K.SANDBOX, "args": load(row["args"]), "result": load(row["result"])}
 
 
 PENDING = ("SELECT id, created, plugin, tool, card, asked_by, expires FROM plugin_approvals WHERE tenant = cog.tenant() "

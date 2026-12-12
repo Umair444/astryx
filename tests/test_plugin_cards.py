@@ -23,7 +23,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO), str(REPO / "src")]
 from astryx.security.sqlguard.estate import gate  # noqa: E402
-gate("test_plugin_cards", REPO, deps=("asyncpg", "mcp"), env=False)
+gate("test_plugin_cards", REPO, deps=("asyncpg", "mcp", "httpx", "fastapi"), env=False)
 
 from astryx.plugins import decide as D, gateway as G  # noqa: E402
 
@@ -100,6 +100,21 @@ try:
     arm("pin_now: a page whose bytes changed under the same uri moves the pin", pa[0] != pb[0] and pa[1] == {"ui://p/x": b"<p>a</p>"},
         (pa[0][:12], pb[0][:12]))
 
+    print("K5 FRAME")
+    from astryx.plugins import card as K
+    f1 = K.framed('<!doctype html><html><head><title>x</title><meta http-equiv="Content-Security-Policy" content="default-src *"></head><body>hi</body></html>')
+    arm("core's CSP is the FIRST child of <head>, before any byte of the plugin's", f1.index(K.META) == f1.index("<head>") + len("<head>"))
+    f2 = K.framed("<html lang=en><body>no head</body></html>")
+    arm("a page with no <head> gets one, holding core's CSP, before its body", f2.startswith("<html lang=en><head>" + K.META + "</head><body>"), f2[:120])
+    arm("a bare fragment is framed too", K.framed("<p>x</p>").startswith("<head>" + K.META))
+    arm("the CSP: no network, no frames, no plugins, no base, no forms; inline only, never eval",
+        all(x in K.CSP for x in ("connect-src 'none'", "frame-src 'none'", "object-src 'none'", "base-uri 'none'",
+                                  "form-action 'none'", "default-src 'none'")) and "unsafe-eval" not in K.CSP and "http" not in K.CSP)
+    tsx = (REPO / "observatory/web/src/chat/card/CardEmbed.tsx").read_text()
+    arm("the frame is sandboxed allow-scripts only: never allow-same-origin (an opaque origin)",
+        K.SANDBOX == "allow-scripts" and 'sandbox="allow-scripts"' in tsx and "allow-same-origin" not in tsx.replace("never allow-same-origin", ""))
+    arm("the frame answers only its own window's messages", "ev.source !== frame.current?.contentWindow" in tsx)
+
     try:
         from astryx.security.sqlguard.fixture import fixture_db
         fx = fixture_db()
@@ -144,7 +159,7 @@ try:
             where = {"url": "http://localhost:8080/mcp", "uds": str(ssock)}
             out = await G.run(conn, {"entity": "agent:cook", "agent": "cook", "via": "agent"}, entry, "track_order",
                               {"order": "o-1"}, where=where, classes=cls, pins={"shop": pin}, grants={"shop"})
-            row = await conn.fetchrow("SELECT * FROM plugin_cards WHERE id = $1", out.get("ui_card"))
+            row = await conn.fetchrow("SELECT * FROM plugin_cards WHERE key = $1", out.get("ui_card"))
             arm("an agent's call of a card tool records the card: its page's hash, the pin, who drew it",
                 out["do"] == "call" and row and row["page_sha"] == hashlib.sha256(pages["ui://shop/track"]).hexdigest()
                 and row["pin"] == pin and row["made_by"] == "agent:cook" and row["uri"] == "ui://shop/track"
@@ -155,6 +170,47 @@ try:
             out = await G.run(conn, {"entity": "agent:cook", "agent": "cook", "via": "agent"}, entry, "get_menu",
                               {"city": "x"}, where=where, classes={**cls, "get_menu": "readonly"}, pins={"shop": pin}, grants={"shop"})
             arm("a tool with no card draws none", out["do"] == "call" and "ui_card" not in out, out)
+            print("K6 SERVED")
+            import httpx
+            from fastapi import FastAPI
+            from observatory.api import plugins as API
+            from astryx.plugins import runtime
+            base = tmp / "p"
+            os.environ["ASTRYX_PLUGINS_DIR"] = str(base)
+            psock = runtime.sock_of(entry, base)
+            psock.parent.mkdir(parents=True, exist_ok=True)
+            procs.append(serve([sys.executable, str(REPO / "tests/fixtures/plugins/shop/server.py"), str(psock), str(tmp / "p.jsonl")]))
+            wait_sock(psock, procs[-1])
+            key = (await conn.fetchrow("SELECT key FROM plugin_cards WHERE made_by = 'agent:cook' ORDER BY id LIMIT 1"))["key"]
+            installed = {**entry, "accepted": {"pin": pin, "classes": cls}}
+            (base / "installed.json").write_text(json.dumps({"plugins": [installed]}))
+            pool = await asyncpg.create_pool(db["url"], min_size=1, max_size=2)
+            roles = {"owner": (True, True), "member": (False, False)}
+            API.bind(lambda r: roles[r.headers.get("x-role", "member")][0], lambda r: roles[r.headers.get("x-role", "member")][1],
+                     lambda: pool)
+            app = FastAPI()
+            app.include_router(API.router)
+            c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://obs")
+            r = await c.get(f"/api/plugins/cards/{key}", headers={"x-role": "owner"})
+            j = r.json()
+            arm("the owner reads a card by its key: the pinned page, framed, and the call's input and result",
+                r.status_code == 200 and j["html"].count(K.META) == 1 and "Your order" in j["html"] and j["args"] == {"order": "o-1"}
+                and "on the way" in json.dumps(j["result"]), (r.status_code, str(j)[:300]))
+            arm("a member can't (until the message-visibility check lands)",
+                (await c.get(f"/api/plugins/cards/{key}", headers={"x-role": "member"})).status_code == 403)
+            cid = await conn.fetchval("SELECT id FROM plugin_cards WHERE key = $1", key)
+            arm("a card is never reached by its id", (await c.get(f"/api/plugins/cards/{cid}", headers={"x-role": "owner"})).status_code == 404)
+            sha = await conn.fetchval("SELECT page_sha FROM plugin_cards WHERE key = $1", key)
+            await conn.execute("UPDATE plugin_cards SET page_sha = repeat('0', 64) WHERE key = $1", key)
+            r = await c.get(f"/api/plugins/cards/{key}", headers={"x-role": "owner"})
+            arm("a page whose bytes changed since it was drawn isn't shown", r.status_code == 409 and "changed" in r.text, r.text)
+            await conn.execute("UPDATE plugin_cards SET page_sha = $2 WHERE key = $1", key, sha)   # one cause per arm
+            arm("(its page restored, it shows again)", (await c.get(f"/api/plugins/cards/{key}", headers={"x-role": "owner"})).status_code == 200)
+            (base / "installed.json").write_text(json.dumps({"plugins": [{**installed, "accepted": {"pin": "1" * 64, "classes": cls}}]}))
+            r = await c.get(f"/api/plugins/cards/{key}", headers={"x-role": "owner"})
+            arm("a card drawn under tools the owner no longer accepts isn't shown", r.status_code == 409, r.text)
+            await c.aclose()
+            await pool.close()
             await conn.close()
 
         asyncio.run(main())

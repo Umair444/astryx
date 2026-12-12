@@ -433,6 +433,20 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   postMessage (`ui/initialize`, `ui/notifications/tool-input` and `tool-result`, `tools/call` from the view); a tool's
   `visibility` without "app" is never callable from a card; a web host uses a sandbox proxy (two frames, two origins)
   and builds the CSP from the declared domains only (default `connect-src 'none'`).
+- **As built (cards 1-5).** `gateway.pin_now` is the one pin: card pages read with `resources/read` (ui:// only, the
+  exact mimeType, at most 512 KB, within the call timeout; anything else fails the plugin closed), each tool's card uri
+  and visibility in its pin and hash, a card-less plugin pinned exactly as before. An agent's call of a card tool
+  records a `plugin_cards` row keyed by a random capability (never its id), and the agent embeds `[[card:<key>]]`. The
+  chat draws it (`chat/card/CardEmbed.tsx`) from the page the server serves only while the plugin still serves the
+  SAME bytes under the SAME accepted pin, with core's CSP as the first child of `<head>` (no network at all).
+- **Why srcdoc meets the spec's sandbox-proxy MUST.** The proxy exists so the page and the host are different origins.
+  A `srcdoc` frame with `sandbox="allow-scripts"` and no `allow-same-origin` has an OPAQUE origin, different from every
+  origin: no cookie, no storage, no session, no parent DOM. Keep it so in both directions: adding allow-same-origin
+  hands the page the observatory's origin, and a proxy domain buys nothing an opaque origin lacks.
+- **Who reads a card now:** the owner. A member, once the check that they can see the message embedding it lands; a
+  person, only with a token bound to that one card, and a card drawn by an agent that reaches the tier
+  (`sense.holds_tier`'s rule) is never given a person token, like any release of the tier. Until then both are refused.
+  A card's own calls (`tools/call` from the page) are refused until step 6 (the viewer as caller, 70048).
 - **Pinned like tools.** The `ui://` pages are hashed into the plugin's pin (§4, `pin(tools, skills, ui_pages)`), so a
   card can't quietly change into something else after the owner accepted it. For a hosted plugin the pin covers what
   its server served when checked; it could serve other bytes later, so there the pin is detection.
