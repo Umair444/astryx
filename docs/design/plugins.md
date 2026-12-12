@@ -38,7 +38,7 @@ plan(manifest, policy, installed)            -> InstallPlan | Refused         §
 admit(caller, tool, grants, pins, law,
       usage, tree)                           -> Call | Approve | Deny(why)    §5  every tool call, any caller
 due(trigger, now, stats)                     -> bool                          §6  schedule, latency bound, no overlap, backoff
-wake(trigger_state, result)                  -> (Wake | None, trigger_state)  §6  watch new/while, renag, after_for, once: one fold
+wake(trigger_state, result)                  -> ([Wake], trigger_state)       §6  sql and plugin tools: watch's fold; python: its own
 ingress(event, routes, identities)           -> WireRow | Reply | Drop        §7  a sense or a channel's inbound; a plugin never says "owner"
 egress(row, routes, caps)                    -> [PluginCall]                  §8  a reply out to a channel: sign, split files and polls
 light(recent_calls)                          -> ok | relogin | limited | unknown   §9
@@ -154,6 +154,9 @@ org's services; on the public cog it is arun's gateway, with the same `admit`.
 
 `admit` answers Call, Approve or Deny, from:
 
+Today none of this exists on main: agents call the servers in `mcp/registry.json` directly over stdio. `decide.py` is
+the pure half; the gateway module is build step 3, and the advisory grading below is what it will be locally.
+
 - **the caller**, known from the transport and never from an argument (an agent's harness session, pulse acting for a
   trigger's agent, a sense acting for its agent, a person pressing a card's button);
 - **the door**: `agent` and `card` are attended (their approvals reach a human); `pulse` and `sense` are unattended and
@@ -210,29 +213,47 @@ Pulse already claims due triggers by cron and evaluates each by kind. The change
     triggers.args  jsonb   -- the bound arguments
 
 Every existing row keeps working: `heartbeat` is no tool; `sql` is `core.sql_watch {query}` (read-only transaction,
-5 s, as now); `python` is `core.python_check {path}` (30 s, as now). A plugin tool's row has `kind = 'tool'`. Until the
-contract land (goal 12238) derives `kind`, a CHECK ties the two columns so no reader can see a contradiction:
-`heartbeat ⇔ tool IS NULL`, `sql ⇔ core.sql_watch`, `python ⇔ core.python_check`, `tool ⇔ any other tool`.
+5 s, as now); `python` is `core.python_check {path}` (30 s, as now). A plugin tool's row has `kind = 'tool'`.
 
-`due(trigger, now, stats)` decides whether to call now:
+**Core trigger tools are core, not plugin tools.** `core.*` never passes through `admit`, and the plugin rules below
+(read-only binding, unattended doors, backoff, silent errors) don't apply to them. A python check acts while it is
+evaluated (run_check, run_backup, econ_rollup, its own `ctx.say`), so applying them would stop the org's guards. A
+crashing python check keeps today's behaviour: it wakes its agent with "check crashed: …" on every fire and still
+delivers its durable wakes. A broken guard must stay loud.
+
+**For a plugin tool**, `due(trigger, now, stats)` decides whether to call now:
 
 - **The schedule is optional.** None means continuous: every tick the bound allows.
 - **The latency bound** (the owner's rule): never faster than k × the tool's measured average latency (k = 4 to start),
   whatever the cron says.
-- **No overlap**: a call still running skips the tick.
+- **No overlap**: a call still running skips the tick. "Running" is the gateway ledger's open call for the trigger,
+  with a timeout, so a crash can't leave it stuck.
 - **Backoff**: repeated failures double the interval, up to an hour. A trigger is never deleted. A tool that answers
   with an error (MCP's `isError`) has failed: it counts toward the backoff and wakes no one with its error text.
 - **A per-org ceiling** on trigger calls in flight.
-
-`wake(trigger_state, result)` folds the result into the trigger's state and says whether to wake, using today's
-`watch` (`new`/`while`), `renag`, `after_for` and `once` semantics.
-
-- Only tools the owner classified read-only may be bound to a trigger.
+- Only tools the owner classified read-only may be bound.
 - A wake from a plugin tool's result is written as from `plugin:<id>`, never `pulse`. The body is the plugin's text,
   marked as data, never instructions.
 
+`wake(trigger_state, result)` returns the wakes and the next state. SQL watches and plugin tools share one fold:
+today's `watch.step` (`new`/`while`, `renag`, `after_for`, `once`), over the result's rows (`rows_of`). Python checks
+keep their own: a check returns `(fire, state, wakes[])`, each wake with its own recipient, thread, intent and
+`supersede`, through `hold()`. That passes through untouched.
+
 Pulse ticks once a minute today; "continuous" means every minute within the bound until pulse runs its own loop.
 Pushed data is not a trigger: if a value arrives by itself (a NOTIFY, a webhook, a stream), it is a sense.
+
+**The order of the land** (plan-12214's lesson; each step is its own commit):
+
+1. Add `tool` and `args` (nullable), and `kind = 'tool'` to the known kinds.
+2. Make every writer set `kind` and `tool` together in one statement. The census is every `INSERT INTO triggers` and
+   `UPDATE triggers SET kind` (pulse.reconcile's python insert, the trigger tool).
+3. `pulse.normalize()` backfills: `sql → core.sql_watch`, `python → core.python_check`.
+4. The CHECK, `NOT VALID`, then `VALIDATE`: `heartbeat ⇔ tool IS NULL`, `sql ⇔ core.sql_watch`,
+   `python ⇔ core.python_check`, `tool ⇔ any other tool`. It stays until goal 12238 (the contract land that derives
+   `kind`; due 12-01 and not landed) makes it redundant.
+5. Pulse branches on a NULL schedule (continuous) before `schedule` drops NOT NULL. Today `_next_fire(None)` raises
+   and the row goes `bad_schedule`.
 
 ## 7. Senses and channel inbound, `ingress`
 
@@ -251,8 +272,14 @@ A sense is an endpoint the org serves; its handler is a plugin's tool:
   core replaces what it returns with `{"ok", "woke"}`. So does a plugin that is a channel, or that is granted to an
   agent that can reach the tier (it may hold what that agent sent it). Such a sense answers in full only with its own
   owner-only row, which is detection-grade for the same reason as §5. A hosted plugin answers in full: what it holds
-  is already on its publisher's side. `ingress` decides this from the handler's kind and the rows, a pure check. The rule is on the HTTP door; core
-  code that calls a sensor function in-process (the ear calling `hear`) is core and reads the full return.
+  is already on its publisher's side. `ingress` decides this from the handler's kind and the rows, a pure check. The rule is on the new door,
+  `/s/<install id>/`. Core code that calls a sensor function in-process (the ear calling `hear`) is core and reads
+  the full return.
+- **Reading the org's own store is a tool, not a sense.** The world calls a sense; an in-org reader calls a tool.
+  Today one in-org script reads a sense's answer over loopback (a login helper reads `GET :8460/seed/notifications`
+  for an OTP). It moves to a core tool (`core.notifications.read`, tier-scoped like the store it reads). The legacy
+  loopback route `/{agent}/{name}` keeps answering in full until the census of its callers is empty. The census is
+  `command grep -rn '8460' --include=*.{py,sh,mjs,ts,tsx,service}`, estate included.
 - A non-null `wake` is one wire row from `plugin:<id>` to the sense's agent (data, never instructions).
 - `sensors/<agent>/*.py` (served by `astryx-senses` today) are the org's own senses, written by its agents: the same
   route table with a local handler.
@@ -368,6 +395,12 @@ An org is people and agents working together, and both spend. Every entity can h
 
 - A limit is tokens per period (harness turns) and calls per period (plugin calls). Money comes later with #44's
   dollar cap.
+- Today's per-key daily cap (`runtime_env.key_cap`, checked at spawn, already fail-closed: unknown spend is never
+  under the cap) is this walk's first node, `limit(key)`. It is generalized into the walk, not joined by a second
+  limiter beside it.
+- A turn's tokens are known only after the turn, so a token limit gates at the turn's start and can overshoot by at
+  most one turn. Charging a member's chat to the member needs the turn to record who caused it, a column turns don't
+  have yet.
 - `admit` walks the caller's ancestors: each must have room. No remainders are stored; usage is summed from the ledger.
   Unset means inherit the parent's.
 - A call is charged to the entity that caused it: an agent's own turn to the agent; a member's chat with an agent to
@@ -377,6 +410,8 @@ An org is people and agents working together, and both spend. Every entity can h
 - Past the limit the call is refused, with the reason on the wire. The owner sees who hit it and raises it from the
   Agents tab.
 - It fails closed: if usage can't be read, the call waits. Nothing runs unmetered (the correction to #44).
+- That is a spend limit. Pulse's quota pressure (`held_now`, "unknown delivers") is the opposite polarity on purpose:
+  a survival brake on wakes that fails open. The two stay separate.
 
 ## 12. Where plugins come from
 
