@@ -148,7 +148,8 @@ def _seen(t: dict) -> dict:
 
 
 def _kind_of(a: dict, row: dict | None) -> str:
-    kind = "sql" if a.get("sql") else "python" if a.get("code") else row["kind"] if row else "heartbeat"
+    kind = "tool" if a.get("tool") else "sql" if a.get("sql") else "python" if a.get("code") else row["kind"] if row \
+        else "heartbeat"
     if row and row["kind"] != kind:
         raise Refuse(f"{row['name']} is a {row['kind']} trigger and this call would make it {kind}. A trigger's kind "
                      "doesn't change: retire it and use a new name")
@@ -200,9 +201,72 @@ def _set_code(conn, agent: str, a: dict) -> str:
             + "; ".join(f"{t['name']} '{t['schedule']}'" for t in found))
 
 
+def _set_tool(conn, agent: str, a: dict, row: dict | None) -> str:
+    """A trigger whose check is a plugin's read-only tool (docs/design/plugins.md §6). The owner's classification
+    decides read-only, never the publisher's word; a schedule is optional (none = every tick, within the latency
+    bound); on/renag/after work as for a sql watch, over the tool's result."""
+    from astryx.plugins import store
+    from astryx.pulse import tool_trigger
+    name = str(a.get("name") or "")
+    extra = [k for k in ("sql", "code", "at") if a.get(k) not in (None, "")]
+    if extra:
+        raise Refuse(f"{', '.join(extra)} don't go with tool: a tool trigger's check is the tool")
+    try:
+        plugin, tool = tool_trigger.split(a["tool"])
+    except ValueError:
+        raise Refuse(f"tool={a['tool']!r}: name it <plugin>.<tool>, like shop.get_menu (never core.*)") from None
+    entry = store.get(plugin)
+    if entry is None:
+        raise Refuse(f"no plugin {plugin} is installed")
+    cls = ((entry.get("accepted") or {}).get("classes") or {}).get(tool)
+    if cls != "readonly":
+        raise Refuse(f"{plugin}.{tool} isn't classified read-only by the owner ({cls or 'unclassified'}): a trigger "
+                     "calls a tool with no human behind it, so only read-only tools can be bound. Let the trigger wake "
+                     "you, and act yourself")
+    if plugin not in tool_trigger.grants(agent):
+        raise Refuse(f"you aren't granted {plugin} (your charter's Grants: line)")
+    args = a.get("args") or {}
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            raise Refuse("args: a JSON object of the tool's arguments") from None
+    if not isinstance(args, dict):
+        raise Refuse("args: a JSON object of the tool's arguments")
+    on = a.get("on") or (row["watch"] if row else "new")
+    if on not in ("new", "while"):
+        raise Refuse(f"on={on!r}: new or while")
+    schedule = _schedule(a["schedule"]) if a.get("schedule") else (row["schedule"] if row else "* * * * *")
+    renag = _dur("renag", a["renag"]) if a.get("renag") else (row["renag"] if row else None)
+    after = _dur("after", a["after"]) if a.get("after") else (row["after_for"] if row else None)
+    changed = not row or row.get("tool") != a["tool"] or (row.get("args") or {}) != args
+    conn.execute(
+        """INSERT INTO triggers (agent, name, schedule, kind, tool, args, note, next_fire, state, watch, renag, after_for)
+           VALUES (%s,%s,%s,'tool',%s,%s,%s,now(),%s,%s,%s,%s)
+           ON CONFLICT (tenant, agent, name) DO UPDATE
+             SET schedule=EXCLUDED.schedule, tool=EXCLUDED.tool, args=EXCLUDED.args, note=EXCLUDED.note,
+                 next_fire=EXCLUDED.next_fire, state=EXCLUDED.state, watch=EXCLUDED.watch, renag=EXCLUDED.renag,
+                 after_for=EXCLUDED.after_for, off_reason=NULL, off_why=NULL, enabled=true""",
+        (agent, name, schedule, a["tool"], Jsonb(args), a.get("note") or (row["note"] if row else None),
+         Jsonb({} if changed else (row["state"] or {})), on, renag, after))
+    return (f"{name} set: tool trigger, {plugin}.{tool} with {json.dumps(args)}; schedule '{schedule}' (at most as "
+            f"often as the tool's latency allows); it wakes you when the tool returns something new"
+            + ("" if on == "new" else " while it returns rows") + ". What it brings is the plugin's data.")
+
+
 def _set(conn, agent: str, a: dict) -> str:
     if a.get("code"):
         return _set_code(conn, agent, a)
+    if a.get("tool") or (_row(conn, agent, str(a.get("name") or "")) or {}).get("kind") == "tool":
+        name = str(a.get("name") or "")
+        if not name:
+            raise Refuse("name is required: it names this trigger for later calls")
+        row = _row(conn, agent, name)
+        if row and row["kind"] != "tool":
+            raise Refuse(f"{name} is a {row['kind']} trigger; a trigger's kind doesn't change: retire it and use a new name")
+        if not a.get("tool"):
+            a = {**a, "tool": row["tool"]}
+        return _set_tool(conn, agent, a, row)
     name = str(a.get("name") or "")
     if not name:
         raise Refuse("name is required: it names this trigger for later calls")
@@ -291,7 +355,7 @@ def _set(conn, agent: str, a: dict) -> str:
 
 
 def _echo(t: dict, count=None) -> str:
-    what = {"sql": "watch", "heartbeat": "time wake", "python": "python"}[t["kind"]]
+    what = {"sql": "watch", "heartbeat": "time wake", "python": "python", "tool": "tool trigger"}[t["kind"]]
     out = [f"{t['name']} set: {what}"]
     if t["once"] and t["kind"] == "heartbeat":
         out.append(f"fires once at {t['next_fire'].isoformat(timespec='minutes')}, server-local; under quota pressure it "

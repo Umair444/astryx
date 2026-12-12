@@ -1237,6 +1237,7 @@ run "release migrate: a labelled identity's history moves to the tier store; the
 # Plugins (docs/design/plugins.md, goal 12922): the pure decisions, then the one door on a real MCP server and Postgres.
 run "plugins: the pure decisions (manifest, plan, pin, admit, render, due, the channel table), each wall with a red control" "$PY" tests/test_plugin_decide.py
 run "plugins: the gateway on a real MCP server and Postgres (single-use approvals, concurrent redeem, core's card, the ledger)" "$PY" tests/test_plugin_gateway.py
+run "plugins: tool triggers through pulse (the closed core set, wakes from plugin:<id>, failures back off, walls)" "$PY" tests/test_tool_trigger.py
 if "$PY" -c 'import av' 2>/dev/null; then
   run "media in-process decode"        "$PY" src/astryx/core/media_probe.py
 else

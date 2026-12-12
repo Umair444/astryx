@@ -623,6 +623,21 @@ ALTER TABLE triggers ADD COLUMN IF NOT EXISTS watch text NOT NULL DEFAULT 'new'
 ALTER TABLE triggers ADD COLUMN IF NOT EXISTS renag interval;
 ALTER TABLE triggers ADD COLUMN IF NOT EXISTS after_for interval;
 ALTER TABLE triggers ADD COLUMN IF NOT EXISTS once boolean NOT NULL DEFAULT false;
+-- docs/design/plugins.md §6: a trigger whose check is a plugin's tool (kind='tool'). The core kinds name no tool (their
+-- kind IS their core tool), so every row written before this, and every writer that doesn't know it, stays valid. A
+-- tool row names <plugin>.<tool> and never core.*: the set of core trigger tools is closed, and a core tool is never
+-- reachable through this column (abstractor-3 BC-4, abstractor-4 BC-2).
+ALTER TABLE triggers ADD COLUMN IF NOT EXISTS tool text;
+ALTER TABLE triggers ADD COLUMN IF NOT EXISTS args jsonb;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'triggers'::regclass AND conname = 'triggers_tool_shape') THEN
+    ALTER TABLE triggers ADD CONSTRAINT triggers_tool_shape CHECK (
+      (kind IN ('heartbeat', 'sql', 'python') AND tool IS NULL AND args IS NULL)
+      OR (kind = 'tool' AND tool IS NOT NULL AND tool ~ '^[a-z][a-z0-9-]{1,30}[a-z0-9]\.[a-z][a-z0-9_]{0,63}$' AND tool !~ '^core\.'
+          AND (args IS NULL OR jsonb_typeof(args) = 'object')));
+  END IF;
+END $$;
 ALTER TABLE triggers ADD COLUMN IF NOT EXISTS tenant text NOT NULL DEFAULT 'astryx';
 CALL pg_temp.widen_key('triggers', 'triggers_agent_name_key', 'u', '{tenant,agent,name}');
 CREATE INDEX IF NOT EXISTS triggers_due ON triggers (next_fire) WHERE enabled;
@@ -1763,7 +1778,7 @@ CREATE TABLE IF NOT EXISTS plugin_allowances (
   spent_minor  bigint NOT NULL DEFAULT 0,
   spent_calls  integer NOT NULL DEFAULT 0,
   period       interval NOT NULL DEFAULT '1 day',
-  period_start timestamptz NOT NULL DEFAULT now(),
+  period_start timestamptz NOT NULL DEFAULT date_trunc('day', now()),   -- windows run midnight to midnight, like key_cap
   covers       text[] NOT NULL DEFAULT '{agents}', -- decide.covered: an agent under one of these, or a member named
   set_by       text NOT NULL,
   created      timestamptz NOT NULL DEFAULT now(),

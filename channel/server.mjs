@@ -234,7 +234,9 @@ const TOOLS = [
       + 'column makes every row new; a row still present fires once unless you pass renag), on=while fires while rows '
       + 'return (after=<how long first>, renag=<how often again>). once=true turns it off after its first wake. Anything '
       + 'else (a file, a web page, mail, waking another agent): code=<a python file>; send code with no @trigger function '
-      + 'and the refusal shows the template. It wakes only you. set is a PATCH: omitted fields keep their values. Cron '
+      + 'and the refusal shows the template. A plugin\'s read-only tool: tool=<plugin>.<tool>, args={…}; no schedule '
+      + 'means as often as the tool can take, and on/renag/after work as for a watch over what it returns. '
+      + 'It wakes only you. set is a PATCH: omitted fields keep their values. Cron '
       + 'and times are server-local.',
     inputSchema: {
       type: 'object',
@@ -245,6 +247,8 @@ const TOOLS = [
         at:       { type: 'string', description: 'one moment, ISO, like 2026-11-08T17:00. Can arrive late under quota pressure' },
         sql:      { type: 'string', description: 'one read-only SELECT, VALUES or TABLE statement' },
         code:     { type: 'string', description: 'a whole python trigger file' },
+        tool:     { type: 'string', description: "a plugin's read-only tool, like shop.get_menu (the owner classified it read-only)" },
+        args:     { type: 'object', description: "tool: its arguments, like {\"city\": \"Lahore\"}" },
         on:       { type: 'string', enum: ['new', 'while'] },
         after:    { type: 'string', description: 'on=while: true this long before the first wake, like 10m' },
         renag:    { type: 'string', description: 'fire again this long later, like 6h. on=new: per row. on=while: defaults to 1d' },

@@ -214,8 +214,8 @@ Pulse already claims due triggers by cron and evaluates each by kind. The change
     triggers.tool  text    -- "<plugin>.<tool>" or "core.<tool>"; NULL = a heartbeat
     triggers.args  jsonb   -- the bound arguments
 
-Every existing row keeps working: `heartbeat` is no tool; `sql` is `core.sql_watch {query}` (read-only transaction,
-5 s, as now); `python` is `core.python_check {path}` (30 s, as now). A plugin tool's row has `kind = 'tool'`.
+Every existing row keeps working: `heartbeat` is a schedule with no tool; `sql` is core's SQL watch (read-only
+transaction, 5 s, as now); `python` is core's python check (30 s, as now). A plugin tool's row has `kind = 'tool'`.
 
 **Core trigger tools are core, not plugin tools.** `core.*` never passes through `admit`, and the plugin rules below
 (read-only binding, unattended doors, backoff, silent errors) don't apply to them. A python check acts while it is
@@ -245,17 +245,13 @@ keep their own: a check returns `(fire, state, wakes[])`, each wake with its own
 Pulse ticks once a minute today; "continuous" means every minute within the bound until pulse runs its own loop.
 Pushed data is not a trigger: if a value arrives by itself (a NOTIFY, a webhook, a stream), it is a sense.
 
-**The order of the land** (plan-12214's lesson; each step is its own commit):
-
-1. Add `tool` and `args` (nullable), and `kind = 'tool'` to the known kinds.
-2. Make every writer set `kind` and `tool` together in one statement. The census is every `INSERT INTO triggers` and
-   `UPDATE triggers SET kind` (pulse.reconcile's python insert, the trigger tool).
-3. `pulse.normalize()` backfills: `sql → core.sql_watch`, `python → core.python_check`.
-4. The CHECK, `NOT VALID`, then `VALIDATE`: `heartbeat ⇔ tool IS NULL`, `sql ⇔ core.sql_watch`,
-   `python ⇔ core.python_check`, `tool ⇔ any other tool`. It stays until goal 12238 (the contract land that derives
-   `kind`; due 12-01 and not landed) makes it redundant.
-5. Pulse branches on a NULL schedule (continuous) before `schedule` drops NOT NULL. Today `_next_fire(None)` raises
-   and the row goes `bad_schedule`.
+**The land, as built.** Simpler than a backfill: the core kinds name no tool (their kind IS their core tool), so every
+existing row and every writer that predates plugins stays valid without a change. One CHECK, added at once (every row
+already satisfies it): `kind IN (heartbeat, sql, python) ⇒ tool IS NULL AND args IS NULL`, and
+`kind = 'tool' ⇒ tool IS NOT NULL, a <plugin>.<tool> name, never core.*, args an object`. The set of core trigger
+tools is therefore closed by construction: no row can reach a core tool through `tool`. `schedule` stays NOT NULL;
+a tool trigger with no schedule given is written as `* * * * *`, which is continuous at pulse's one-minute tick and
+still never faster than the latency bound.
 
 ## 7. Senses and channel inbound, `ingress`
 
