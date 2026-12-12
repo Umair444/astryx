@@ -30,7 +30,7 @@ check("the gateway declares routes to check", len(routes) >= 4, str(routes))
 missed = [r for r in routes if not pat.search(r.replace("{name}", "acme-org"))]
 check("H1 every gateway route reaches the gateway through https", not missed, str(missed))
 obs = ["/", "/api/overview", "/api/stream", "/assets/index.js", "/chat", "/o/acme-org/", "/o/acme-org/api/overview",
-       "/canvas/", "/auth/login", "/o/acme-org/astryxian"]
+       "/canvas/", "/auth/login", "/o/acme-org/astryxian", "/settings/", "/search"]
 wrong = [p for p in obs if pat.search(p)]
 check("H2 the observatory's paths stay the observatory's", not wrong, str(wrong))
 print(f"\n{'FAILED (' + str(len(fails)) + ')' if fails else 'https routes agree with the gateway'}")

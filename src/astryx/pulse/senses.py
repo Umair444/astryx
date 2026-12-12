@@ -200,7 +200,7 @@ if __name__ == "__main__":
     # resolved at SERVE time, never at import: a module that imports senses for another reason must not need a HOME
     # LOOPBACK by default (plan-11859 D5, seed #62033): 7 days of its journal show one client, 127.0.0.1 (the host's
     # notify-forward), and GET /seed/notifications serves the owner's SMS, OTPs included. The LAN bind was exposure with no
-    # user. SENSES_HOST opens it again, as a deliberate act the exposure census then accuses.
+    # user.
     host = os.environ.get("SENSES_HOST", "127.0.0.1")
     # its handlers hold the org's DSN and answer in full, so this server never leaves loopback (plan-12922, a1 condition
     # 6). A sense the world calls is a plugin's, at the org's door: /s/<install>/<sense> (docs/design/plugins.md §7).

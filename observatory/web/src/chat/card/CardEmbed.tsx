@@ -4,7 +4,7 @@ import { api, apiSend } from '../../api'
 /* A PLUGIN'S CARD in a message (docs/design/plugins.md §8b; MCP Apps, stable 2026-01-26). The page is the plugin's,
    pinned: the server serves it only while the plugin still serves the same bytes under the same pin, with core's CSP
    as the first child of its <head> (no network at all). It is drawn from srcdoc with the server's sandbox
-   ("allow-scripts", never allow-same-origin): an opaque origin, no cookie, no storage, no session, no parent DOM. Its
+   ("allow-scripts" and nothing else): an opaque origin, no cookie, no storage, no session, no parent DOM. Its
    only way out is postMessage, answered here as an MCP Apps host:
      ui/initialize                  → who we are; then, once it says initialized, the call's input and its result
      ui/notifications/size-changed  → its height (bounded)

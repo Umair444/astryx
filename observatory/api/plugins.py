@@ -459,7 +459,7 @@ async def _decide(c, aid: int, approve: bool, decider: str, card_id: int | None 
     if r is None:
         return _err("it isn't waiting any more (decided, used or expired)", 409)
     agent = r["asked_by"].split(":", 1)[1] if r["asked_by"].startswith("agent:") else ""
-    if agent:
+    if agent and decider == "owner":     # an agent's ask is only ever the owner's to decide (may_decide); said here too
         verb = ("approved: call it again with the SAME arguments and it runs once" if approve
                 else "declined: don't retry it")
         await c.execute("INSERT INTO messages (from_agent, to_agent, intent, body) VALUES ('owner', $1, 'approval', $2)",

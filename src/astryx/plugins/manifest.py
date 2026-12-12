@@ -36,7 +36,7 @@ import re
 SCHEMA = 2
 CAPABILITIES = ("edit", "unsend", "typing", "react", "poll", "media", "inbound", "contacts")
 LOGINS = ("oauth", "qr", "key", "none")
-EFFECTS = ("send", "spend", "delete")
+EFFECTS = {"send": "reaches someone", "spend": "moves money", "delete": "removes something"}
 INBOUND = ("none", "webhook", "connection")
 SETTING_TYPES = ("string", "secret", "bool", "number", "choice", "url")
 MARKUPS = {"plain": "", "markdown": "**", "whatsapp": "*"}      # how the sender's name is bolded (bridges.common.signed)

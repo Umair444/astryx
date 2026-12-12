@@ -54,9 +54,13 @@ def main():
     t = ast.parse(SENSES.read_text())
     runs = [c for c in ast.walk(t) if isinstance(c, ast.Call) and ast.unparse(c.func) == "uvicorn.run"]
     host = next((k.value for c in runs for k in c.keywords if k.arg == "host"), None)
-    check("senses binds LOOPBACK by default (seed #62033): uvicorn.run(host=os.environ.get('SENSES_HOST', '127.0.0.1'))",
-          host is not None and ast.unparse(host) == "os.environ.get('SENSES_HOST', '127.0.0.1')",
-          ast.unparse(host) if host is not None else "no uvicorn.run host")
+    assigned = {ast.unparse(a.value) for a in ast.walk(t) if isinstance(a, ast.Assign)
+                and [ast.unparse(x) for x in a.targets] == ["host"]}
+    refused = any(isinstance(i, ast.If) and ast.unparse(i.test).startswith("host not in ('127.0.0.1', '::1', 'localhost')")
+                  and "sys.exit" in ast.unparse(i.body) for i in ast.walk(t))
+    check("senses binds LOOPBACK (seed #62033) and refuses any other host (plan-12922, a1 condition 6)",
+          host is not None and ast.unparse(host) == "host" and assigned == {"os.environ.get('SENSES_HOST', '127.0.0.1')"}
+          and refused, (ast.unparse(host) if host is not None else "no uvicorn.run host", assigned, refused))
     f = run([("0.0.0.0", 31337, None)])
     check("an UNKNOWN listener is ACCUSED (an exemption manifest's unknown member defaults to accused)",
           len(f) == 1 and "UNKNOWN listener" in f[0], str(f))

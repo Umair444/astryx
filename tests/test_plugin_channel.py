@@ -196,6 +196,7 @@ runtime.unpack("echo", REPO / "tests/fixtures/plugins/echo", base)
 env = runtime.env_of(entry, base)
 sock = Path(env["ASTRYX_PLUGIN_SOCKET"])
 sock.parent.mkdir(parents=True, exist_ok=True)
+# own-env: the plugin's own env, as core gives it (runtime.env_of), is what this oracle tests; it never reads the registry
 srv = subprocess.Popen([sys.executable, str(runtime.code_dir("echo", base) / "server.py")],
                        env={**env, "PATH": os.environ["PATH"], "PYTHONPATH": os.pathsep.join(sys.path)})
 CALLS = runtime.data_dir("echo", base) / "calls.jsonl"

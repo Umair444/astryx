@@ -40,6 +40,7 @@ ECHO_PIN = "f55fc2f003c29f0680acb78874071dfe4dc1594dacecc17fe0e437b29ee49317"   
 
 
 def serve(argv, env=None):
+    # own-env: a fixture plugin server (plain MCP over a socket); it never opens the database or reads the registry
     p = subprocess.Popen(argv, env=env)
     return p
 

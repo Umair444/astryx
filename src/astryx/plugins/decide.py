@@ -108,7 +108,8 @@ def classes(manifest, owner: dict[str, str], origin: str) -> dict[str, str]:
     return out
 
 
-CLASSES = ("readonly", "send", "spend", "delete", "ask")
+CLASSES = {"readonly": "only reads", "send": "reaches someone", "spend": "moves money", "delete": "removes something",
+           "ask": "asks the owner every time"}
 
 
 def tool_hash(t: dict) -> str:
