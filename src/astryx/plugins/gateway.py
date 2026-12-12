@@ -248,7 +248,7 @@ async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: 
     spec = (m.get("tools") or {}).get(tool) or {}
     if secret is None:                             # the org's login at this publisher (§15), never on a person's call:
         from . import store                        # a card's viewer who is a person acts with no org credential (§8b)
-        secret = "" if str(caller.get("entity", "")).split("/", 1)[-1].startswith("person:") else store.login_of(plugin)
+        secret = store.login_of(plugin) if D.carries_login(caller.get("entity", "")) else ""
         if secret and may_carry_secret(where):     # a login goes only to the declared hosts or the plugin's socket
             return {"do": "deny", "code": "login", "why": f"{plugin}'s login can't be sent there: {may_carry_secret(where)}"}
     async with session(where, secret, timeout) as s:

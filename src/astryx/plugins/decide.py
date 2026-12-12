@@ -300,6 +300,16 @@ def payer_tool(spec: dict | None, cls: str) -> str:
     return ""
 
 
+def carries_login(entity: str) -> bool:
+    """May a call by `entity` carry the org's credential at a publisher (§15 login)? An ALLOWLIST of the org itself
+    (abstractor-1 L1): its agents, the owner, core's channel door, and a card viewed by the owner or a member (attended:
+    an effect waits for the owner). Every other kind, a person, a guest, a peer, any kind added later, carries
+    nothing. Pure."""
+    import re
+    e = str(entity or "")
+    return bool(re.fullmatch(r"agent:[^/\s]+|owner|core:channel|card:\d+/(owner|member:[^/\s]+)", e))
+
+
 def may_decide(asked_by: str, decider: str, people_tool: bool) -> bool:
     """Who may decide an approval (plugins §8b, abstractor-1 70086). The owner decides any (never one the owner's own
     entity asked). A person decides only one THEIR view of a card asked (`card:<id>/person:<x>` for `person:<x>`), and

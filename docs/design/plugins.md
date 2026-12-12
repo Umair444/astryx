@@ -662,7 +662,9 @@ Each step lands with its tests and keeps the swap rule. Nothing lands on main be
   the org's key on the Plugins page (`POST /api/plugins/{id}/login`, signed owner); it lives in the plugin's 0600
   secrets file, is never shown back, and `G.run` attaches it as a bearer only where `may_carry_secret` allows (the
   plugin's own socket, or https to a declared host; anything else is refused before connecting, and `session` refuses
-  again) and NEVER on a person's call. OAuth (the owner signs in at the publisher) is still open. Before 12-13: no org
+  again), and only on a call by the org itself: `decide.carries_login` is an ALLOWLIST (`agent:*`, `owner`,
+  `core:channel`, a card viewed by the owner or a member); a person, a guest, a peer, any kind added later carries
+  nothing (abstractor-1 L1). OAuth (the owner signs in at the publisher) is still open. Before 12-13: no org
   credential reached any plugin. A hosted publisher therefore can't
   tell which org, or which of its own accounts, is calling: every hosted effect plugin is anonymous, or authenticates
   by something in its arguments (G1's problem again). Build: `login` (oauth or a key) obtained by the owner, kept in

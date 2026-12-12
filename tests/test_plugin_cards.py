@@ -450,6 +450,15 @@ try:
                             {**args, "order": "o-lg2"}, where=w_, classes=cl_, pins={"shop": pin}, grants={"shop"})
                 rec = [json.loads(x) for x in (tmp / "p.jsonl").read_text().splitlines() if '"o-lg2"' in x]
                 arm("a person's call arrives WITHOUT it, even with a login set", rec and rec[-1]["auth"] == "", rec)
+                await G.run(conn, {"entity": f"card:{cid}/guest:x", "agent": drawer, "via": "agent"}, ent, "pay_own_order",
+                            {**args, "order": "o-lg4"}, where=w_, classes=cl_, pins={"shop": pin}, grants={"shop"})
+                rec = [json.loads(x) for x in (tmp / "p.jsonl").read_text().splitlines() if '"o-lg4"' in x]
+                arm("L1: a caller kind nobody listed (a guest) arrives WITHOUT it: the org's credential is an allowlist",
+                    rec and rec[-1]["auth"] == "", rec)
+                arm("L1: who may carry it, exactly", all(D.carries_login(e) for e in (
+                    "agent:cook", "owner", "core:channel", "card:3/owner", "card:3/member:cv-ann.1"))
+                    and not any(D.carries_login(e) for e in ("card:3/person:wa-x", "card:3/guest:x", "person:wa-x", "peer:org-b",
+                                                              "cv-ann", "agent:cook/x", "card:x/owner", "")))
                 out = await G.run(conn, {"entity": f"agent:{drawer}", "agent": drawer, "via": "agent"}, ent, "pay_own_order",
                                   {**args, "order": "o-lg3"}, where={"url": "https://evil.example/mcp", "uds": None, "hosts": []},
                                   classes=cl_, pins={"shop": pin}, grants={"shop"})
