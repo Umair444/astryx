@@ -207,6 +207,15 @@ prevention. On a local org a process plugin runs as the same Unix user as the or
 detection-grade (the filesystem is readable). Locally, a sideloaded process plugin therefore runs as a container or
 its own user. Only plugins shipped in the repo, or written by the org itself, run as plain processes.
 
+**The owner's page (as built).** `observatory/api/plugins.py`: list, review (what the server lists now against the
+accepted pin: `decide.review`), accept (`decide.acceptable`: only the pin just shown, every tool classified, a spend
+only with its money block), enable, and the waiting approvals. Every DECISION needs the owner signed in, never the
+machine key: any process at the org's uid, agents included, can read that key from `.env`. The asker never approves
+its own call; an approval is the same single-use, pin-bound, expiring row the gateway consumes, refused once its
+plugin's tools have moved; a decline is terminal, and the asking agent hears either way as a wire row. Locally a
+same-uid process could still forge a session or write the row itself, so approvals stay detection-grade here until the
+reconciler (H3) lands; on the cog the gateway's own database role is the wall.
+
 ## 6. Triggers, `due` and `wake`
 
 Pulse already claims due triggers by cron and evaluates each by kind. The change is one column pair:

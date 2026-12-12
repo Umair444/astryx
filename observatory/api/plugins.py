@@ -1,0 +1,173 @@
+"""observatory · plugins: the owner's page for the org's plugins (docs/design/plugins.md §4, §5, §8b). Owner only.
+
+  GET  /api/plugins                         installed plugins: on or off, channel or not, accepted or waiting, the light
+  GET  /api/plugins/{id}/review             what its server lists NOW against what the owner accepted (decide.review)
+  POST /api/plugins/{id}/accept             {pin, classes}: accepted only if the server still lists exactly that pin
+  POST /api/plugins/{id}/enable             {on}
+  GET  /api/plugins/approvals               calls waiting on the owner, each with core's own text of it (decide.render)
+  POST /api/plugins/approvals/{aid}         {approve: bool}: the owner decides; the asking agent hears, and its retry of
+                                            the SAME call consumes the approval (single use, 24 h, bound to the pin)
+
+The page never runs a plugin's tool. Install (git or sideload -> plan -> fetch -> build -> start) is its own piece."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from astryx.plugins import decide as D, gateway as G, manifest as M, runtime, store  # noqa: E402
+
+router = APIRouter()
+_owner = _signed = _pool = None
+
+
+def bind(owner, signed_owner, pool) -> None:
+    """owner(request): may READ this page (the key door or a signed-in owner). signed_owner(request): may DECIDE on it,
+    the owner signed in, never the key door (abstractor-1 N2): every process at the org's uid, agents included, can read
+    the key from .env, and an agent must never accept a plugin's tools or approve its own call."""
+    global _owner, _signed, _pool
+    _owner, _signed, _pool = owner, signed_owner, pool
+
+
+def _deny(request: Request):
+    return None if (_owner is not None and _owner(request)) else JSONResponse({"error": "the owner's page"}, status_code=403)
+
+
+def _deny_decide(request: Request):
+    return None if (_signed is not None and _signed(request)) else JSONResponse(
+        {"error": "only the owner, signed in, decides here (never the machine key)"}, status_code=403)
+
+
+def _err(msg: str, status: int = 400):
+    return JSONResponse({"error": msg}, status_code=status)
+
+
+async def _listed(entry: dict) -> list[dict]:
+    async with G.session(G.transport(entry, runtime.sock_of(entry))) as s:
+        return G._tools(await s.list_tools())
+
+
+@router.get("/api/plugins")
+async def plugins(request: Request):
+    if (d := _deny(request)):
+        return d
+    lights = {}
+    async with _pool().acquire() as c:
+        for r in await c.fetch("SELECT plugin, ok, status FROM (SELECT plugin, ok, status, row_number() OVER (PARTITION BY "
+                               "plugin ORDER BY id DESC) n FROM plugin_calls WHERE tenant = cog.tenant() AND ms IS NOT NULL) x "
+                               "WHERE n <= 10 ORDER BY plugin, n"):
+            lights.setdefault(r["plugin"], []).append({"ok": r["ok"], "status": r["status"]})
+    out = []
+    for e in store.read():
+        m = M.normalize(e["manifest"])
+        acc = e.get("accepted") or {}
+        out.append({"id": e["id"], "name": m.get("name"), "version": e.get("version"), "enabled": bool(e.get("enabled")),
+                    "runtime": M.runtime(m), "channel": M.is_channel(m), "home": store.home() == e["id"],
+                    "accepted": bool(acc.get("pin")), "classes": acc.get("classes") or {},
+                    "light": D.light(lights.get(e["id"], [])), "notice": m.get("notice", "")})
+    return {"plugins": out}
+
+
+@router.get("/api/plugins/{pid}/review")
+async def review(request: Request, pid: str):
+    if (d := _deny(request)):
+        return d
+    e = store.get(pid)
+    if e is None:
+        return _err("no such plugin", 404)
+    try:
+        listed = await _listed(e)
+    except Exception as x:  # noqa: BLE001 — the page says it couldn't ask, never guesses
+        return _err(f"its server didn't answer ({type(x).__name__})", 502)
+    return D.review(e["manifest"], listed, e.get("accepted") or {}, e.get("origin") or "sideload")
+
+
+class Accept(BaseModel):
+    pin: str
+    classes: dict[str, str]
+
+
+@router.post("/api/plugins/{pid}/accept")
+async def accept(request: Request, pid: str, body: Accept):
+    if (d := _deny_decide(request)):
+        return d
+    e = store.get(pid)
+    if e is None:
+        return _err("no such plugin", 404)
+    try:
+        listed = await _listed(e)
+    except Exception as x:  # noqa: BLE001
+        return _err(f"its server didn't answer ({type(x).__name__})", 502)
+    why = D.acceptable(e["manifest"], listed, body.pin, body.classes)
+    if why:
+        return _err(why, 409)
+    store.set_accepted(pid, {"pin": body.pin, "classes": dict(body.classes)})
+    return {"ok": True}
+
+
+class Enable(BaseModel):
+    on: bool
+
+
+@router.post("/api/plugins/{pid}/enable")
+async def enable(request: Request, pid: str, body: Enable):
+    if (d := _deny_decide(request)):
+        return d
+    if store.get(pid) is None:
+        return _err("no such plugin", 404)
+    store.set_enabled(pid, body.on)
+    return {"ok": True}
+
+
+PENDING = ("SELECT id, created, plugin, tool, card, asked_by, expires FROM plugin_approvals WHERE tenant = cog.tenant() "
+           "AND approved_at IS NULL AND declined_at IS NULL AND used_at IS NULL AND expires > now() ORDER BY id")
+DECIDE = ("UPDATE plugin_approvals SET approved_at = CASE WHEN $2 THEN now() END, declined_at = CASE WHEN $2 THEN NULL "
+          "ELSE now() END, approved_by = $3 WHERE tenant = cog.tenant() AND id = $1 AND approved_at IS NULL AND "
+          "declined_at IS NULL AND used_at IS NULL AND expires > now() RETURNING plugin, tool, asked_by")
+
+
+@router.get("/api/plugins/approvals")
+async def approvals(request: Request):
+    if (d := _deny(request)):
+        return d
+    async with _pool().acquire() as c:
+        rows = await c.fetch(PENDING)
+    return {"approvals": [{"id": r["id"], "plugin": r["plugin"], "tool": r["tool"], "asked_by": r["asked_by"],
+                           "card": r["card"] if isinstance(r["card"], list) else __import__("json").loads(r["card"]),
+                           "created": r["created"].isoformat(), "expires": r["expires"].isoformat()} for r in rows]}
+
+
+class Decision(BaseModel):
+    approve: bool
+
+
+@router.post("/api/plugins/approvals/{aid}")
+async def decide_one(request: Request, aid: int, body: Decision):
+    """The owner's decision on one waiting call. The asker is an agent (or a person on a card); this page is the
+    owner's session, so the asker never approves its own call here."""
+    if (d := _deny_decide(request)):
+        return d
+    decider = "owner"
+    async with _pool().acquire() as c:
+        row = await c.fetchrow("SELECT plugin, pin, asked_by FROM plugin_approvals WHERE tenant = cog.tenant() AND id = $1", aid)
+        if row is None:
+            return _err("no such approval", 404)
+        if row["asked_by"] == decider:
+            return _err("the one who asked never approves their own call", 403)
+        e = store.get(row["plugin"])
+        if body.approve and (e is None or (e.get("accepted") or {}).get("pin") != row["pin"]):
+            return _err("its tools moved since it asked: the call must be asked again", 409)
+        r = await c.fetchrow(DECIDE, aid, body.approve, decider)
+        if r is None:
+            return _err("it isn't waiting any more (decided, used or expired)", 409)
+        agent = r["asked_by"].split(":", 1)[1] if r["asked_by"].startswith("agent:") else ""
+        if agent:
+            verb = ("approved: call it again with the SAME arguments and it runs once" if body.approve
+                    else "declined: don't retry it")
+            await c.execute("INSERT INTO messages (from_agent, to_agent, intent, body) VALUES ('owner', $1, 'approval', $2)",
+                            agent, f"[{r['plugin']}.{r['tool']}] the owner {verb}.")
+    return {"ok": True}

@@ -106,6 +106,44 @@ def classes(manifest, owner: dict[str, str], origin: str) -> dict[str, str]:
     return out
 
 
+CLASSES = ("readonly", "send", "spend", "delete", "ask")
+
+
+def review(manifest, listed: list[dict], accepted: dict, origin: str) -> dict:
+    """What the owner sees before accepting (§4): what the server lists NOW, its pin, what changed since the pin the
+    owner accepted, and each tool's proposed and current class. Pure."""
+    m = M.normalize(manifest)
+    proposed = classes(manifest, {}, origin)
+    have = set((accepted or {}).get("classes") or {})
+    names = [t["name"] for t in listed]
+    now = pin(listed, {})
+    return {"pin": now, "accepted": (accepted or {}).get("pin") or "", "changed": now != (accepted or {}).get("pin"),
+            "added": sorted(set(names) - have) if have else [], "removed": sorted(have - set(names)),
+            "tools": [{"name": t["name"], "description": t.get("description") or "",
+                       "params": sorted(((t.get("inputSchema") or {}).get("properties") or {}).keys()),
+                       "proposed": proposed.get(t["name"], "ask"), "current": ((accepted or {}).get("classes") or {}).get(t["name"]),
+                       "money": ((m.get("tools") or {}).get(t["name"]) or {}).get("money")} for t in listed]}
+
+
+def acceptable(manifest, listed: list[dict], shown_pin: str, chosen: dict[str, str]) -> str:
+    """Why the owner's accept can't stand ("" = it can): it must be for the pin the server lists NOW (the tools moved
+    while the owner looked: review again), classify every tool listed and nothing else, with a known class, and a spend
+    only for a tool whose money block says what it spends (admit refuses a spend without one anyway). Pure."""
+    if shown_pin != pin(listed, {}):
+        return "its tools changed while you looked: review it again"
+    names = {t["name"] for t in listed}
+    if set(chosen) != names:
+        return "classify every tool it lists, and only those"
+    bad = sorted(t for t, c in chosen.items() if c not in CLASSES)
+    if bad:
+        return f"a class is one of {', '.join(CLASSES)} ({', '.join(bad)})"
+    tools = M.normalize(manifest).get("tools") or {}
+    spend = sorted(t for t, c in chosen.items() if c == "spend" and not (tools.get(t) or {}).get("money"))
+    if spend:
+        return f"a spend needs the tool's money block in the manifest ({', '.join(spend)})"
+    return ""
+
+
 # ----------------------------------------------------------------------------------------------------------- admit
 def call_hash(plugin: str, name: str, args: dict) -> str:
     """The exact call an approval binds: the tool and its arguments, canonical. A changed argument is a new call."""

@@ -1241,6 +1241,7 @@ run "plugins: tool triggers through pulse (the closed core set, wakes from plugi
 run "plugins: senses at the org's door (who answers in full, the ack fixtures, wakes from plugin:<id>, the rate) and a loopback-only senses server" "$PY" tests/test_plugin_sense.py
 run "plugins: channel plugins (inbound only over the plugin's own socket, a plugin never names the sender, core's channel door, replies signed and on the ledger, polls, a moved pin stops delivery)" "$PY" tests/test_plugin_channel.py
 run "limits: the org as a DAG, usage rolled up once per ancestor, the walk refuses at the first full node and waits on an unread one" "$PY" tests/test_limits.py
+run "plugins: the owner's page (only the owner signed in decides, never the machine key; accept binds the pin shown; the asker never approves; approvals single-use, expiring, pin-bound)" "$PY" tests/test_plugins_api.py
 if "$PY" -c 'import av' 2>/dev/null; then
   run "media in-process decode"        "$PY" src/astryx/core/media_probe.py
 else

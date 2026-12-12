@@ -479,6 +479,9 @@ app.include_router(_mindapi.router)
 from observatory.api import vault as _vaultapi  # noqa: E402 — the org's named logins and keys (owner-only)
 _vaultapi.bind(owner_call, ESTATE, pool=lambda: pool, roster=lambda: set(agent_meta()), alive=lambda: tmux_alive())
 app.include_router(_vaultapi.router)
+from observatory.api import plugins as _plugapi  # noqa: E402 — the org's plugins: review, accept, approvals (decisions: signed-in owner)
+_plugapi.bind(owner_call, _signed_owner, lambda: pool)
+app.include_router(_plugapi.router)
 
 # feat/chat-workspace: the workspace's unified conversation list (chat:, obs:, cv:) and its pins/titles; owner-only by
 # omission from PUBLIC, like /api/chat
