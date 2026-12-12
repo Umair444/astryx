@@ -61,7 +61,14 @@ def for_agent(grants: list[str], ctx: dict, optins: dict[str, str]) -> tuple[dic
     out |= {n: launch(n, e, ctx) for n, e in reg.items()
             if e.get("who") == "opt-in" and optins.get(e.get("optin", "")) == "1"}
     unknown = []
+    try:                                            # a plugin's id on the Grants: line grants that plugin (the plugins
+        from astryx.plugins import store            # server lists it), not a server: never an unknown grant
+        plugins = {e["id"] for e in store.read()}
+    except Exception:  # noqa: BLE001
+        plugins = set()
     for g in grants:
+        if g in plugins:
+            continue
         hit = [n for n, e in reg.items() if e.get("who") == "grant" and g in (e.get("grants") or [n])]
         if not hit:
             unknown.append(g)

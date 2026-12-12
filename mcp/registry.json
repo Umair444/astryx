@@ -56,6 +56,18 @@
     },
     "who": "every"
   },
+  "plugins": {
+    "command": "venv/bin/python",
+    "args": [
+      "mcp/plugins/server.py"
+    ],
+    "author": "seed",
+    "env": {
+      "ASTRYX_AGENT": "$AGENT"
+    },
+    "who": "every",
+    "about": "the org's plugins this agent is granted, the owner accepted and turned on (docs/design/plugins.md §5)"
+  },
   "phone": {
     "command": "venv/bin/python",
     "args": [

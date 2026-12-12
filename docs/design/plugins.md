@@ -207,6 +207,15 @@ prevention. On a local org a process plugin runs as the same Unix user as the or
 detection-grade (the filesystem is readable). Locally, a sideloaded process plugin therefore runs as a container or
 its own user. Only plugins shipped in the repo, or written by the org itself, run as plain processes.
 
+**The agent's door (as built).** `mcp/plugins/server.py`, held by every resident (mcp/registry.json, who: every). It
+lists only the plugins the agent's `Grants:` line names, the owner accepted and turned on, each tool as
+`<plugin>__<tool>` with the plugin's own description and schema. Every call goes through `G.run` as
+`{entity: agent:<ASTRYX_AGENT>, via: agent}`, the caller from the spawn's environment, never an argument. A call that
+needs the owner returns at once ("waiting for the owner's approval (#id)" with core's card); the agent's turn ends, the
+owner decides on the Plugins page, the answer arrives on the wire, and the SAME call then runs once. A plugin id on a
+`Grants:` line is a plugin grant, not an unknown server. Locally an agent at the org's uid could start the server under
+another name (detection, as the rest of §5); on the cog the gateway is a service of its own.
+
 **The owner's page (as built).** `observatory/api/plugins.py`: list, review (what the server lists now against the
 accepted pin: `decide.review`), accept (`decide.acceptable`: only the pin just shown, every tool classified, a spend
 only with its money block), enable, and the waiting approvals. Every DECISION needs the owner signed in, never the
