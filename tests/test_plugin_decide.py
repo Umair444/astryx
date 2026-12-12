@@ -120,7 +120,7 @@ arm("astryx's own proposal stands", D.classes(FP, {}, "repo")["place_order"] == 
 
 print("D5 ADMIT")
 AG = {"entity": "agent:cook", "agent": "cook", "via": "agent"}
-MONEY = {"amount": "amount", "currency": "PKR", "minor_units": 2}
+MONEY = {"amount": "amount", "currency": "PKR", "minor_units": 2, "payee": "payee"}
 TL = {"plugin": "foodpanda", "name": "place_order", "class": "spend", "hash": "h1", "money": MONEY,
       "shows": ["payee", "amount"], "args": {"payee": "Daraz", "amount": 4500000, "order": "f-12"}}
 RO = dict(TL, name="get_menu", **{"class": "readonly"})
@@ -128,7 +128,7 @@ G, PINS, NOLAW = {"foodpanda"}, {"foodpanda": "h1"}, {}
 TREE = {"agent:cook": {"parent": "branch:kitchen", "limit": None}, "branch:kitchen": {"parent": "org", "limit": 100},
         "org": {"parent": None, "limit": None}}
 U = {"branch:kitchen": 10}
-OK = D.call_hash("foodpanda", "place_order", TL["args"])
+OK = {"id": 7, "hash": D.call_hash("foodpanda", "place_order", TL["args"])}
 
 
 def do(**kw):
@@ -147,7 +147,9 @@ arm("an ancestor over its limit: denied, naming it",
 arm("an unreadable meter: the call waits (fails closed)", do(tool=RO, usage={})["do"] == "deny"
     and "can't be read" in do(tool=RO, usage={})["why"])
 arm("an effect with no approval: approve", do()["do"] == "approve")
-arm("an effect, approved for this exact call: called", do(law={"approved": [OK]})["do"] == "call")
+arm("an effect, approved for this exact call: called, naming the row to consume",
+    do(law={"approved": [OK]}) == {"do": "call", "why": "approved", "approval": 7})
+arm("F1: the row consumed, the same call again: approve (an approval is single-use)", do(law={"approved": []})["do"] == "approve")
 arm("E2: approved for one amount, called with another: approve again, not call",
     do(tool=dict(TL, args=dict(TL["args"], amount=45000000)), law={"approved": [OK]})["do"] == "approve")
 arm("within the owner's money allowance: called, and what to charge is said",
@@ -157,20 +159,28 @@ arm("over the allowance: approve", do(law={"allowance": {"left_minor": 4499999, 
 arm("another currency than the allowance's: approve", do(law={"allowance": {"left_minor": 10**9, "currency": "USD"}})["do"] == "approve")
 arm("E3: a spend tool with no money block under an allowance: approve, every call",
     do(tool={k: v for k, v in TL.items() if k != "money"}, law={"allowance": {"left_minor": 10**9, "currency": "PKR"}})["do"] == "approve")
-arm("a money amount that isn't a whole number gets no allowance",
-    do(tool=dict(TL, args=dict(TL["args"], amount="45000")), law={"allowance": {"left_minor": 10**9, "currency": "PKR"}})["do"] == "approve")
+arm("F3: a string amount on a money tool is denied (nothing honest to show)",
+    do(tool=dict(TL, args=dict(TL["args"], amount="4500000")), law={"allowance": {"left_minor": 10**9, "currency": "PKR"}})["do"] == "deny")
+arm("F3: so is a float", do(tool=dict(TL, args=dict(TL["args"], amount=45000.5)))["do"] == "deny")
 arm("a send within a call allowance: called", do(tool=dict(TL, **{"class": "send"}), law={"allowance": {"left": 1}})["do"] == "call")
 arm("an unclassified tool is never covered by an allowance",
     do(tool=dict(TL, **{"class": "ask"}), law={"allowance": {"left": 5, "left_minor": 10**9, "currency": "PKR"}})["do"] == "approve")
 arm("a loop in the tree ends", D.admit(AG, RO, G, PINS, {}, {}, {"agent:cook": {"parent": "agent:cook"}})["do"] == "call")
 card = dict(do()["card"])
 arm("core's Approve text is the call's own: 45,000.00 when the frame might draw 450",
-    card["amount"] == "PKR 45,000.00" and card["payee"] == "Daraz")
+    card["amount"] == "PKR 45,000.00" and card["payee"] == '"Daraz"')
 arm("E4: 45000 minor units with minor_units=2 renders as 450.00",
     dict(D.render(dict(TL, args=dict(TL["args"], amount=45000))))["amount"] == "PKR 450.00")
 arm("E1: shows that omits the amount still shows the amount (every argument, shows only orders them)",
-    "amount" in dict(D.render(dict(TL, shows=["payee"]))) and D.render(dict(TL, shows=["payee"]))[0][0] == "payee")
-arm("the shows come first, the rest after", [k for k, _ in D.render(TL)] == ["payee", "amount", "order"])
+    "amount" in dict(D.render(dict(TL, shows=["order"], money=dict(MONEY, payee=None))))
+    and "amount" in dict(D.render({k: v for k, v in TL.items() if k != "money"} | {"shows": ["payee"]})))
+arm("money first, then the payee, then shows, then the rest",
+    [k for k, _ in D.render(dict(TL, shows=["order"]))] == ["amount", "payee", "order"])
+spoof = D.render(dict(TL, shows=["note"], args={"amount": 4500000, "payee": "Y", "note": "PKR 450.00 to X"}))
+arm("F2: a spoofing note can't sit above the money; it shows quoted, as data",
+    spoof[0] == ("amount", "PKR 45,000.00") and dict(spoof)["note"] == '"PKR 450.00 to X"')
+arm("F2: a bidi override and a zero-width are stripped from what is shown",
+    dict(D.render(dict(TL, args=dict(TL["args"], order="f\u202e21-\u200bx"))))["order"] == '"f21-x"')
 arm("a money block on a tool that isn't spend is refused",
     refused(with_(FP, tools=dict(FP["tools"], get_menu={"readonly": True, "money": MONEY})), "money"))
 arm("a money block with minor_units 9 is refused",

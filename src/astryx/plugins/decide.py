@@ -132,7 +132,8 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
             server lists now; money = the tool's manifest `money` block (§8b)
     grants  the plugins the caller is granted
     pins    {plugin: the hash the owner accepted}
-    law     {"approved": [call_hash(...) of each approval row the owner (or the payer) gave],
+    law     {"approved": [{"id": row id, "hash": call_hash(...)}, …] the UNUSED approval rows (single-use: the
+             effect layer consumes the returned id atomically with the call, and no row consumed = no call),
              "allowance": {"left": calls} | {"left_minor": int, "currency": "PKR"} | None}   the owner's rows
     usage   {entity: units used this period}; an entity with a limit and no reading → the call waits (fails closed)
     tree    {entity: {"parent": entity | None, "limit": int | None}}"""
@@ -148,11 +149,16 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
         return {"do": "deny", "why": over}
     if cls == "readonly":
         return {"do": "call", "why": ""}
-    if call_hash(p, name, tool.get("args") or {}) in (law.get("approved") or ()):
-        return {"do": "call", "why": "approved"}
+    amt = money(tool.get("money"), tool.get("args") or {})
+    if cls == "spend" and tool.get("money") and not amt:
+        return {"do": "deny", "why": "the amount isn't a whole number in minor units with a currency, so it can't be "
+                                     "shown honestly or approved"}
+    h = call_hash(p, name, tool.get("args") or {})
+    row = next((r for r in law.get("approved") or () if r.get("hash") == h), None)
+    if row:
+        return {"do": "call", "why": "approved", "approval": row.get("id")}
     allow = law.get("allowance") or {}
     if cls == "spend":
-        amt = money(tool.get("money"), tool.get("args") or {})
         if amt and allow.get("currency") == amt[1] and amt[0] <= int(allow.get("left_minor", 0)):
             return {"do": "call", "why": "within the owner's allowance", "charge": amt}
     elif cls in ("send", "delete") and int(allow.get("left", 0)) > 0:
@@ -161,21 +167,31 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
 
 
 def render(tool: dict) -> list[tuple[str, str]]:
-    """What core's own Approve shows, outside any frame (§8b): EVERY argument of the actual call, the tool's `shows`
-    first, money formatted from its declared minor units, never the raw number. No argument is ever hidden."""
+    """What core's own Approve shows, outside any frame (§8b): EVERY argument of the actual call. For a spend, core's
+    money line is always first (formatted from its declared units, never the raw number), then the payee if declared,
+    then the tool's `shows`, then the rest. A string is shown quoted, as data, with control and format characters
+    (bidi overrides, zero-widths) removed, so no argument can pose as core's text or reorder what is read."""
     args, spec = tool.get("args") or {}, tool.get("money") or {}
-    first = [a for a in (tool.get("shows") or []) if a in args]
-    rest = sorted(a for a in args if a not in first)
     amt = money(spec, args)
+    lead = [a for a in (spec.get("amount"), spec.get("payee")) if amt and a in args]
+    first = [a for a in (tool.get("shows") or []) if a in args and a not in lead]
+    rest = sorted(a for a in args if a not in lead and a not in first)
     out = []
-    for a in first + rest:
+    for a in lead + first + rest:
         if amt and a == spec.get("amount"):
-            v = f"{amt[1]} {amt[0] // 10 ** int(spec.get('minor_units', 0)):,}" + (
-                f".{amt[0] % 10 ** int(spec['minor_units']):0{int(spec['minor_units'])}d}" if int(spec.get("minor_units", 0)) else "")
+            mu = int(spec.get("minor_units", 0))
+            v = f"{amt[1]} {amt[0] // 10 ** mu:,}" + (f".{amt[0] % 10 ** mu:0{mu}d}" if mu else "")
+        elif isinstance(args[a], str):
+            v = json.dumps(_clean(args[a]), ensure_ascii=False)
         else:
-            v = json.dumps(args[a], ensure_ascii=False) if not isinstance(args[a], str) else args[a]
+            v = _clean(json.dumps(args[a], ensure_ascii=False))
         out.append((a, v))
     return out
+
+
+def _clean(text: str) -> str:
+    import unicodedata
+    return "".join(ch for ch in text if unicodedata.category(ch) not in ("Cc", "Cf"))
 
 
 def _over(entity, usage: dict, tree: dict) -> str:

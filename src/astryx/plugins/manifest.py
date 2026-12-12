@@ -12,7 +12,8 @@ Pure and dependency-free: the channel table imports it, and hooks import the tab
       "source":   {"git": "https://…", "commit": "<40 hex>"} | {"package": "https://…", "sha256": "<64 hex>"}
                   | {"path": "<a local folder>"},                     a sideload
       "tools":    {"<name>": {"readonly": true} | {"effect": "send" | "spend" | "delete", "shows": [<args>],
-                                            "money": {"amount": <arg>, "currency": <arg> | "PKR", "minor_units": 2}} | {}},
+                                            "money": {"amount": <arg>, "currency": <arg> | "PKR", "minor_units": 2,
+                                                      "payee": <arg>}} | {}},
       "triggers": [{"name": "…", "tool": "<a tool>", "schedule": "<cron>", "tz": "…", "args": {…}}],
       "senses":   [{"name": "…", "tool": "<a tool>"}],
       "skills":   ["skills/x.md"],
@@ -246,10 +247,11 @@ def validate(m) -> list[str]:
         mo = t.get("money")
         if mo is not None and (t.get("effect") != "spend" or not isinstance(mo, dict)
                                or not isinstance(mo.get("amount"), str) or not NAME.fullmatch(mo["amount"])
+                               or ("payee" in mo and (not isinstance(mo["payee"], str) or not NAME.fullmatch(mo["payee"])))
                                or not isinstance(mo.get("currency"), str)
                                or not (ISO.fullmatch(mo["currency"]) or NAME.fullmatch(mo["currency"]))
                                or isinstance(mo.get("minor_units", 0), bool) or mo.get("minor_units", 0) not in range(5)):
-            err(f"{p}.money: on a spend tool, {{amount: <arg>, currency: <arg> | PKR, minor_units: 0-4}}")
+            err(f"{p}.money: on a spend tool, {{amount: <arg>, currency: <arg> | PKR, minor_units: 0-4, payee?: <arg>}}")
 
     settings = m.get("settings", [])
     keys: set[str] = set()

@@ -153,7 +153,8 @@ org's services; on the public cog it is arun's gateway, with the same `admit`.
 - **pins**: the server's current tool list must hash to the pinned one, or nothing is called until the owner accepts
   the diff;
 - **the law**: an effect tool needs an approval row for **this exact call** (the row stores a hash of the tool and
-  its arguments; a changed argument is a new call), unless a standing allowance covers it ("Foodpanda may spend up
+  its arguments; a changed argument is a new call). An approval is single-use: the gateway consumes the row
+  atomically with the call, so an approved message or payment can't be replayed. Unless a standing allowance covers it ("Foodpanda may spend up
   to Rs 3,000 a day"): one approval for a budget, not one per order. An allowance raises the law's external-spend
   line, so only the owner sets one, recorded as a row; no agent or member role can. A money allowance is summed in
   the tool's declared `money` units and currency; a spend tool without a `money` block gets no allowance, so every
@@ -260,7 +261,9 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   currency), and core's button renders the actual call ("Approve Rs 45,000 to X"), never what the frame draws. It
   renders **every** argument: `shows` only orders them, and the rest sit under "details", so a publisher can't hide
   one by leaving it out. Money is formatted from the declared `minor_units` and currency, never the raw number (45000
-  paisa is Rs 450.00). A page that shows Rs 450 can't get Rs 45,000 approved.
+  paisa is Rs 450.00). A page that shows Rs 450 can't get Rs 45,000 approved. For a spend, core's money line always comes first, then the payee;
+  any string an argument carries is shown quoted, as data, with control and bidi characters removed. A spend whose
+  amount isn't a whole number in minor units is refused: there is nothing honest to show.
 - **Money (arun's client pattern).** arun's client guide sets the shape: the model is not the authority for money. A
   payment plugin splits it into `payment_confirm` (stores a pending form, returns its id, moves nothing) and
   `payment_execute`, which takes the form id **and the payee and amount again** (its `shows`). The plugin refuses an
