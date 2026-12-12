@@ -191,6 +191,13 @@ arm("J1: covers ['agents']: an agent spends it; a member and a card customer get
 arm("J1: covers ['org'] or ['members'] covers no one, so no member or customer reaches the owner's money",
     J(["org"], AG) == J(["org"], MEM) == J(["org"], CUST) == J(["members"], MEM) == "approve")
 arm("J1: a member named explicitly is covered (the owner's act)", J(["member:m"], MEM) == "call")
+JT = lambda covers, who, tree: do(caller=who, tree=tree, law={"allowance": {"left_minor": 10**9, "currency": "PKR", "covers": covers}})["do"]  # noqa: E731
+arm("J2/BC-3: a member under a covered team node is not covered (only a named member is)",
+    JT(["team:ops"], MEM, dict(TREE, **{"team:ops": {"parent": "members"}, "member:m": {"parent": "team:ops"}})) == "approve")
+arm("J2: a customer charged under the agent that serves it never spends the allowance",
+    JT(["agents"], CUST, dict(TREE, **{"person:cust": {"parent": "agent:cook"}})) == "approve")
+arm("J2: an unknown kind under agents gets no allowance",
+    JT(["agents"], {"entity": "bot:z", "via": "agent"}, dict(TREE, **{"bot:z": {"parent": "agents"}})) == "approve")
 arm("H2: an allowance with no cover covers no one", do(law={"allowance": {"left_minor": 10**9, "currency": "PKR"}})["do"] == "approve")
 arm("a loop in the tree ends", D.admit(AG, RO, G, PINS, {}, {}, {"agent:cook": {"parent": "agent:cook"}})["do"] == "call")
 card = dict(do()["card"])

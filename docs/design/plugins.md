@@ -170,8 +170,10 @@ the pure half; the gateway module is build step 3, and the advisory grading belo
   to Rs 3,000 a day"): one approval for a budget, not one per order. An allowance raises the law's external-spend
   line, so only the owner sets one, recorded as a row; no agent or member role can. An allowance names the entities
   it covers: by default `agents` (§11's agents root), never members (a member spending the org's money is an owner
-  act under local.md too). `org` and `members` can never be covered, since members and people sit below them: the
-  writer refuses them and `admit` ignores them. A member is covered only when named. A caller outside them, a member or a customer viewing a card, never spends it and gets the approval
+  act under local.md too). An allowance is used only by an agent under a covered node, or by a member it names; a
+  person never, and no other kind of entity either. This is decided by the caller's own kind, never by node names, so
+  a new grouping (a team of members) or a customer charged under the agent that serves it can't reach the owner's
+  money. A caller outside them, a member or a customer viewing a card, never spends it and gets the approval
   path instead. A money allowance is summed in
   the tool's declared `money` units and currency; a spend tool without a `money` block gets no allowance, so every
   call is denied: core can't show what it spends, so there is nothing honest to approve. When the owner classifies a

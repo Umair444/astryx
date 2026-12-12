@@ -177,7 +177,7 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
     if row:
         return {"do": "call", "why": "approved", "approval": row.get("id")}
     allow = law.get("allowance") or {}
-    if allow and not set(_ancestors(caller.get("entity"), tree)) & cover(allow.get("covers")):
+    if allow and not covered(caller.get("entity"), allow.get("covers"), tree):
         allow = {}                  # an allowance is the owner's money for those it names, never a card viewer's
     if cls == "spend":
         if amt and allow.get("currency") == amt[1] and amt[0] <= int(allow.get("left_minor", 0)):
@@ -215,14 +215,17 @@ def _clean(text: str) -> str:
     return "".join(ch for ch in text if unicodedata.category(ch) not in ("Cc", "Cf"))
 
 
-NEVER_COVER = frozenset({"org", "members"})   # nodes with members or people below them (§11's two roots)
-
-
-def cover(covers) -> set:
-    """What an allowance may cover: the entities it names, minus any node with a member or a person below it. The
-    owner's money reaches a member only when that member is named (`member:x`), never through `org` or `members`.
-    The allowance writer refuses those names; admit ignores them too, so a hand-written row can't widen it."""
-    return set(covers or ()) - NEVER_COVER
+def covered(entity, covers, tree: dict) -> bool:
+    """May this caller spend the owner's allowance? Decided by the caller's OWN kind, never by node names, so an
+    unknown kind or a new grouping falls on the safe side: an `agent:` under a covered node, or a `member:` the
+    allowance names itself. A person (a customer on a card) never, and nor does any other kind."""
+    covers = set(covers or ())
+    kind = str(entity or "").split(":", 1)[0]
+    if kind == "agent":
+        return bool(set(_ancestors(entity, tree)) & covers)
+    if kind == "member":
+        return entity in covers
+    return False
 
 
 ATTENDED = ("agent", "card")        # approvals reach a human: an agent's turn, a card's page (its own plugin only, §8b)
