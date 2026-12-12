@@ -92,6 +92,13 @@ arm("target: its thread's chat", T({"thread": "ec:g-1", "to_agent": "owner"}) ==
 arm("target: its person's chat, un-threaded or on an auto-minted t- thread",
     T({"thread": None, "to_agent": "ec-u-ann"}) == ("chat", "u-ann") and T({"thread": "t-9", "to_agent": "ec-u-ann"}) == ("chat", "u-ann"))
 arm("target: a person of ours on another surface's thread is that surface's", T({"thread": "wa:1@g.us", "to_agent": "ec-u-ann"})[0] == "skip")
+WA = Channel("whatsapp", "WhatsApp", person="wa", thread="wa", group=r".+@g\.us", dm=r".+@(s\.whatsapp\.net|lid)", plugin="whatsapp")
+wa_name = C.fallback(WA, "acct7@s.whatsapp.net")
+arm("Z1: an unlinked WhatsApp person's minted name, un-threaded or on t-, rings the home doorbell (the bridge's way)",
+    C.target({"thread": "t-abc", "to_agent": wa_name}, WA, True) == ("doorbell", None)
+    and C.target({"thread": "", "to_agent": wa_name}, WA, True) == ("doorbell", None))
+arm("Z1: ... and is left pending, never refused, on a lane that isn't home", C.target({"thread": "t-abc", "to_agent": wa_name}, WA)[0] == "skip")
+arm("Z1: a wa:<jid> thread still goes to its chat", C.target({"thread": "wa:team7@g.us", "to_agent": wa_name}, WA, True) == ("chat", "team7@g.us"))
 arm("target: a chat id of neither shape is refused, never handed to the platform",
     T({"thread": "ec:owner", "to_agent": "owner"})[0] == "refuse" and T({"thread": "ec:u-ann; x", "to_agent": "owner"})[0] == "refuse")
 arm("target: the owner's un-threaded row rings the HOME channel's doorbell only",

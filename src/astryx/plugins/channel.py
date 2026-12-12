@@ -101,20 +101,26 @@ def tally(poll: dict | None, ch, voter: str, name: str, selected: list, now: str
 
 
 def target(row: dict, ch, home: bool = False) -> tuple[str, str | None]:
-    """Where an UNSTAMPED wire row goes on this channel. ("chat", id): its thread's (<thread>:<chat>), else its
-    addressee's (<person>-<chat>). ("doorbell", None): the home channel's own, for the owner's rows with no thread or an
-    auto-minted t- one (the host finds the sender's home route, else seed's, and never guesses past them). ("skip", why):
-    another surface's row, left pending for its consumer. ("refuse", why): a chat id that fits neither of the channel's
-    shapes, never handed to a platform that may resolve a name fuzzily (2026-07-25: wa:owner reached a stranger)."""
+    """Where an UNSTAMPED wire row goes on this channel:
+      ("chat", id)        its thread's chat (<thread>:<chat>); or, un-threaded (empty or an auto-minted t-), its
+                          addressee's (<person>-<chat>) when that id is one of the channel's chat ids
+      ("doorbell", None)  the HOME channel only: the owner's un-threaded rows, and a person's whose name isn't a chat id
+                          (the name core mints for an unlinked WhatsApp sender drops its @domain). An unclear
+                          destination lands with the owner, never a third party (abstractor-1 Z1; the bridge's way)
+      ("skip", why)       another surface's row, left pending for its consumer
+      ("refuse", why)     a THREAD whose chat fits neither of the channel's shapes: never handed to a platform that may
+                          resolve a name fuzzily (2026-07-25: wa:owner reached a stranger)"""
     import re
     thread, to = row.get("thread") or "", row.get("to_agent") or ""
-    t, p = ch.thread + ":", ch.person + "-"
-    chat = thread[len(t):] if thread.startswith(t) else (to[len(p):] if to.startswith(p) and (not thread or thread.startswith("t-")) else "")
-    if chat:
-        if not any(rx and re.fullmatch(rx, chat) for rx in (ch.group, ch.dm)):
-            return "refuse", f"{chat!r} isn't one of {ch.name}'s chat ids"
-        return "chat", chat
-    if home and to == "owner" and (not thread or thread.startswith("t-")):
+    fits = lambda c: any(rx and re.fullmatch(rx, c) for rx in (ch.group, ch.dm))  # noqa: E731
+    if thread.startswith(ch.thread + ":"):
+        chat = thread[len(ch.thread) + 1:]
+        return ("chat", chat) if fits(chat) else ("refuse", f"{chat!r} isn't one of {ch.name}'s chat ids")
+    if thread and not thread.startswith("t-"):
+        return "skip", "a named thread of another surface"
+    if to.startswith(ch.person + "-") and fits(to[len(ch.person) + 1:]):
+        return "chat", to[len(ch.person) + 1:]
+    if home and (to == "owner" or to.startswith(ch.person + "-")):
         return "doorbell", None
     return "skip", "not this channel's row"
 

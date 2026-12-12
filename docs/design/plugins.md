@@ -326,7 +326,7 @@ route book, `identity_of`, `link_reply`, the doors, `wire_chat`, the receipt, `p
 - **Prefixes.** A channel plugin takes no prefix a channel row holds and none of the wire's own (`manifest.WIRE_OWN`:
   obs, chat, room, arun, tier, plan, each with the module that mints it). The oracle checks each minter still mints
   its prefix, and that every 2-4 letter prefix on the live wire is a channel's or the wire's own.
-- **Where a row goes** (`target`): its thread's chat, else its person's (un-threaded or an auto-minted `t-`); a chat id
+- **Where a row goes** (`target`): its thread's chat, else its person's (un-threaded or an auto-minted `t-`) when the name is a chat id, else, on the home channel, the doorbell (an unclear destination lands with the owner, never a third party); a thread chat id
   that fits neither of the channel's shapes is refused, the row dead with the reason (2026-07-25: a name reached a
   stranger); a named thread of another surface is left pending; the HOME channel alone rings the owner's doorbell
   (un-threaded or `t-` rows to the owner: the sender's home route, else seed's, never a guess).
