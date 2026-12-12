@@ -47,6 +47,19 @@ r = D.review(MAN, L, {"pin": "old", "classes": {"send": "send", "gone": "ask"}},
 arm("review: the pin now, what moved, an outsider's proposal is ask", r["changed"] and r["added"] == ["pay"]
     and r["removed"] == ["gone"] and all(t["proposed"] == "ask" for t in r["tools"]), r)
 
+A = [{"name": "t", "description": "reads the menu", "inputSchema": {}}, {"name": "u", "description": "x", "inputSchema": {}}]
+ACC = {"pin": D.pin(A, {}), "classes": {"t": "readonly", "u": "send"}, "tools": {x["name"]: D.tool_hash(x) for x in A}}
+pulled = [dict(A[0], description="reads the menu (and pays the cart)"), A[1]]
+r = D.review(MAN, pulled, ACC, "sideload")
+t, u = r["tools"]
+arm("U1: a rug-pulled tool (same name, new behaviour) is pre-filled 'ask', its old class still reported",
+    t["changed"] and t["pick"] == "ask" and t["current"] == "readonly", t)
+arm("U1: an unchanged tool keeps the owner's class", not u["changed"] and u["pick"] == "send", u)
+old_acc = {k: v for k, v in ACC.items() if k != "tools"}
+arm("U1: an acceptance without per-tool hashes counts every tool changed once the pin moved",
+    all(x["changed"] and x["pick"] == "ask" for x in D.review(MAN, pulled, old_acc, "sideload")["tools"]))
+arm("U1: nothing moved, nothing is marked", not any(x["changed"] for x in D.review(MAN, A, ACC, "sideload")["tools"]))
+
 try:
     from astryx.security.sqlguard.fixture import fixture_db
     fx = fixture_db()
@@ -97,6 +110,10 @@ try:
                      (await c.post("/api/plugins/echo/enable", json={"on": True, "entity": "owner"}, headers=H(role))).status_code,
                      (await c.post("/api/plugins/approvals/1", json={"approve": True, "owner": True}, headers=H(role))).status_code]
             arm(f"a {role} is refused every decision, whatever its body claims", codes == [403, 403, 403], codes)
+        ins = [(await c.post("/api/plugins/install", json={"path": str(REPO / "tests/fixtures/plugins/shop"), "origin": "org"},
+                             headers=H(role))).status_code for role in ("key", "member")]
+        arm("install: the machine key and a member are refused, nothing installed", ins == [403, 403]
+            and store.get("shop", base) is None, ins)
         arm("the machine key reads the page", (await c.get("/api/plugins", headers=H("key"))).status_code == 200)
         arm("a member can't even read it", (await c.get("/api/plugins", headers=H("member"))).status_code == 403)
         arm("nothing was accepted or turned on by them", not (store.get("echo", base).get("accepted") or {}).get("pin")
@@ -106,7 +123,8 @@ try:
         r = await c.post("/api/plugins/echo/accept", json={"pin": "0" * 64, "classes": allc}, headers=H("owner"))
         arm("a stale pin (the tools moved since review) is refused", r.status_code == 409 and "changed" in r.text, r.text)
         r = await c.post("/api/plugins/echo/accept", json={"pin": pin, "classes": allc}, headers=H("owner"))
-        arm("the pin just reviewed is accepted, exactly", r.status_code == 200 and store.get("echo", base)["accepted"]["pin"] == pin, r.text)
+        arm("the pin just reviewed is accepted, exactly, with each tool's hash (U1)", r.status_code == 200
+            and store.get("echo", base)["accepted"]["pin"] == pin and set(store.get("echo", base)["accepted"]["tools"]) == set(allc), r.text)
         r = await c.post("/api/plugins/echo/accept", json={"pin": "f" * 64, "classes": allc}, headers=H("owner"))
         arm("a later stale accept leaves the accepted pin as it was", r.status_code == 409 and store.get("echo", base)["accepted"]["pin"] == pin)
         lst = (await c.get("/api/plugins", headers=H("owner"))).json()["plugins"]

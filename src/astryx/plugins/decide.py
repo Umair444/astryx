@@ -109,20 +109,37 @@ def classes(manifest, owner: dict[str, str], origin: str) -> dict[str, str]:
 CLASSES = ("readonly", "send", "spend", "delete", "ask")
 
 
+def tool_hash(t: dict) -> str:
+    """One listed tool, as the owner accepted it: its name, description and input schema."""
+    body = {"name": t.get("name"), "description": t.get("description") or "", "inputSchema": t.get("inputSchema") or {}}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def review(manifest, listed: list[dict], accepted: dict, origin: str) -> dict:
-    """What the owner sees before accepting (§4): what the server lists NOW, its pin, what changed since the pin the
-    owner accepted, and each tool's proposed and current class. Pure."""
+    """What the owner sees before accepting (§4): what the server lists NOW, its pin, and per tool its proposed class,
+    the class the owner gave it, whether it CHANGED since then, and what to pre-fill. A changed or new tool is never
+    pre-filled with its old class (a rug pull keeps a tool's name and changes what it does underneath: one click must
+    not ratify "only reads" for it; abstractor-1 U1): it starts at its proposal, which is "ask" outside the trusted
+    origins. An acceptance kept without per-tool hashes counts every tool as changed once the pin moved. Pure."""
     m = M.normalize(manifest)
+    acc = accepted or {}
     proposed = classes(manifest, {}, origin)
-    have = set((accepted or {}).get("classes") or {})
-    names = [t["name"] for t in listed]
+    had, hashes = acc.get("classes") or {}, acc.get("tools")
     now = pin(listed, {})
-    return {"pin": now, "accepted": (accepted or {}).get("pin") or "", "changed": now != (accepted or {}).get("pin"),
-            "added": sorted(set(names) - have) if have else [], "removed": sorted(have - set(names)),
-            "tools": [{"name": t["name"], "description": t.get("description") or "",
-                       "params": sorted(((t.get("inputSchema") or {}).get("properties") or {}).keys()),
-                       "proposed": proposed.get(t["name"], "ask"), "current": ((accepted or {}).get("classes") or {}).get(t["name"]),
-                       "money": ((m.get("tools") or {}).get(t["name"]) or {}).get("money")} for t in listed]}
+    moved = now != acc.get("pin")
+    out = []
+    for t in listed:
+        n = t["name"]
+        changed = n not in had or (moved and (hashes is None or hashes.get(n) != tool_hash(t)))
+        cur = had.get(n)
+        out.append({"name": n, "description": t.get("description") or "",
+                    "params": sorted(((t.get("inputSchema") or {}).get("properties") or {}).keys()),
+                    "proposed": proposed.get(n, "ask"), "current": cur, "changed": bool(acc.get("pin")) and changed,
+                    "pick": proposed.get(n, "ask") if changed or cur is None else cur,
+                    "money": ((m.get("tools") or {}).get(n) or {}).get("money")})
+    names = {t["name"] for t in listed}
+    return {"pin": now, "accepted": acc.get("pin") or "", "changed": moved, "tools": out,
+            "added": sorted(names - set(had)) if had else [], "removed": sorted(set(had) - names)}
 
 
 def acceptable(manifest, listed: list[dict], shown_pin: str, chosen: dict[str, str]) -> str:

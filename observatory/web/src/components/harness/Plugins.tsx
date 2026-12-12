@@ -11,7 +11,7 @@ import { LightDot, quiet } from './parts'
 type Row = { id: string; name: string; version: string; enabled: boolean; runtime: string; channel: boolean
   home: boolean; accepted: boolean; light: Light; notice: string }
 type Tool = { name: string; description: string; params: string[]; proposed: string; current: string | null
-  money: Record<string, unknown> | null }
+  changed: boolean; pick: string; money: Record<string, unknown> | null }
 type Review = { pin: string; accepted: string; changed: boolean; added: string[]; removed: string[]; tools: Tool[] }
 type Approval = { id: number; plugin: string; tool: string; asked_by: string; card: [string, string][]; expires: string }
 
@@ -36,8 +36,7 @@ export default function Plugins() {
   }, [])
   useEffect(() => { void load() }, [load])
 
-  if (!rows) return null                         // not the owner, or none to show yet
-  if (!rows.length && !waiting.length) return null
+  if (!rows) return null                         // not the owner
 
   async function act(fn: () => Promise<unknown>) {
     setErr(null)
@@ -48,6 +47,7 @@ export default function Plugins() {
     <section className="mb-9 ax-controls">
       <SectionHead title="Plugins" count={rows.length || undefined} />
       {err && <p className="mb-2 text-[12.5px] text-bad">{err}</p>}
+      <AddPlugin onAdded={load} />
 
       {waiting.length > 0 && (
         <Panel className="p-0 mb-3 overflow-hidden">
@@ -112,7 +112,7 @@ function ReviewPanel({ id, onDone }: { id: string; onDone: () => Promise<void> }
 
   useEffect(() => {
     api<Review>(`/plugins/${id}/review`)
-      .then((x) => { setR(x); setPick(Object.fromEntries(x.tools.map((t) => [t.name, t.current ?? t.proposed]))) })
+      .then((x) => { setR(x); setPick(Object.fromEntries(x.tools.map((t) => [t.name, t.pick]))) })   // a changed tool starts at "ask", never its old class
       .catch((e) => setErr(message(e)))
   }, [id])
 
@@ -139,6 +139,7 @@ function ReviewPanel({ id, onDone }: { id: string; onDone: () => Promise<void> }
             <div className="min-w-0 flex-1">
               <p className="text-[13px] text-ink">{t.name}{t.params.length ? <span className="text-ink-mute"> ({t.params.join(', ')})</span> : null}</p>
               {t.description && <p className="text-[12px] text-ink-dim">{t.description}</p>}
+              {t.changed && <p className="text-[12px] text-warn">Changed since you accepted it{t.current ? ` (it was: ${CLASSES.find(([v]) => v === t.current)?.[1] ?? t.current})` : ' (new)'}. Choose again.</p>}
               {t.money && <p className="text-[12px] text-ink-mute">Declares what it spends, so a payment can be shown to you exactly</p>}
             </div>
             <select value={pick[t.name]} onChange={(e) => setPick({ ...pick, [t.name]: e.target.value })}
@@ -154,5 +155,34 @@ function ReviewPanel({ id, onDone }: { id: string; onDone: () => Promise<void> }
       </div>
       {err && <p className="mt-2 text-[12.5px] text-bad">{err}</p>}
     </div>
+  )
+}
+
+
+function AddPlugin({ onAdded }: { onAdded: () => Promise<void> }) {
+  const [git, setGit] = useState('')
+  const [commit, setCommit] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [say, setSay] = useState<string | null>(null)
+  async function add() {
+    setBusy(true); setSay(null)
+    try {
+      const r = await apiSend<{ installed: string; warnings: string[] }>('POST', '/plugins/install', { git, commit })
+      setSay(`Installed ${r.installed}. Review its tools below, then turn it on.${r.warnings?.length ? ' ' + r.warnings.join(' ') : ''}`)
+      setGit(''); setCommit(''); await onAdded()
+    } catch (e) { setSay(message(e)) } finally { setBusy(false) }
+  }
+  return (
+    <Panel className="mb-3 px-5 py-3">
+      <p className="text-[12px] text-ink-mute mb-2">Add a plugin from its git repository, pinned to one commit (never a branch: a branch can change under you)</p>
+      <div className="flex flex-wrap gap-2">
+        <input value={git} onChange={(e) => setGit(e.target.value)} placeholder="https://github.com/…"
+          className="min-w-[16rem] flex-1 rounded-lg border border-line bg-deck-2 px-2.5 py-1.5 text-[12.5px] text-ink" />
+        <input value={commit} onChange={(e) => setCommit(e.target.value.trim())} placeholder="commit (40 characters)"
+          className="w-[22rem] max-w-full rounded-lg border border-line bg-deck-2 px-2.5 py-1.5 font-mono text-[12px] text-ink" />
+        <button className={quiet} disabled={busy || !git || !/^[0-9a-f]{40}$/.test(commit)} onClick={add}>{busy ? 'Installing…' : 'Install'}</button>
+      </div>
+      {say && <p className="mt-2 text-[12.5px] text-ink-dim">{say}</p>}
+    </Panel>
   )
 }

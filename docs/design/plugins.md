@@ -218,6 +218,16 @@ reconciler (H3) lands; on the cog the gateway's own database role is the wall. A
 signed-in owner, so nobody there can accept, enable or approve: it fails closed, and the key door is not reopened for
 it. Its owner's path is to seat the org on a cog (a cog of one is enough); this org is seated (measured 12-12).
 
+**Install (as built).** `astryx.plugins.install`: fetch (a git repository at its pinned commit, the HEAD checked, or a
+folder), then `plan` judges, then the store, the code folder (regular files only, no link out) and, for a container,
+the build. The pin recorded is where it was fetched from, never what the manifest says of itself. An installed plugin
+is off and not accepted. A container starts in review mode, with no network at all, so the owner's review can ask what
+tools it offers and nothing else; turning it on restarts it on the org's network, and off sends it back to review.
+Building from source runs the publisher's Dockerfile steps inside docker's build sandbox before anyone accepts
+anything: that is what building someone's code is, and why a catalog may ship a digest-pinned image instead. A process
+plugin (the repo's or the org's own only) is never built and is started by systemd. The owner's page installs from a
+git URL and a 40-hex commit; the CLI is `python -m astryx.plugins.install`.
+
 ## 6. Triggers, `due` and `wake`
 
 Pulse already claims due triggers by cron and evaluates each by kind. The change is one column pair:

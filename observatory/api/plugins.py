@@ -3,12 +3,13 @@
   GET  /api/plugins                         installed plugins: on or off, channel or not, accepted or waiting, the light
   GET  /api/plugins/{id}/review             what its server lists NOW against what the owner accepted (decide.review)
   POST /api/plugins/{id}/accept             {pin, classes}: accepted only if the server still lists exactly that pin
-  POST /api/plugins/{id}/enable             {on}
+  POST /api/plugins/{id}/enable             {on}: a container plugin moves between review (no network) and its network
+  POST /api/plugins/install                 {git, commit} | {path}: fetched, judged by decide.plan, installed OFF
   GET  /api/plugins/approvals               calls waiting on the owner, each with core's own text of it (decide.render)
   POST /api/plugins/approvals/{aid}         {approve: bool}: the owner decides; the asking agent hears, and its retry of
                                             the SAME call consumes the approval (single use, 24 h, bound to the pin)
 
-The page never runs a plugin's tool. Install (git or sideload -> plan -> fetch -> build -> start) is its own piece."""
+The page never runs a plugin's tool."""
 from __future__ import annotations
 
 import sys
@@ -105,7 +106,8 @@ async def accept(request: Request, pid: str, body: Accept):
     why = D.acceptable(e["manifest"], listed, body.pin, body.classes)
     if why:
         return _err(why, 409)
-    store.set_accepted(pid, {"pin": body.pin, "classes": dict(body.classes)})
+    store.set_accepted(pid, {"pin": body.pin, "classes": dict(body.classes),
+                             "tools": {t["name"]: D.tool_hash(t) for t in listed}})   # what each tool was (U1)
     return {"ok": True}
 
 
@@ -119,8 +121,37 @@ async def enable(request: Request, pid: str, body: Enable):
         return d
     if store.get(pid) is None:
         return _err("no such plugin", 404)
-    store.set_enabled(pid, body.on)
+    e = store.set_enabled(pid, body.on)
+    if M.runtime(e["manifest"]) == "container":   # on: the org's network; off: back to review (no network)
+        import asyncio
+        from astryx.plugins import install
+        await asyncio.to_thread(runtime.container_up, install._org(), e, None, not body.on)
     return {"ok": True}
+
+
+class Install(BaseModel):
+    git: str = ""
+    commit: str = ""
+    path: str = ""
+    origin: str = "sideload"
+
+
+@router.post("/api/plugins/install")
+async def install_one(request: Request, body: Install):
+    if (d := _deny_decide(request)):
+        return d
+    import asyncio
+    from astryx.plugins import install as I
+    if body.origin not in ("sideload", "org"):
+        return _err("origin: sideload, or org (code the org wrote)")
+    spec = {"git": body.git.strip(), "commit": body.commit.strip()} if body.git else {"path": body.path.strip()}
+    try:
+        out = await asyncio.to_thread(I.install, spec, body.origin)
+    except (store.Invalid, ValueError) as x:
+        return _err(str(x))
+    except Exception as x:  # noqa: BLE001 — a clone or a build that failed: said by type, its output stays in the log
+        return _err(f"it didn't install ({type(x).__name__})", 502)
+    return out if out.get("ok") else JSONResponse(out, status_code=409)
 
 
 PENDING = ("SELECT id, created, plugin, tool, card, asked_by, expires FROM plugin_approvals WHERE tenant = cog.tenant() "

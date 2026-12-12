@@ -85,13 +85,16 @@ def network_name(org: str) -> str:
     return f"ax-{org}-net"
 
 
-def run_argv(org: str, entry: dict, base: Path | None = None, uid: str = "", env_file: str = "ENV_FILE") -> list[str]:
-    """`docker run` for a container plugin, every wall in its flags."""
+def run_argv(org: str, entry: dict, base: Path | None = None, uid: str = "", env_file: str = "ENV_FILE",
+             review: bool = False) -> list[str]:
+    """`docker run` for a container plugin, every wall in its flags. `review`: no network at all, so a plugin the owner
+    hasn't accepted yet can only answer what tools it offers, never reach anything (it gets its network when he turns it
+    on)."""
     m = M.normalize(entry["manifest"])
     c, pid = m["mcp"]["container"], m["id"]
     return ["docker", "run", "-d", "--name", container_name(org, pid),
             "--label", f"astryx.org={org}", "--label", f"astryx.plugin={pid}",
-            "--restart", "unless-stopped", "--network", network_name(org),
+            "--restart", "unless-stopped", "--network", "none" if review else network_name(org),
             "--user", uid or f"{os.getuid()}:{os.getgid()}",
             "--read-only", "--tmpfs", "/tmp:rw,size=64m", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--memory", c.get("memory") or CONTAINER_MEMORY, "--cpus", str(c.get("cpus") or CONTAINER_CPUS),
@@ -119,8 +122,8 @@ def _run(argv: list[str], **kw) -> subprocess.CompletedProcess:
     return subprocess.run(argv, capture_output=True, text=True, timeout=600, **kw)
 
 
-def container_up(org: str, entry: dict, base: Path | None = None) -> str:
-    """Start (or replace) one org's container of a plugin."""
+def container_up(org: str, entry: dict, base: Path | None = None, review: bool = False) -> str:
+    """Start (or replace) one org's container of a plugin (`review`: with no network, run_argv)."""
     import tempfile
     b = base or store.root()
     data_dir(entry["id"], b).mkdir(parents=True, exist_ok=True)
@@ -131,7 +134,7 @@ def container_up(org: str, entry: dict, base: Path | None = None) -> str:
     with tempfile.NamedTemporaryFile("w", prefix="axplug.", suffix=".list") as f:    # 0600 (mkstemp)
         f.write("".join(f"{k}={v}\n" for k, v in env_of(entry, b, container=True).items()))
         f.flush()
-        return _run(run_argv(org, entry, b, env_file=f.name), check=True).stdout.strip()
+        return _run(run_argv(org, entry, b, env_file=f.name, review=review), check=True).stdout.strip()
 
 
 def container_down(org: str, pid: str) -> None:

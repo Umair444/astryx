@@ -57,7 +57,7 @@ def policy(env: dict | None = None) -> dict:
         from astryx import config
         env = {k: config.get(k, "") for k in ("ASTRYX_PLUGINS_CATALOG", "ASTRYX_PLUGINS_KEYS", "ASTRYX_PLUGINS_SIDELOAD")}
     keys = [k.strip() for k in str(env.get("ASTRYX_PLUGINS_KEYS") or "").split(",") if KEY.fullmatch(k.strip())]
-    side = str(env.get("ASTRYX_PLUGINS_SIDELOAD", "1")).strip().lower()
+    side = str(env.get("ASTRYX_PLUGINS_SIDELOAD") or "1").strip().lower()   # unset (config.get gives "") is the default
     return {"catalog": str(env.get("ASTRYX_PLUGINS_CATALOG") or "").strip(), "keys": keys,
             "sideload": side in ("1", "true", "yes", "on")}
 
