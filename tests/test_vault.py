@@ -168,12 +168,13 @@ with tempfile.TemporaryDirectory() as td:
         frag.get("ASTRYX_RUN_ON") == "DeepSeek" and frag.get("ANTHROPIC_AUTH_TOKEN") == DKEY, frag)
     import psycopg
     from astryx.econ import energy as En
-    real_connect, real_spent = psycopg.connect, En.spent
+    real_connect, real_spent, real_dsn = psycopg.connect, En.spent, RE.config.dsn
 
     class _C:
         def __enter__(self): return self
         def __exit__(self, *a): return False
     psycopg.connect = lambda *a, **k: _C()
+    RE.config.dsn = lambda *a, **k: "postgresql:///fixture"   # else DefaultDB raises first and C6 is vacuously green
     try:
         En.spent = lambda c, key, now=None: 99_999.0
         arm("C6 under its cap: the agent may start", RE.key_cap("lending") is None)
@@ -185,7 +186,7 @@ with tempfile.TemporaryDirectory() as td:
         arm("C6 a spend that can't be read refuses (unknown is never under the cap)", "can't be read" in (RE.key_cap("lending") or ""))
         arm("C6 an agent on a login has no cap", RE.key_cap("db") is None)
     finally:
-        psycopg.connect, En.spent = real_connect, real_spent
+        psycopg.connect, En.spent, RE.config.dsn = real_connect, real_spent, real_dsn
     call(API.connection_put, "lending", API.Connection())
     for agent, c, why in (("db", API.Connection(harness="codex", credential="Work login"), "a harness with no launcher"),
                           ("ghost", API.Connection(credential="Work login"), "an unknown agent"),
