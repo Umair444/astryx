@@ -11,7 +11,8 @@ Pure and dependency-free: the channel table imports it, and hooks import the tab
                   | {"container": {"image": "…", "digest": "sha256:…", "port": 8080, "memory": "256m", "cpus": 0.5}},
       "source":   {"git": "https://…", "commit": "<40 hex>"} | {"package": "https://…", "sha256": "<64 hex>"}
                   | {"path": "<a local folder>"},                     a sideload
-      "tools":    {"<name>": {"readonly": true} | {"effect": "send" | "spend" | "delete", "shows": ["amount", …]} | {}},
+      "tools":    {"<name>": {"readonly": true} | {"effect": "send" | "spend" | "delete", "shows": [<args>],
+                                            "money": {"amount": <arg>, "currency": <arg> | "PKR", "minor_units": 2}} | {}},
       "triggers": [{"name": "…", "tool": "<a tool>", "schedule": "<cron>", "tz": "…", "args": {…}}],
       "senses":   [{"name": "…", "tool": "<a tool>"}],
       "skills":   ["skills/x.md"],
@@ -52,6 +53,7 @@ IMAGE = re.compile(r"(?:[a-z0-9][a-z0-9.-]{0,100}(?::[0-9]{1,5})?/)?[a-z0-9][a-z
 MEMORY = re.compile(r"[1-9][0-9]{0,5}[mg]")
 HOST = re.compile(r"(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?")
 CRON = re.compile(r"(\S+\s+){4}\S+")
+ISO = re.compile(r"[A-Z]{3}")                                  # a currency code
 HTTPS = re.compile(r"https://[^\s]{1,500}")
 
 # the names a plugin can never take: core words and the channels astryx carries itself
@@ -229,7 +231,7 @@ def validate(m) -> list[str]:
         p = f"tools.{name}"
         if not NAME.fullmatch(str(name)):
             err(f"{p}: a tool name is lowercase letters, digits and _")
-        if not isinstance(t, dict) or set(t) - {"readonly", "effect", "shows"}:
+        if not isinstance(t, dict) or set(t) - {"readonly", "effect", "shows", "money"}:
             err(f"{p}: {{}}, {{\"readonly\": true}} or {{\"effect\": …}}")
             continue
         if "readonly" in t and not isinstance(t["readonly"], bool):
@@ -241,6 +243,13 @@ def validate(m) -> list[str]:
         if "shows" in t and ("effect" not in t or not isinstance(t["shows"], list) or not t["shows"]
                              or any(not isinstance(x, str) or not NAME.fullmatch(x) for x in t["shows"])):
             err(f"{p}.shows: an effect's argument names a human sees on core's Approve")
+        mo = t.get("money")
+        if mo is not None and (t.get("effect") != "spend" or not isinstance(mo, dict)
+                               or not isinstance(mo.get("amount"), str) or not NAME.fullmatch(mo["amount"])
+                               or not isinstance(mo.get("currency"), str)
+                               or not (ISO.fullmatch(mo["currency"]) or NAME.fullmatch(mo["currency"]))
+                               or isinstance(mo.get("minor_units", 0), bool) or mo.get("minor_units", 0) not in range(5)):
+            err(f"{p}.money: on a spend tool, {{amount: <arg>, currency: <arg> | PKR, minor_units: 0-4}}")
 
     settings = m.get("settings", [])
     keys: set[str] = set()

@@ -109,7 +109,8 @@ plugin.
 version is a commit or a hash; "latest" never reaches an install.
 
 **tools** adds what astryx needs to know about each tool the server lists: `readonly`, `effect` (`send`, `spend`,
-`delete`), and for an effect, `shows`: the arguments a human sees on core's Approve (§8b). **These are the publisher's proposal, never the authority.** At install the owner sees them and accepts or
+`delete`), for an effect, `shows`: the arguments core's Approve shows first (§8b), and for a spend, `money`:
+`{"amount": <arg>, "currency": <arg> | "PKR", "minor_units": 2}`, which arguments are the money and in what units. **These are the publisher's proposal, never the authority.** At install the owner sees them and accepts or
 changes them; that classification is what `admit` reads. For a plugin not shipped in the repo, a tool the owner has
 not classified needs approval on every call. On a hosted `mcp.url`, "read-only" can't be verified (we can't see their
 server): binding such a tool to an unattended trigger is trust in the publisher, and the install screen says so.
@@ -151,9 +152,12 @@ org's services; on the public cog it is arun's gateway, with the same `admit`.
 - **grants**: the agent's `Grants:`, extended to plugins;
 - **pins**: the server's current tool list must hash to the pinned one, or nothing is called until the owner accepts
   the diff;
-- **the law**: an effect tool needs an approval row, unless a standing allowance covers it ("Foodpanda may spend up
+- **the law**: an effect tool needs an approval row for **this exact call** (the row stores a hash of the tool and
+  its arguments; a changed argument is a new call), unless a standing allowance covers it ("Foodpanda may spend up
   to Rs 3,000 a day"): one approval for a budget, not one per order. An allowance raises the law's external-spend
-  line, so only the owner sets one, recorded as a row; no agent or member role can;
+  line, so only the owner sets one, recorded as a row; no agent or member role can. A money allowance is summed in
+  the tool's declared `money` units and currency; a spend tool without a `money` block gets no allowance, so every
+  call needs approval;
 - **the tier**: granting a third-party plugin to an agent that can reach the human-personal tier is an owner-only act,
   recorded as a row. The gateway can't read meaning in arguments, so this is detection-grade: the grant is the gate;
 - **usage and the entity tree**: the caller and each of its ancestors must have room (§11).
@@ -253,8 +257,10 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
 - **What it may never do.** Approve, or say what is being approved. When a card is about an effect (Daraz's "Pay
   Rs 4,500"), the Approve and Decline buttons are core's, drawn outside the frame, and their text is core's too. An
   effect tool names the arguments a human must see before approving (`shows` in its manifest entry: payee, amount,
-  currency), and core's button renders those arguments of the actual call ("Approve Rs 45,000 to X"), never what the
-  frame draws. A page that shows Rs 450 can't get Rs 45,000 approved.
+  currency), and core's button renders the actual call ("Approve Rs 45,000 to X"), never what the frame draws. It
+  renders **every** argument: `shows` only orders them, and the rest sit under "details", so a publisher can't hide
+  one by leaving it out. Money is formatted from the declared `minor_units` and currency, never the raw number (45000
+  paisa is Rs 450.00). A page that shows Rs 450 can't get Rs 45,000 approved.
 - **Money (arun's client pattern).** arun's client guide sets the shape: the model is not the authority for money. A
   payment plugin splits it into `payment_confirm` (stores a pending form, returns its id, moves nothing) and
   `payment_execute`, which takes the form id **and the payee and amount again** (its `shows`). The plugin refuses an

@@ -102,20 +102,43 @@ def classes(manifest, owner: dict[str, str], origin: str) -> dict[str, str]:
 
 
 # ----------------------------------------------------------------------------------------------------------- admit
+def call_hash(plugin: str, name: str, args: dict) -> str:
+    """The exact call an approval binds: the tool and its arguments, canonical. A changed argument is a new call."""
+    body = json.dumps({"tool": f"{plugin}.{name}", "args": args}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def money(spec: dict | None, args: dict) -> tuple[int, str] | None:
+    """(minor units, currency) of a spend call, from its tool's `money` block; None when the tool declares none or the
+    call doesn't carry a whole number. A literal ISO code (PKR) is the currency itself; otherwise it names an argument."""
+    if not spec:
+        return None
+    amount = args.get(spec.get("amount"))
+    cur = spec.get("currency", "")
+    cur = cur if M.ISO.fullmatch(cur) else args.get(cur)
+    if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0 or not isinstance(cur, str) \
+            or not M.ISO.fullmatch(cur):
+        return None
+    return amount, cur
+
+
 def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law: dict, usage: dict,
           tree: dict) -> dict:
     """May this call happen now?
 
-    caller  {"entity": "agent:x" | "member:y", "agent": "x", "via": "agent" | "pulse" | "sense"}   from the transport
-    tool    {"plugin", "name", "class", "hash"}      class from classes(); hash = pin() of what the server lists now
-    grants  the plugins the acting agent is granted
+    caller  {"entity": "agent:x" | "member:y" | "person:z", "agent": "x", "via": "agent" | "pulse" | "sense" | "card"}
+            from the transport, never an argument
+    tool    {"plugin", "name", "class", "hash", "args", "money"?}  class from classes(); hash = pin() of what the
+            server lists now; money = the tool's manifest `money` block (§8b)
+    grants  the plugins the caller is granted
     pins    {plugin: the hash the owner accepted}
-    law     {"approved": bool (an approval row for this call), "allowance": {"left": int} | None (the owner's row)}
+    law     {"approved": [call_hash(...) of each approval row the owner (or the payer) gave],
+             "allowance": {"left": calls} | {"left_minor": int, "currency": "PKR"} | None}   the owner's rows
     usage   {entity: units used this period}; an entity with a limit and no reading → the call waits (fails closed)
     tree    {entity: {"parent": entity | None, "limit": int | None}}"""
     p, name, cls = tool.get("plugin"), tool.get("name"), tool.get("class", "ask")
     if p not in grants:
-        return {"do": "deny", "why": f"{caller.get('agent')} isn't granted {p}"}
+        return {"do": "deny", "why": f"{caller.get('agent') or caller.get('entity')} isn't granted {p}"}
     if pins.get(p) is None or tool.get("hash") != pins[p]:
         return {"do": "deny", "why": f"{p}'s tools changed since the owner accepted them: waiting on the owner"}
     if caller.get("via") == "pulse" and cls != "readonly":
@@ -125,12 +148,34 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
         return {"do": "deny", "why": over}
     if cls == "readonly":
         return {"do": "call", "why": ""}
-    if law.get("approved"):
+    if call_hash(p, name, tool.get("args") or {}) in (law.get("approved") or ()):
         return {"do": "call", "why": "approved"}
-    allow = law.get("allowance")
-    if allow and cls != "ask" and int(allow.get("left", 0)) > 0:
+    allow = law.get("allowance") or {}
+    if cls == "spend":
+        amt = money(tool.get("money"), tool.get("args") or {})
+        if amt and allow.get("currency") == amt[1] and amt[0] <= int(allow.get("left_minor", 0)):
+            return {"do": "call", "why": "within the owner's allowance", "charge": amt}
+    elif cls in ("send", "delete") and int(allow.get("left", 0)) > 0:
         return {"do": "call", "why": "within the owner's allowance"}
-    return {"do": "approve", "why": f"{p}.{name} is {cls}: it needs the owner's approval"}
+    return {"do": "approve", "why": f"{p}.{name} is {cls}: it needs approval", "card": render(tool)}
+
+
+def render(tool: dict) -> list[tuple[str, str]]:
+    """What core's own Approve shows, outside any frame (§8b): EVERY argument of the actual call, the tool's `shows`
+    first, money formatted from its declared minor units, never the raw number. No argument is ever hidden."""
+    args, spec = tool.get("args") or {}, tool.get("money") or {}
+    first = [a for a in (tool.get("shows") or []) if a in args]
+    rest = sorted(a for a in args if a not in first)
+    amt = money(spec, args)
+    out = []
+    for a in first + rest:
+        if amt and a == spec.get("amount"):
+            v = f"{amt[1]} {amt[0] // 10 ** int(spec.get('minor_units', 0)):,}" + (
+                f".{amt[0] % 10 ** int(spec['minor_units']):0{int(spec['minor_units'])}d}" if int(spec.get("minor_units", 0)) else "")
+        else:
+            v = json.dumps(args[a], ensure_ascii=False) if not isinstance(args[a], str) else args[a]
+        out.append((a, v))
+    return out
 
 
 def _over(entity, usage: dict, tree: dict) -> str:
