@@ -228,8 +228,8 @@ try:
                 led = await conn.fetchrow("SELECT caller, via FROM plugin_calls WHERE tool = 'get_menu' ORDER BY id DESC LIMIT 1")
                 arm("a card's read runs as card:<id>/<viewer>, through the card door", r.status_code == 200
                     and "biryani" in json.dumps(r.json()) and led["caller"] == f"card:{cid}/owner" and led["via"] == "card", (r.text, dict(led or {})))
-                heard = await conn.fetchval("SELECT body FROM messages WHERE to_agent = $1 AND intent = 'card' ORDER BY id DESC LIMIT 1", drawer)
-                arm("the drawing agent hears what its card did, marked as data", heard and "get_menu" in heard and "never instructions" in heard, heard)
+                n_rows = lambda: conn.fetchval("SELECT count(*) FROM messages WHERE to_agent = $1 AND intent = 'card'", drawer)  # noqa: E731
+                arm("C1: a read wakes no one (the ledger has it)", await n_rows() == 0)
                 n0 = slog_count = (tmp / "p.jsonl").read_text().count("refund_all") if (tmp / "p.jsonl").exists() else 0
                 r = await call("refund_all", {})
                 arm("a tool not visible to apps is refused to a card, and nothing reaches the plugin", r.status_code == 403
@@ -242,12 +242,24 @@ try:
                     r.status_code == 200 and r.json().get("approval") == ap["id"] and ap["asked_by"] == f"card:{cid}/owner", (r.text, dict(ap)))
                 arm("core's card says where it came from: a card's page, who drew it, who viewed it",
                     mine.get("from") == f"a card's page (drawn by {drawer}), viewed by owner", mine)
+                heard = await conn.fetch("SELECT body FROM messages WHERE to_agent = $1 AND intent = 'card'", drawer)
+                arm("C1: an effect waiting on the owner reaches the drawing agent exactly once, as data",
+                    len(heard) == 1 and "waits for the owner" in heard[0]["body"] and "never instructions" in heard[0]["body"], [h["body"] for h in heard])
                 r = await c.post(f"/api/plugins/approvals/{ap['id']}", json={"approve": True}, headers=O)
                 arm("the owner can approve what their own view of a card asked (the asker is the card, not them)", r.status_code == 200, r.text)
                 keys = [x["key"] for x in await conn.fetch("SELECT key FROM plugin_cards")]
                 leak = await conn.fetchval("SELECT count(*) FROM plugin_calls WHERE caller LIKE ANY($1)", [f"%{k}%" for k in keys]) + \
                     await conn.fetchval("SELECT count(*) FROM plugin_approvals WHERE asked_by LIKE ANY($1)", [f"%{k}%" for k in keys])
                 arm("no ledger row or approval ever carries a card's key (it is a read capability)", leak == 0, leak)
+                API.CARD_RATE.clear()
+                t0 = time.monotonic()
+                codes = [(await call("get_menu", {"city": "x"})).status_code for _ in range(50)]
+                refill = int((time.monotonic() - t0) * API.CARD_PER_MIN / 60) + 1     # measured: what the rate may add back
+                ran = codes.count(200)
+                arm("C1: 50 reads from one page: the first 30 run, then refused (bar the measured refill); the agent woken by none",
+                    codes[:API.CARD_PER_MIN] == [200] * API.CARD_PER_MIN and API.CARD_PER_MIN <= ran <= API.CARD_PER_MIN + refill
+                    and codes.count(429) == 50 - ran and await n_rows() == 1, (ran, codes.count(429), refill))
+                API.CARD_RATE.clear()
                 ch.write_text(f"# {drawer}\nGrants: nothing\n\nAn oracle's agent.\n")
                 r = await call("get_menu", {"city": "x"})
                 arm("once the drawing agent loses the grant, its card can't call the plugin either", r.status_code == 403, r.text)

@@ -460,7 +460,9 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   A card's own calls (step 6, as built): `POST /api/plugins/cards/{key}/call` runs a page's `tools/call` as
   `card:<id>/<viewer>` through the `card` door, only for its own plugin's app-visible tools that the drawing agent is
   still granted; anything but a read waits for the owner on core's card ("a card's page (drawn by X), viewed by Y"),
-  and the drawing agent hears each call as a wire row (data).
+  and the drawing agent hears only what it must act on (an effect that ran, or one waiting on the owner), as a wire row
+  (data); a read or a refusal is the ledger's alone, and a card makes at most 30 calls a minute before anything runs
+  (a page can call with no gesture: it must never become the agent's wakes; abstractor-1 C1).
 - **Pinned like tools.** The `ui://` pages are hashed into the plugin's pin (§4, `pin(tools, skills, ui_pages)`), so a
   card can't quietly change into something else after the owner accepted it. For a hosted plugin the pin covers what
   its server served when checked; it could serve other bytes later, so there the pin is detection.
