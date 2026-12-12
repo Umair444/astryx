@@ -34,6 +34,27 @@ def installed_rows(base: Path | None = None) -> list[dict]:
     return rows
 
 
+def origin_for(spec: dict, asked: str, estate: Path, remotes: set[str]) -> str:
+    """The origin is a fact about the SOURCE, never the request's word (abstractor-1 O1): "org" (trusted: it may run as
+    a process, its publisher's classes pre-filled) only for a folder inside the org's estate or a git URL that is one of
+    the org's own remotes; anything else is "sideload", whatever was asked. Pure."""
+    if asked != "org":
+        return "sideload" if asked not in D.ORIGINS or asked in ("repo", "catalog") else asked
+    if "path" in spec:
+        p = Path(spec["path"]).resolve()
+        return "org" if p == estate.resolve() or estate.resolve() in p.parents else "sideload"
+    if "git" in spec:
+        norm = lambda u: u.strip().removesuffix(".git").rstrip("/").lower()  # noqa: E731
+        return "org" if norm(spec["git"]) in {norm(r) for r in remotes} else "sideload"
+    return "sideload"
+
+
+def own_remotes(repo: Path) -> set[str]:
+    """The org's own repositories: its checkout's git remotes (https URLs only)."""
+    out = subprocess.run(["git", "-C", str(repo), "remote", "-v"], capture_output=True, text=True).stdout
+    return {line.split()[1] for line in out.splitlines() if len(line.split()) > 1 and line.split()[1].startswith("https://")}
+
+
 def fetch(spec: dict, dst: Path) -> Path:
     """The plugin's files into `dst`: a git repository at its pinned commit (never a branch), or a local folder."""
     if "git" in spec:
@@ -53,7 +74,10 @@ def fetch(spec: dict, dst: Path) -> Path:
 
 
 def install(spec: dict, origin: str, *, base: Path | None = None, org: str = "", start: bool = True,
-            build: bool = True) -> dict:
+            build: bool = True, estate: Path | None = None) -> dict:
+    from astryx import paths
+    estate = estate or paths.estate(__file__)
+    origin = origin_for(spec, origin, estate, own_remotes(estate))
     tmp = Path(tempfile.mkdtemp(prefix="axplugin."))
     try:
         src = fetch(spec, tmp / "src")

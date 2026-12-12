@@ -33,13 +33,13 @@ ECHO = REPO / "tests/fixtures/plugins/echo"
 base = TMP / "p"
 
 print("I1 PATH")
-out = I.install({"path": str(ECHO)}, "org", base=base, start=False)
+out = I.install({"path": str(ECHO)}, "org", base=base, start=False, estate=REPO)
 e = store.get("echo", base)
 arm("a folder installs, off and not accepted, its origin recorded", out.get("ok") and e and not e.get("enabled")
     and not e.get("accepted") and e.get("origin") == "org", out)
 arm("its code is in its code folder", (runtime.code_dir("echo", base) / "server.py").is_file())
 arm("a process plugin is never built; systemd starts it", not out.get("build") and "systemd" in out.get("note", ""), out)
-again = I.install({"path": str(ECHO)}, "org", base=base, start=False)
+again = I.install({"path": str(ECHO)}, "org", base=base, start=False, estate=REPO)
 arm("the same version again is refused", not again.get("ok") and any("already installed" in w for w in again["why"]), again)
 
 print("I2 REFUSED")
@@ -50,7 +50,7 @@ arm("a process plugin from outside is refused (a container or hosted, never a pl
 empty = TMP / "empty"
 empty.mkdir()
 try:
-    I.install({"path": str(empty)}, "org", base=base, start=False)
+    I.install({"path": str(empty)}, "org", base=base, start=False, estate=TMP)
     arm("a folder with no manifest is refused", False)
 except store.Invalid:
     arm("a folder with no manifest is refused", True)
@@ -58,10 +58,21 @@ linky = TMP / "linky"
 shutil.copytree(ECHO, linky)
 (linky / "escape").symlink_to("/etc/passwd")
 try:
-    I.install({"path": str(linky)}, "org", base=base, start=False)
+    I.install({"path": str(linky)}, "org", base=base, start=False, estate=TMP)
     arm("a plugin carrying a link out is refused", False)
 except store.Invalid as x:
     arm("a plugin carrying a link out is refused", "link" in str(x), str(x))
+
+print("I5 ORIGIN")
+EST = Path("/srv/org")
+OWN = {"https://github.com/acme/our-org.git"}
+arm("O1: a foreign git repo asked as 'org' is a sideload", I.origin_for({"git": "https://evil.example/x", "commit": "a" * 40}, "org", EST, OWN) == "sideload")
+arm("O1: the org's own remote is 'org' (.git and case aside)", I.origin_for({"git": "https://GitHub.com/acme/our-org", "commit": "a" * 40}, "org", EST, OWN) == "org")
+arm("O1: a folder inside the estate may be 'org'; outside it, a sideload",
+    I.origin_for({"path": "/srv/org/plugins-src/x"}, "org", EST, OWN) == "org" and I.origin_for({"path": "/tmp/x"}, "org", EST, OWN) == "sideload"
+    and I.origin_for({"path": "/srv/org-evil/x"}, "org", EST, OWN) == "sideload")
+arm("O1: 'repo' or 'catalog' can't be asked for at all", I.origin_for({"path": "/srv/org/x"}, "repo", EST, OWN) == "sideload"
+    and I.origin_for({"git": "https://x/y", "commit": "a" * 40}, "catalog", EST, OWN) == "sideload")
 
 print("I3 REVIEW")
 C = {"id": "wa", "manifest": {"schema": 2, "id": "wa", "mcp": {"container": {"image": "x/y"}}, "source": {"path": "."}}}
