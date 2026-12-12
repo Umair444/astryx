@@ -218,7 +218,7 @@ try:
         import httpx
         import uvicorn
         async with G.session(G.transport(entry, sock)) as s:
-            pin = D.pin(G._tools(await s.list_tools()), {})
+            pin = (await G.pin_now(s, G._tools(await s.list_tools())))[0]
         store.put({**entry, "enabled": True, "accepted": {"pin": pin, "classes": dict.fromkeys(M.CHANNEL_TOOLS, "send")}}, base)
         import importlib
         import astryx.core.channels

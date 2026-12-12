@@ -72,7 +72,7 @@ try:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
         async with G.session({"url": "http://localhost:8080/mcp", "uds": str(sock)}) as s:
-            pin = D.pin(G._tools(await s.list_tools()), {})
+            pin = (await G.pin_now(s, G._tools(await s.list_tools())))[0]
         MAN = {"schema": 2, "id": "shop", "name": "Shop", "version": "1.0.0", "publisher": "t", "description": "x",
                "mcp": {"command": ["python3", "server.py"]}, "source": {"path": "."},
                "tools": {"get_menu": {"readonly": True}, "place_order": {"effect": "send"}}}

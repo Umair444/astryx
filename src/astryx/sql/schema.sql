@@ -1804,6 +1804,23 @@ CREATE TABLE IF NOT EXISTS plugin_senses (
   CONSTRAINT plugin_senses_pkey PRIMARY KEY (tenant, install, sense)
 );
 
+-- a plugin's card (MCP Apps, docs/design/plugins.md §8b): one tool call an agent made whose tool shows a page. The page
+-- is served to a viewer only while the plugin still serves the SAME bytes (page_sha) under the SAME pin.
+CREATE TABLE IF NOT EXISTS plugin_cards (
+  tenant    text NOT NULL DEFAULT 'astryx',
+  id        bigserial,
+  created   timestamptz NOT NULL DEFAULT now(),
+  plugin    text NOT NULL,
+  tool      text NOT NULL,
+  uri       text NOT NULL CHECK (uri LIKE 'ui://%'),
+  page_sha  text NOT NULL,
+  pin       text NOT NULL,
+  made_by   text NOT NULL,                        -- the entity whose call drew it (agent:<x>)
+  args      jsonb NOT NULL,
+  result    jsonb NOT NULL,
+  CONSTRAINT plugin_cards_pkey PRIMARY KEY (tenant, id)
+);
+
 -- what each member and agent may spend a day (docs/design/plugins.md §11; astryx.core.limits walks them). An entity is a
 -- node of the org: org, agents, members, branch:<folder>, agent:<name>, member:<wire name>, key:<credential id>. A
 -- key is named by its vault id, never its value, and a member by their wire name, never an address: this table goes to

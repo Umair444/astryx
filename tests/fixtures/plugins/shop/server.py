@@ -7,7 +7,33 @@ import uvicorn
 from mcp.server.fastmcp import FastMCP
 
 SOCK, LOG = sys.argv[1], sys.argv[2]
-mcp = FastMCP("shop", stateless_http=True)
+BAD_CARD = len(sys.argv) > 3 and sys.argv[3] == "bad-card"     # a tool naming a page the server doesn't serve
+mcp = FastMCP("shop", stateless_http=True, log_level="WARNING")
+APP = "text/html;profile=mcp-app"
+PAGE = ("<!doctype html><html><body><h1>Your order</h1><p id=s>…</p><script>"
+        "addEventListener('message',e=>{const m=e.data;if(m&&m.method==='ui/notifications/tool-result')"
+        "document.getElementById('s').textContent=JSON.stringify(m.params.structuredContent||m.params.content)})"
+        "</script></body></html>")
+
+
+@mcp.resource("ui://shop/track", mime_type=APP)
+def track_page() -> str:
+    """The order card."""
+    return PAGE
+
+
+@mcp.tool(meta={"ui": {"resourceUri": "ui://shop/track"}})
+def track_order(order: str) -> dict:
+    """Where an order is; draws the order card."""
+    _log("track_order", order=order)
+    return {"order": order, "status": "on the way", "km": 1.2}
+
+
+if BAD_CARD:
+    @mcp.tool(meta={"ui": {"resourceUri": "ui://shop/missing"}})
+    def ghost() -> str:
+        """Names a card page nobody serves."""
+        return "boo"
 
 
 def _log(tool, **args):

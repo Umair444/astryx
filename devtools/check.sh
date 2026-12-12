@@ -1244,6 +1244,7 @@ run "limits: the org as a DAG, usage rolled up once per ancestor, the walk refus
 run "plugins: the owner's page (only the owner signed in decides, never the machine key; accept binds the pin shown; the asker never approves; approvals single-use, expiring, pin-bound)" "$PY" tests/test_plugins_api.py
 run "plugins: install (off and not accepted; a process from outside refused; a link out refused; review containers have no network; a git pin is where it came from)" "$PY" tests/test_plugin_install.py
 run "plugins: the agent's door over stdio (only granted, accepted, on; read-only answers as data; an effect waits for the owner, then the SAME call runs once; a stranger lists nothing)" "$PY" tests/test_plugin_agent_door.py
+run "plugins: cards step 1 (a card-less plugin pins as before; card pages bounded and exact, unreadable fails closed; an unserved page fails the pin; an agent's card call is recorded)" "$PY" tests/test_plugin_cards.py
 if "$PY" -c 'import av' 2>/dev/null; then
   run "media in-process decode"        "$PY" src/astryx/core/media_probe.py
 else

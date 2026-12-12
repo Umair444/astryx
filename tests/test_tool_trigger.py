@@ -76,7 +76,7 @@ try:
 
     async def _pin():
         async with G.session({"url": "http://localhost:8080/mcp", "uds": sock}) as s:
-            return D.pin(G._tools(await s.list_tools()), {})
+            return (await G.pin_now(s, G._tools(await s.list_tools())))[0]
     MAN = {"schema": 2, "id": "shop", "name": "Shop", "version": "1.0.0", "publisher": "test", "description": "x",
            "mcp": {"command": ["python3", "server.py"]}, "source": {"path": "."},
            "tools": {"get_menu": {"readonly": True}, "place_order": {"effect": "spend"}, "broken": {"readonly": True},

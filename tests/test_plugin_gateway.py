@@ -64,7 +64,7 @@ async def main(dsn: str, sock: str, log: Path):
     where = {"url": "http://localhost:8080/mcp", "uds": sock}
     async with G.session(where) as s:
         listed = G._tools(await s.list_tools())
-    PIN = {"shop": D.pin(listed, {})}
+        PIN = {"shop": (await G.pin_now(s, listed))[0]}
     conn = await asyncpg.connect(dsn)
 
     def go(tool, args, c=None, **kw):

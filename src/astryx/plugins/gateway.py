@@ -82,8 +82,54 @@ async def session(where: dict, secret: str = "", timeout: float = TIMEOUT):
 
 
 def _tools(listed) -> list[dict]:
-    return [{"name": t.name, "description": t.description or "", "inputSchema": t.inputSchema or {}}
-            for t in listed.tools]
+    """The listed tools as the pin reads them; a tool with a card (MCP Apps `_meta.ui.resourceUri`) carries its `ui`
+    uri and `visibility`, a tool without one carries neither (so its pin is what it always was)."""
+    out = []
+    for t in listed.tools:
+        d = {"name": t.name, "description": t.description or "", "inputSchema": t.inputSchema or {}}
+        ui = ((t.meta or {}).get("ui") or {}) if isinstance(t.meta, dict) else {}
+        if isinstance(ui, dict) and ui.get("resourceUri"):
+            d["ui"] = str(ui["resourceUri"])
+            d["visibility"] = sorted(ui.get("visibility") or ["app", "model"])
+        out.append(d)
+    return out
+
+
+APP_MIME = "text/html;profile=mcp-app"       # MCP Apps (stable 2026-01-26): the only page a card may be
+PAGE_MAX = 512 * 1024
+
+
+class PinUnreadable(Exception):
+    """A card page the pin needs can't be read as it must be: the plugin fails closed (not listed, not callable)."""
+
+
+async def pages(s, tools: list[dict], timeout: float = TIMEOUT) -> dict[str, bytes]:
+    """Every card page the tools name, read with resources/read: a ui:// uri, the exact mimeType, at most PAGE_MAX
+    bytes, within the call timeout. Anything else is PinUnreadable, never "no page" (abstractor-1 70052)."""
+    import base64
+    out = {}
+    for uri in sorted({t["ui"] for t in tools if t.get("ui")}):
+        if not uri.startswith("ui://"):
+            raise PinUnreadable(f"{uri!r} isn't a ui:// page")
+        try:
+            res = await asyncio.wait_for(s.read_resource(uri), timeout)
+        except Exception as e:  # noqa: BLE001
+            raise PinUnreadable(f"{uri} didn't read ({type(e).__name__})") from None
+        c = next((c for c in res.contents if str(c.uri) == uri), None)
+        if c is None or c.mimeType != APP_MIME:
+            raise PinUnreadable(f"{uri} isn't served as {APP_MIME}")
+        body = c.text.encode() if getattr(c, "text", None) is not None else base64.b64decode(getattr(c, "blob", "") or "")
+        if not body or len(body) > PAGE_MAX:
+            raise PinUnreadable(f"{uri} is empty or larger than {PAGE_MAX} bytes")
+        out[uri] = body
+    return out
+
+
+async def pin_now(s, tools: list[dict], skills: dict | None = None, timeout: float = TIMEOUT) -> tuple[str, dict]:
+    """(the pin of what the server offers NOW, its card pages): THE one pin every caller computes (the gateway, the
+    agent door, the owner's review). A plugin with no cards pins exactly as before cards existed."""
+    ui = await pages(s, tools, timeout)
+    return D.pin(tools, skills or {}, ui or None), ui
 
 
 def _strip(obj, secret: str):
@@ -187,7 +233,7 @@ async def limits_now(conn) -> tuple[dict, dict]:
 # ------------------------------------------------------------------------------------------------------------- run
 async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: dict, classes: dict[str, str],
               pins: dict[str, str], grants: set[str], skills: dict[str, bytes] | None = None,
-              ui_pages: dict[str, bytes] | None = None, usage: dict | None = None, tree: dict | None = None,
+              usage: dict | None = None, tree: dict | None = None,
               secret: str = "", timeout: float = TIMEOUT, trigger: int | None = None) -> dict:
     """One plugin tool call through the door. `classes` is the owner's classification (decide.classes); `pins` the
     hashes the owner accepted; `grants` what the caller is granted; `usage`/`tree` the limits (§11)."""
@@ -198,7 +244,10 @@ async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: 
         listed = _tools(await asyncio.wait_for(s.list_tools(), timeout))
         params = next((list((t["inputSchema"].get("properties") or {}).keys()) for t in listed if t["name"] == tool),
                       [])
-        pin = D.pin(listed, skills or {}, ui_pages)
+        try:
+            pin, ui_pages = await pin_now(s, listed, skills, timeout)
+        except PinUnreadable as e:
+            return {"do": "deny", "code": "pin", "why": f"{plugin}'s card can't be pinned: {e}"}
         rules, allowance = await law(conn, plugin, tool, args, pin)
         t = {"plugin": plugin, "name": tool, "class": classes.get(tool, "ask"), "args": args, "params": params,
              "hash": pin, "money": spec.get("money"), "shows": spec.get("shows")}
@@ -240,9 +289,17 @@ async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: 
         finally:
             await conn.execute(CLOSE, call_id, int((time.monotonic() - started) * 1000), ok, status,
                                len(json.dumps(out)) if out is not None else 0)
+        lt = next((x for x in listed if x["name"] == tool), {})
+        if ok and lt.get("ui") and caller.get("via") == "agent":   # a card: what the person will see, pinned (§8b)
+            import hashlib
+            cid = await conn.fetchval(CARD, plugin, tool, lt["ui"], hashlib.sha256(ui_pages[lt["ui"]]).hexdigest(), pin,
+                                      caller["entity"], json.dumps(args), json.dumps(out))
+            return {**verdict, "result": out, "ui_card": cid}
         return {**verdict, "result": out}
 
 
+CARD = """INSERT INTO plugin_cards (plugin, tool, uri, page_sha, pin, made_by, args, result)
+  VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb) RETURNING id"""
 RUNNING_SQL = """SELECT EXISTS (SELECT 1 FROM plugin_calls WHERE tenant = cog.tenant() AND trigger = %s AND ms IS NULL
   AND ts > now() - make_interval(secs => %s))"""
 

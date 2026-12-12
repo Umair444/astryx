@@ -47,9 +47,11 @@ def _err(msg: str, status: int = 400):
     return JSONResponse({"error": msg}, status_code=status)
 
 
-async def _listed(entry: dict) -> list[dict]:
+async def _listed(entry: dict) -> tuple[list[dict], str]:
+    """(what its server lists now, the pin of that and of its card pages: gateway.pin_now, the one pin)."""
     async with G.session(G.transport(entry, runtime.sock_of(entry))) as s:
-        return G._tools(await s.list_tools())
+        tools = G._tools(await s.list_tools())
+        return tools, (await G.pin_now(s, tools))[0]
 
 
 @router.get("/api/plugins")
@@ -81,10 +83,12 @@ async def review(request: Request, pid: str):
     if e is None:
         return _err("no such plugin", 404)
     try:
-        listed = await _listed(e)
+        listed, now = await _listed(e)
+    except G.PinUnreadable as x:
+        return _err(f"its card page can't be read as it must be: {x}", 502)
     except Exception as x:  # noqa: BLE001 — the page says it couldn't ask, never guesses
         return _err(f"its server didn't answer ({type(x).__name__})", 502)
-    return D.review(e["manifest"], listed, e.get("accepted") or {}, e.get("origin") or "sideload")
+    return D.review(e["manifest"], listed, e.get("accepted") or {}, e.get("origin") or "sideload", now)
 
 
 class Accept(BaseModel):
@@ -100,10 +104,12 @@ async def accept(request: Request, pid: str, body: Accept):
     if e is None:
         return _err("no such plugin", 404)
     try:
-        listed = await _listed(e)
+        listed, now = await _listed(e)
+    except G.PinUnreadable as x:
+        return _err(f"its card page can't be read as it must be: {x}", 502)
     except Exception as x:  # noqa: BLE001
         return _err(f"its server didn't answer ({type(x).__name__})", 502)
-    why = D.acceptable(e["manifest"], listed, body.pin, body.classes)
+    why = D.acceptable(e["manifest"], listed, body.pin, body.classes, now)
     if why:
         return _err(why, 409)
     store.set_accepted(pid, {"pin": body.pin, "classes": dict(body.classes),

@@ -86,7 +86,9 @@ def pin(tools_listed: list[dict], skills: dict[str, bytes], ui_pages: dict[str, 
     server lists them), each skill's bytes, and each card page's (ui://) bytes. A change to any of them is a change the
     owner accepts before the next call. For a hosted server this covers what it served when checked (detection)."""
     tools = sorted(({"name": t.get("name"), "description": t.get("description") or "",
-                     "inputSchema": t.get("inputSchema") or {}} for t in tools_listed), key=lambda t: str(t["name"]))
+                     "inputSchema": t.get("inputSchema") or {},
+                     **({"ui": t["ui"], "visibility": t.get("visibility")} if t.get("ui") else {})}
+                    for t in tools_listed), key=lambda t: str(t["name"]))
     body = {"tools": tools, "skills": {p: hashlib.sha256(b).hexdigest() for p, b in sorted(skills.items())},
             "ui": {p: hashlib.sha256(b).hexdigest() for p, b in sorted((ui_pages or {}).items())}}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -110,12 +112,13 @@ CLASSES = ("readonly", "send", "spend", "delete", "ask")
 
 
 def tool_hash(t: dict) -> str:
-    """One listed tool, as the owner accepted it: its name, description and input schema."""
-    body = {"name": t.get("name"), "description": t.get("description") or "", "inputSchema": t.get("inputSchema") or {}}
+    """One listed tool, as the owner accepted it: its name, description, input schema and, for a card, its page."""
+    body = {"name": t.get("name"), "description": t.get("description") or "", "inputSchema": t.get("inputSchema") or {},
+            **({"ui": t["ui"], "visibility": t.get("visibility")} if t.get("ui") else {})}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def review(manifest, listed: list[dict], accepted: dict, origin: str) -> dict:
+def review(manifest, listed: list[dict], accepted: dict, origin: str, now_pin: str | None = None) -> dict:
     """What the owner sees before accepting (§4): what the server lists NOW, its pin, and per tool its proposed class,
     the class the owner gave it, whether it CHANGED since then, and what to pre-fill. A changed or new tool is never
     pre-filled with its old class (a rug pull keeps a tool's name and changes what it does underneath: one click must
@@ -125,7 +128,7 @@ def review(manifest, listed: list[dict], accepted: dict, origin: str) -> dict:
     acc = accepted or {}
     proposed = classes(manifest, {}, origin)
     had, hashes = acc.get("classes") or {}, acc.get("tools")
-    now = pin(listed, {})
+    now = now_pin or pin(listed, {})              # now_pin: gateway.pin_now's, which covers the card pages too
     moved = now != acc.get("pin")
     out = []
     for t in listed:
@@ -142,11 +145,11 @@ def review(manifest, listed: list[dict], accepted: dict, origin: str) -> dict:
             "added": sorted(names - set(had)) if had else [], "removed": sorted(set(had) - names)}
 
 
-def acceptable(manifest, listed: list[dict], shown_pin: str, chosen: dict[str, str]) -> str:
+def acceptable(manifest, listed: list[dict], shown_pin: str, chosen: dict[str, str], now_pin: str | None = None) -> str:
     """Why the owner's accept can't stand ("" = it can): it must be for the pin the server lists NOW (the tools moved
     while the owner looked: review again), classify every tool listed and nothing else, with a known class, and a spend
     only for a tool whose money block says what it spends (admit refuses a spend without one anyway). Pure."""
-    if shown_pin != pin(listed, {}):
+    if shown_pin != (now_pin or pin(listed, {})):
         return "its tools changed while you looked: review it again"
     names = {t["name"] for t in listed}
     if set(chosen) != names:
