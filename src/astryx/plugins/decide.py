@@ -81,12 +81,14 @@ def _proposal(t: dict) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------------- pin
-def pin(tools_listed: list[dict], skills: dict[str, bytes]) -> str:
-    """One hash over what a plugin tells agents: each tool's name, description and input schema (as its server lists
-    them), and each skill's bytes. A change to any of them is a change the owner accepts before the next call."""
+def pin(tools_listed: list[dict], skills: dict[str, bytes], ui_pages: dict[str, bytes] | None = None) -> str:
+    """One hash over what a plugin tells agents and people: each tool's name, description and input schema (as its
+    server lists them), each skill's bytes, and each card page's (ui://) bytes. A change to any of them is a change the
+    owner accepts before the next call. For a hosted server this covers what it served when checked (detection)."""
     tools = sorted(({"name": t.get("name"), "description": t.get("description") or "",
                      "inputSchema": t.get("inputSchema") or {}} for t in tools_listed), key=lambda t: str(t["name"]))
-    body = {"tools": tools, "skills": {p: hashlib.sha256(b).hexdigest() for p, b in sorted(skills.items())}}
+    body = {"tools": tools, "skills": {p: hashlib.sha256(b).hexdigest() for p, b in sorted(skills.items())},
+            "ui": {p: hashlib.sha256(b).hexdigest() for p, b in sorted((ui_pages or {}).items())}}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -131,8 +133,9 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
 
     caller  {"entity": "agent:x" | "member:y" | "person:z", "agent": "x", "via": "agent" | "pulse" | "sense" | "card"}
             from the transport, never an argument
-    tool    {"plugin", "name", "class", "hash", "args", "money"?}  class from classes(); hash = pin() of what the
-            server lists now; money = the tool's manifest `money` block (§8b)
+    tool    {"plugin", "name", "class", "hash", "args", "params", "money"?}  class from classes(); hash = pin() of
+            what the server lists now; params = the argument names its pinned inputSchema declares; money = the
+            tool's manifest `money` block (§8b)
     grants  the plugins the caller is granted
     pins    {plugin: the hash the owner accepted}
     law     {"approved": [{"id": row id, "hash": call_hash(...)}, …] the UNUSED approval rows (single-use: the
@@ -147,13 +150,19 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
         return {"do": "deny", "why": f"{p}'s tools changed since the owner accepted them: waiting on the owner"}
     if caller.get("via") == "pulse" and cls != "readonly":
         return {"do": "deny", "why": f"a trigger binds only a read-only tool; {p}.{name} is {cls}"}
+    extra = sorted(set(tool.get("args") or {}) - set(tool.get("params") or ()))
+    if extra:
+        return {"do": "deny", "why": f"arguments its pinned schema doesn't declare: {', '.join(map(repr, extra))}"}
     over = _over(caller.get("entity"), usage, tree)
     if over:
         return {"do": "deny", "why": over}
     if cls == "readonly":
         return {"do": "call", "why": ""}
     amt = money(tool.get("money"), tool.get("args") or {})
-    if cls == "spend" and tool.get("money") and not amt:
+    if cls == "spend" and not tool.get("money"):
+        return {"do": "deny", "why": "a spend with no money block: core can't show what it spends, so there is "
+                                     "nothing honest to approve (the owner declares its money block at install)"}
+    if cls == "spend" and not amt:
         return {"do": "deny", "why": "the amount isn't a whole number in minor units with a currency, so it can't be "
                                      "shown honestly or approved"}
     h = call_hash(p, name, tool.get("args") or {})
@@ -179,8 +188,7 @@ def render(tool: dict) -> list[tuple[str, str]]:
     lead = [a for a in (spec.get("amount"), spec.get("payee")) if amt and a in args]
     first = [a for a in (tool.get("shows") or []) if a in args and a not in lead]
     rest = sorted(a for a in args if a not in lead and a not in first)
-    out = [] if amt or tool.get("class") != "spend" else [
-        ("unverified", "this plugin declares no amount: core can't verify what this spends")]
+    out = [("unclassified", "core doesn't know what this does")] if tool.get("class") == "ask" else []
     for a in lead + first + rest:
         if amt and a == spec.get("amount"):
             mu = int(spec.get("minor_units", 0))
@@ -189,7 +197,7 @@ def render(tool: dict) -> list[tuple[str, str]]:
             v = json.dumps(_clean(args[a]), ensure_ascii=False)
         else:
             v = _clean(json.dumps(args[a], ensure_ascii=False))
-        out.append((a, v))
+        out.append((_clean(a), v))
     return out
 
 

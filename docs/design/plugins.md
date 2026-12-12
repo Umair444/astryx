@@ -44,7 +44,14 @@ egress(row, routes, caps)                    -> [PluginCall]                  §
 light(recent_calls)                          -> ok | relogin | limited | unknown   §9
 
 effects: the MCP call (through the gateway, one ledger row each) · a wire insert · starting a process (systemd / arun)
+         · redeem: consume an approval row, or reserve an allowance charge, in ONE conditional statement with the
+           call's ledger row (`… WHERE used_at IS NULL`, `… WHERE spent + $amount <= cap`, under a row lock);
+           no row returned, no call
 ```
+
+One rule binds the pure layer to the edge: **whatever `admit` allows against a budget is redeemed atomically at the
+edge.** `admit` decides from a snapshot; two calls on one snapshot must not both spend the same rupee. Its arm runs on a
+real Postgres (two concurrent spends against one allowance, exactly one succeeds), because no fixture can show a race.
 
 The host that runs plugins only moves bytes between these and the effects. Target size: `ingress` and `egress` about
 150 lines each, the host under 150.
@@ -158,10 +165,17 @@ org's services; on the public cog it is arun's gateway, with the same `admit`.
   to Rs 3,000 a day"): one approval for a budget, not one per order. An allowance raises the law's external-spend
   line, so only the owner sets one, recorded as a row; no agent or member role can. A money allowance is summed in
   the tool's declared `money` units and currency; a spend tool without a `money` block gets no allowance, so every
-  call needs approval;
+  call is denied: core can't show what it spends, so there is nothing honest to approve. When the owner classifies a
+  tool as a spend, the install screen asks for its money block;
 - **the tier**: granting a third-party plugin to an agent that can reach the human-personal tier is an owner-only act,
   recorded as a row. The gateway can't read meaning in arguments, so this is detection-grade: the grant is the gate;
+- **the schema**: an argument the pinned input schema doesn't declare is denied, so a key the plugin ignores can't
+  ride into the approval's hash or the card;
 - **usage and the entity tree**: the caller and each of its ancestors must have room (§11).
+
+**How strong the rows are.** Approval and allowance rows are prevention on the cog, where agents hold no database
+connection. On a local org an agent at the org's uid with the DSN could insert either: detection there, like the
+secrets below.
 
 On Call, the gateway attaches the org's own login secret for that plugin, calls with a hard timeout, strips that
 secret from whatever comes back, measures the latency (its own clock), and writes one ledger row (who, tool, args
@@ -282,8 +296,9 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   never a plain id. The approval comes as a poll or a reply whose text is core's, with the same `shows` values.
 - **For an org's own customers.** When Daraz runs an org whose agents talk to Daraz's customers, the cards are how
   those customers see a confirmation: the same card, the same front origin, the same rules above.
-- **Pinned like tools.** The `ui://` pages are hashed into the plugin's pin (§4), so a card can't quietly change into
-  something else after the owner accepted it.
+- **Pinned like tools.** The `ui://` pages are hashed into the plugin's pin (§4, `pin(tools, skills, ui_pages)`), so a
+  card can't quietly change into something else after the owner accepted it. For a hosted plugin the pin covers what
+  its server served when checked; it could serve other bytes later, so there the pin is detection.
 
 ## 9. Logins and `light`
 
@@ -336,6 +351,8 @@ An org is people and agents working together, and both spend. Every entity can h
   Unset means inherit the parent's.
 - A call is charged to the entity that caused it: an agent's own turn to the agent; a member's chat with an agent to
   the member; a trigger or a sense to its agent. On the public cog, the calling org pays, never the called one.
+- Token and call limits are summed from the ledger, so calls already in flight can overshoot a limit by at most what
+  they spend: tolerable for tokens and calls, never for money, which is redeemed atomically (§2).
 - Past the limit the call is refused, with the reason on the wire. The owner sees who hit it and raises it from the
   Agents tab.
 - It fails closed: if usage can't be read, the call waits. Nothing runs unmetered (the correction to #44).
