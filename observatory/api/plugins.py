@@ -229,9 +229,10 @@ async def _card_call(c, row, viewer: str, name: str, arguments: dict):
     t = next((x for x in listed if x["name"] == name), None)
     if t is None or "app" not in (t.get("visibility") or ["app", "model"]):
         return _err(f"{name}: not a tool a card may call", 403)
-    effect = (acc.get("classes") or {}).get(name, "ask") != "readonly"
-    if viewer.startswith("person:") and effect:
-        return _err("from a card, a person reaches only what reads; this needs the org", 403)
+    cls = (acc.get("classes") or {}).get(name, "ask")
+    effect = cls != "readonly"
+    if viewer.startswith("person:") and effect and not await people_tool(c, e, name):
+        return _err("from a card, a person reaches only what reads, or a spend the owner opened to its payer", 403)
     agent = row["made_by"].split(":", 1)[1] if row["made_by"].startswith("agent:") else ""
     grants = tool_trigger.grants(agent) & {row["plugin"]} if agent else set()
     entity = f"card:{row['id']}/{viewer}"
@@ -251,9 +252,20 @@ async def _card_call(c, row, viewer: str, name: str, arguments: dict):
     if out["do"] == "call":
         return {"result": out.get("result")}
     if out["do"] == "approve":
-        return {"result": {"content": [{"type": "text", "text": "Waiting for the owner's approval, outside this card."}]},
-                "approval": out.get("approval")}
+        who = "your approval" if viewer.startswith("person:") else "the owner's approval"
+        return {"result": {"content": [{"type": "text", "text": f"Waiting for {who}, outside this card."}]},
+                "approval": out.get("approval"), "card": out.get("card")}
     return _err(out.get("why", "refused"), 403)
+
+
+async def people_tool(c, e: dict, tool: str) -> bool:
+    """Did the owner open this tool to people (a for_people row), and is it one a payer can pay (D.payer_tool)?"""
+    spec = ((e.get("manifest") or {}).get("tools") or {}).get(tool) or {}
+    cls = ((e.get("accepted") or {}).get("classes") or {}).get(tool, "ask")
+    if D.payer_tool(spec, cls):
+        return False
+    return bool(await c.fetchval("SELECT 1 FROM plugin_allowances WHERE tenant = cog.tenant() AND plugin = $1 AND "
+                                 "tool = $2 AND for_people", e["id"], tool))
 
 
 async def _card_open(row) -> dict | JSONResponse:
@@ -326,6 +338,24 @@ async def card_open_token(body: Opened):
     return await _card_open(row)
 
 
+class TokenDecide(BaseModel):
+    token: str
+    approval: int
+    approve: bool
+
+
+@router.post("/api/cards/decide")
+async def card_decide_token(body: TokenDecide):
+    """The payer's own decision on core's buttons, on the link's page (outside the frame): only for an approval THEIR
+    view of THIS card asked, for a tool the owner opened to people (may_decide). The same conditional UPDATE as the
+    owner's: the first decision wins."""
+    async with _pool().acquire() as c:
+        row, viewer = await _by_token(c, body.token)
+        if row is None:
+            return _err("this card is no longer available", 404)
+        return await _decide(c, body.approval, body.approve, viewer, card_id=row["id"])
+
+
 @router.post("/api/cards/call")
 async def card_call_token(body: TokenCall):
     async with _pool().acquire() as c:
@@ -376,30 +406,65 @@ class Decision(BaseModel):
 
 @router.post("/api/plugins/approvals/{aid}")
 async def decide_one(request: Request, aid: int, body: Decision):
-    """The owner's decision on one waiting call. The asker is an agent (or a person on a card); this page is the
-    owner's session, so the asker never approves its own call here."""
+    """The owner's decision on one waiting call. The wall against an agent approving its own call is the SIGNED SESSION
+    (_deny_decide), never the asker check: the decider here is always the signed owner (abstractor-1, 70042)."""
     if (d := _deny_decide(request)):
         return d
-    decider = "owner"
     async with _pool().acquire() as c:
-        row = await c.fetchrow("SELECT plugin, pin, asked_by FROM plugin_approvals WHERE tenant = cog.tenant() AND id = $1", aid)
-        if row is None:
-            return _err("no such approval", 404)
-        # The wall against an agent approving its own call is the SIGNED SESSION above (_deny_decide), not this
-        # comparison: the decider is always the signed owner, so this fires only for a call the owner's own entity
-        # asked. Never "simplify" the door back to owner_call because this check is here (abstractor-1, 70042).
-        if row["asked_by"] == decider:
-            return _err("the one who asked never approves their own call", 403)
-        e = store.get(row["plugin"])
-        if body.approve and (e is None or (e.get("accepted") or {}).get("pin") != row["pin"]):
-            return _err("its tools moved since it asked: the call must be asked again", 409)
-        r = await c.fetchrow(DECIDE, aid, body.approve, decider)
-        if r is None:
-            return _err("it isn't waiting any more (decided, used or expired)", 409)
-        agent = r["asked_by"].split(":", 1)[1] if r["asked_by"].startswith("agent:") else ""
-        if agent:
-            verb = ("approved: call it again with the SAME arguments and it runs once" if body.approve
-                    else "declined: don't retry it")
-            await c.execute("INSERT INTO messages (from_agent, to_agent, intent, body) VALUES ('owner', $1, 'approval', $2)",
-                            agent, f"[{r['plugin']}.{r['tool']}] the owner {verb}.")
+        return await _decide(c, aid, body.approve, "owner")
+
+
+async def _decide(c, aid: int, approve: bool, decider: str, card_id: int | None = None):
+    """One decision, by whoever may_decide says may: the owner, or the payer for their own order."""
+    row = await c.fetchrow("SELECT plugin, tool, pin, asked_by FROM plugin_approvals WHERE tenant = cog.tenant() AND id = $1", aid)
+    if row is None:
+        return _err("no such approval", 404)
+    e = store.get(row["plugin"])
+    pt = bool(e) and await people_tool(c, e, row["tool"])
+    if card_id is not None and not row["asked_by"].startswith(f"card:{card_id}/"):
+        return _err("that approval isn't this card's", 403)
+    if not D.may_decide(row["asked_by"], decider, pt):
+        return _err("you may not decide this one" if decider != "owner" else
+                    "the one who asked never approves their own call", 403)
+    if approve and (e is None or (e.get("accepted") or {}).get("pin") != row["pin"]):
+        return _err("its tools moved since it asked: the call must be asked again", 409)
+    r = await c.fetchrow(DECIDE, aid, approve, decider)
+    if r is None:
+        return _err("it isn't waiting any more (decided, used or expired)", 409)
+    agent = r["asked_by"].split(":", 1)[1] if r["asked_by"].startswith("agent:") else ""
+    if agent:
+        verb = ("approved: call it again with the SAME arguments and it runs once" if approve
+                else "declined: don't retry it")
+        await c.execute("INSERT INTO messages (from_agent, to_agent, intent, body) VALUES ('owner', $1, 'approval', $2)",
+                        agent, f"[{r['plugin']}.{r['tool']}] the owner {verb}.")
+    return {"ok": True}
+
+
+class People(BaseModel):
+    tool: str
+    on: bool
+
+
+@router.post("/api/plugins/{pid}/people")
+async def open_to_people(request: Request, pid: str, body: People):
+    """The owner opens ONE spend tool to people: a card's viewer may ask for it and, as its payer, approve their own
+    order. Only a spend whose money block names its payer (D.payer_tool); the call carries no org secret, so the payer
+    pays from their own account with the publisher. A tool that would charge the org isn't offered here (v1)."""
+    if (d := _deny_decide(request)):
+        return d
+    e = store.get(pid)
+    if e is None:
+        return _err("no such plugin", 404)
+    spec = ((e.get("manifest") or {}).get("tools") or {}).get(body.tool) or {}
+    cls = ((e.get("accepted") or {}).get("classes") or {}).get(body.tool, "ask")
+    if body.on and (why := D.payer_tool(spec, cls)):
+        return _err(why, 409)
+    async with _pool().acquire() as c:
+        if body.on:
+            await c.execute("INSERT INTO plugin_allowances (plugin, tool, for_people, covers, set_by) VALUES ($1, $2, true, "
+                            "'{}', 'owner') ON CONFLICT (tenant, plugin, tool) DO UPDATE SET for_people = true, cap_minor = "
+                            "NULL, cap_calls = NULL, currency = NULL", pid, body.tool)
+        else:
+            await c.execute("DELETE FROM plugin_allowances WHERE tenant = cog.tenant() AND plugin = $1 AND tool = $2 AND "
+                            "for_people", pid, body.tool)
     return {"ok": True}

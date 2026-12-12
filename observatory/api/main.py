@@ -104,7 +104,8 @@ PUBLIC = {("GET", "/api/overview"), ("GET", "/api/peers"), ("GET", "/api/whoami"
           ("GET", "/api/auth/role"),        # the signed-in viewer's role HERE, for the front's /auth/me (U1+U2)
           ("GET", "/favicon.svg"),
           ("POST", "/api/cards/open"),       # a person's link to ONE card: its signed token is the only key (plugins §8b)
-          ("POST", "/api/cards/call")}
+          ("POST", "/api/cards/call"),
+          ("POST", "/api/cards/decide")}
 PUBLIC_PATHS = {p for _, p in PUBLIC}    # the paths alone, for readers that only name a path (the census, comments)
 # /api/steps REMOVED from the anonymous allowlist 2026-08-13, on Umair's explicit
 # instruction ("gate it for now; we will discuss why it is public tomorrow").

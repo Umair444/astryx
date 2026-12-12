@@ -470,7 +470,7 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   `split_files(` in bridges/): a card becomes its text and, where allowed, a person's link. The canvas web chat and the
   federation envelope (sync paths) put a mark in its place. Not outward, so not censused: bridges/arun.py (our own
   agents). Two layers strip an unknown card (the per-card replace and a final strip): either alone keeps the key in.
-- **A customer pays their own order (the Daraz case; settled with abstractor-1, 70086; not built yet).**
+- **A customer pays their own order (the Daraz case; settled with abstractor-1, 70086; built, v1: the payer pays).**
   `plugin_allowances` gains `for_people` and `tool`. For v1 it is allowed only for a SPEND tool whose money block
   declares a `payer`; reads stay as they are, and nothing else lets a stranger act. One pure `may_decide(row, decider,
   tool)` says who decides an approval: the owner decides any; `person:x` decides only one asked by `card:<id>/person:x`
@@ -478,7 +478,11 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   call carries NO org secret: a publisher that charges the payer's own account needs none of ours; one that can't work
   without the org's credential would charge the org, so its row must carry a money cap from the org's allowance and the
   owner's text says "can charge THIS org's account, up to <cap> a day". The payer approves on core's buttons on the
-  link's page, through the same conditional UPDATE (first decision wins).
+  link's page, through the same conditional UPDATE (first decision wins). As built: `POST /api/plugins/{id}/people`
+  (signed owner; `D.payer_tool` refuses anything but a spend naming its payer); `POST /api/cards/decide` (the token,
+  bound to its own card: another card's link can't decide it, even the same person's); the link's page draws core's
+  Approve/Decline outside the frame with `decide.render`'s text and then runs the SAME call once. A `for_people` row is
+  never an allowance in `law()`: it spends nothing of the org's. The org-pays variant (a capped row) is not offered yet.
 - **Who reads a card now:** the owner. A member, once the check that they can see the message embedding it lands; a
   person, only with a token bound to that one card, and a card drawn by an agent that reaches the tier
   (`sense.holds_tier`'s rule) is never given a person token, like any release of the tier. Until then both are refused.

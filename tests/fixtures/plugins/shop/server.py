@@ -29,6 +29,13 @@ def track_order(order: str) -> dict:
     return {"order": order, "status": "on the way", "km": 1.2}
 
 
+@mcp.tool()
+def pay_own_order(order: str, amount: int, payer: str) -> str:
+    """The customer pays `amount` (paisa) for `order` from their own shop account (`payer`)."""
+    _log("pay_own_order", order=order, amount=amount, payer=payer)
+    return f"paid {amount} from {payer}'s own account"
+
+
 @mcp.tool(meta={"ui": {"visibility": ["model"]}})
 def refund_all() -> str:
     """The model's only: never callable from a card's page."""

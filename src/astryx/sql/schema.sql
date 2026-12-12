@@ -1780,12 +1780,15 @@ CREATE TABLE IF NOT EXISTS plugin_allowances (
   period       interval NOT NULL DEFAULT '1 day',
   period_start timestamptz NOT NULL DEFAULT date_trunc('day', now()),   -- windows run midnight to midnight, like key_cap
   covers       text[] NOT NULL DEFAULT '{agents}', -- decide.covered: an agent under one of these, or a member named
+  for_people   boolean NOT NULL DEFAULT false,      -- people (a card's viewers) may ask for this one spend tool and,
+                                                   -- as its payer, approve their own order (plugins §8b); no cap: they pay
   set_by       text NOT NULL,
   created      timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT plugin_allowances_pkey PRIMARY KEY (tenant, id),
   CONSTRAINT plugin_allowances_one UNIQUE (tenant, plugin, tool),
-  CONSTRAINT plugin_allowances_kind CHECK ((cap_minor IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND cap_calls IS NULL)
-                                           OR (cap_calls IS NOT NULL AND cap_minor IS NULL AND currency IS NULL)),
+  CONSTRAINT plugin_allowances_kind CHECK ((cap_minor IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND cap_calls IS NULL AND NOT for_people)
+                                           OR (cap_calls IS NOT NULL AND cap_minor IS NULL AND currency IS NULL AND NOT for_people)
+                                           OR (for_people AND cap_minor IS NULL AND cap_calls IS NULL AND currency IS NULL)),
   CONSTRAINT plugin_allowances_covers CHECK (NOT covers && ARRAY['org', 'members'])
 );
 

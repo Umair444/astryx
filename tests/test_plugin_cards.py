@@ -130,6 +130,19 @@ try:
         K.summary("shop", "track_order", {"content": [{"type": "text", "text": "x" * 400}]}).startswith("[shop · track_order] ")
         and len(K.summary("shop", "t", {"content": [{"type": "text", "text": "x" * 400}]})) < 340)
 
+    print("K11 THE PAYER'S OWN ORDER (pure)")
+    PAY = {"money": {"amount": "amount", "currency": "PKR", "minor_units": 2, "payer": "payer"}}
+    arm("only a spend can be opened to its payer", "only a spend" in D.payer_tool(PAY, "send") and D.payer_tool(PAY, "spend") == "")
+    arm("a spend whose money names no payer can't be", "no payer" in D.payer_tool({"money": {"amount": "amount", "currency": "PKR"}}, "spend"))
+    arm("the owner decides any approval (never one the owner asked)", D.may_decide("card:17/person:x", "owner", False)
+        and D.may_decide("agent:cook", "owner", False) and not D.may_decide("owner", "owner", True))
+    arm("a person decides one THEIR view of a card asked, for a people tool", D.may_decide("card:17/person:x", "person:x", True))
+    arm("... never another person's", not D.may_decide("card:17/person:y", "person:x", True)
+        and not D.may_decide("card:17/person:xy", "person:x", True))
+    arm("... never for a tool not opened to people", not D.may_decide("card:17/person:x", "person:x", False))
+    arm("... never an agent's call, and an agent decides nothing", not D.may_decide("agent:cook", "person:x", True)
+        and not D.may_decide("card:17/person:x", "agent:cook", True))
+
     print("K10 NO KEY LEAVES (every outward renderer)")
     import re as _re
     KEY = "k" * 32
@@ -138,6 +151,18 @@ try:
     raw = [p.name for p in outward if _re.search(r"split_files\((?!await cards_for\()", p.read_text())]
     arm(f"every body a bridge renders outward goes through cards_for first ({len(outward)} bridges: "
         f"{', '.join(p.stem for p in outward)})", len(outward) >= 7 and not raw, raw)
+    # the census by symbol, kept honest (abstractor-1 70088): a bridge that reaches the world (a provider, an HTTP or
+    # mail client) is in the split_files set or named here with why it renders no wire body outward
+    EXEMPT = {"arun": "our own agents", "canvas": "marks cards in shape()", "gateway": "marks cards in envelope()",
+              "relay": "carries the gateway's marked envelopes", "common": "where cards_for lives",
+              "providers": "downstream of the wrapped bridges", "ear": "inbound only", "ear_stt": "speech in",
+              "transcribe": "speech in", "disk_guard": "core's own alarms", "pulse_witness": "core's own alarms",
+              "progress": "core's step lines", "owner_surfaces": "names surfaces", "embed_root": "file roots",
+              "routing": "routes", "canvas_shell": "renders pages", "canvas_voice": "speech", "frontends": "wrapped"}
+    reaching = sorted(p.stem for p in (REPO / "bridges").glob("*.py")
+                      if _re.search(r"import (httpx|smtplib|aiohttp)|from \.providers|providers\.", p.read_text()))
+    loose = [n for n in reaching if n not in {p.stem for p in outward} and n not in EXEMPT]
+    arm(f"every bridge that reaches the world is censused or exempt by name ({len(reaching)} reach out)", not loose, loose)
     import bridges.common as CM
 
     class Pool:
@@ -349,6 +374,52 @@ try:
                 await conn.execute("UPDATE plugin_cards SET made_by = $2 WHERE key = $1", key, f"agent:{drawer}")
                 del os.environ["ASTRYX_FRONT_URL"]
                 arm("no front configured: the text alone, never a guessed link", "/card/" not in await H.cards_for(pool, f"[[card:{key}]]", "wa-x"))
+
+                print("K11 THE PAYER'S OWN ORDER (served)")
+                money = {"amount": "amount", "currency": "PKR", "minor_units": 2, "payer": "payer"}
+                pm = {**MAN, "tools": {**MAN["tools"], "pay_own_order": {"effect": "spend", "money": money},
+                                       "place_order": {"effect": "send"}}}
+                cls3 = {**cls2, "pay_own_order": "spend"}
+                (base / "installed.json").write_text(json.dumps({"plugins": [{**installed, "manifest": pm,
+                                                                              "accepted": {"pin": pin, "classes": cls3}}]}))
+                r = await c.post("/api/plugins/shop/people", json={"tool": "place_order", "on": True}, headers=O)
+                arm("a send can't be opened to people (a stranger has nothing at stake in it)", r.status_code == 409, r.text)
+                r = await c.post("/api/plugins/shop/people", json={"tool": "pay_own_order", "on": True}, headers={"x-role": "member"})
+                arm("only the owner, signed in, opens a tool to people", r.status_code == 403)
+                r = await c.post("/api/plugins/shop/people", json={"tool": "pay_own_order", "on": True}, headers=O)
+                arm("the owner opens one spend-with-payer tool to people", r.status_code == 200, r.text)
+                tok_me = K.token(release.mac_key(), cid, "person:wa-acct7", int(time.time()) + 600)
+                tok_other = K.token(release.mac_key(), cid, "person:wa-other", int(time.time()) + 600)
+                args = {"order": "o-77", "amount": 450000, "payer": "acct7"}
+                before = (tmp / "p.jsonl").read_text().count("pay_own_order") if (tmp / "p.jsonl").exists() else 0
+                r = await c.post("/api/cards/call", json={"token": tok_me, "name": "pay_own_order", "arguments": args})
+                j = r.json()
+                arm("the payer's ask waits for an approval, with core's text of the call (money first)",
+                    r.status_code == 200 and j.get("approval") and j["card"][0][0] == "amount" and "PKR 4,500.00" in j["card"][0][1], j)
+                aid = j.get("approval")
+                r = await c.post("/api/cards/decide", json={"token": tok_other, "approval": aid, "approve": True})
+                arm("another person's link can't decide it", r.status_code == 403, r.text)
+                r = await c.post("/api/cards/decide", json={"token": tok_me, "approval": aid, "approve": True})
+                arm("the payer approves their own order, on core's button", r.status_code == 200, r.text)
+                r = await c.post("/api/cards/call", json={"token": tok_me, "name": "pay_own_order", "arguments": args})
+                ran = ((tmp / "p.jsonl").read_text().count("pay_own_order") if (tmp / "p.jsonl").exists() else 0) - before
+                arm("the SAME call then runs once", r.status_code == 200 and "own account" in json.dumps(r.json()) and ran == 1, (r.text[:200], ran))
+                r = await c.post("/api/cards/call", json={"token": tok_me, "name": "pay_own_order", "arguments": args})
+                a2 = r.json().get("approval")
+                other_card = await conn.fetchval(
+                    "INSERT INTO plugin_cards (key, plugin, tool, uri, page_sha, pin, made_by, args, result) SELECT $1, plugin, "
+                    "tool, uri, page_sha, pin, made_by, args, result FROM plugin_cards WHERE id = $2 RETURNING id", "z" * 32, cid)
+                tok_b = K.token(release.mac_key(), other_card, "person:wa-acct7", int(time.time()) + 600)
+                r = await c.post("/api/cards/decide", json={"token": tok_b, "approval": a2, "approve": True})
+                arm("the same person's link to ANOTHER card can't decide this card's approval", r.status_code == 403, r.text)
+                d1 = await c.post(f"/api/plugins/approvals/{a2}", json={"approve": False}, headers=O)
+                d2 = await c.post("/api/cards/decide", json={"token": tok_me, "approval": a2, "approve": True})
+                arm("the owner can still decline it, and the first decision wins", d1.status_code == 200 and d2.status_code == 409, (d1.text, d2.text))
+                src = (REPO / "observatory/api/plugins.py").read_text().split("async def _card_call")[1].split("\nasync def ")[0]
+                arm("a card's call carries no org secret (the payer pays from their own account)", "secret" not in src)
+                await c.post("/api/plugins/shop/people", json={"tool": "pay_own_order", "on": False}, headers=O)
+                r = await c.post("/api/cards/call", json={"token": tok_me, "name": "pay_own_order", "arguments": {**args, "order": "o-78"}})
+                arm("closed to people again: refused", r.status_code == 403, r.text)
             finally:
                 ch.unlink(missing_ok=True)
             await c.aclose()

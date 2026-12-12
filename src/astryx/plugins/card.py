@@ -81,13 +81,34 @@ INTERSTITIAL = r"""<!doctype html><html><head><meta charset="utf-8"><meta name="
 button{font:inherit;padding:10px 16px;border-radius:10px;border:1px solid #888;background:none;cursor:pointer}
 iframe{width:100%;border:1px solid #ccc;border-radius:12px;margin-top:16px}</style></head><body>
 <p>Someone sent you a card. It opens here, in your browser.</p><button id=go>Open the card</button><div id=out></div>
+<div id=core></div>
 <script>
 const tok = location.pathname.split('/').pop(), out = document.getElementById('out')
 const base = location.pathname.replace(/\/card\/[^/]+$/, '')     // behind a cog's front: /o/<org>
+/* core's own buttons, OUTSIDE the card: what is approved is core's text of the actual call (decide.render), never
+   the card's; the payer decides their own order here, and the same call then runs once */
+function ask(lines, aid, params) {
+  const box = document.getElementById('core'); box.replaceChildren()
+  const h = document.createElement('p'); h.textContent = 'Approve this?'; box.append(h)
+  for (const [k, v] of lines) { const p = document.createElement('p'); p.textContent = k + ': ' + v; box.append(p) }
+  const decide = async (approve) => {
+    const r = await fetch(base + '/api/cards/decide', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({token: tok, approval: aid, approve})})
+    if (!r.ok) { box.textContent = 'It can no longer be decided here.'; return }
+    if (!approve) { box.textContent = 'Declined.'; return }
+    const x = await fetch(base + '/api/cards/call', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({token: tok, name: params && params.name, arguments: (params && params.arguments) || {}})})
+    const j = await x.json().catch(() => ({}))
+    box.textContent = x.ok ? 'Done.' : ('It did not run: ' + (j.error || 'refused'))
+    if (x.ok && window.cardFrame) window.cardFrame.contentWindow.postMessage({jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: j.result}, '*')
+  }
+  for (const [label, yes] of [['Approve', true], ['Decline', false]]) {
+    const b = document.createElement('button'); b.textContent = label; b.onclick = () => decide(yes); box.append(b)
+  }
+}
 document.getElementById('go').onclick = async () => {
   const r = await fetch(base + '/api/cards/open', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({token: tok})})
   if (!r.ok) { out.textContent = 'This card is no longer available.'; return }
   const c = await r.json(), f = document.createElement('iframe')
+  window.cardFrame = f
   f.setAttribute('sandbox', 'allow-scripts'); f.style.height = '320px'; f.srcdoc = c.html
   document.getElementById('go').remove(); out.replaceChildren(f)
   const send = (m) => f.contentWindow.postMessage({jsonrpc: '2.0', ...m}, '*')
@@ -102,6 +123,7 @@ document.getElementById('go').onclick = async () => {
       const x = await fetch(base + '/api/cards/call', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({token: tok, name: m.params && m.params.name, arguments: (m.params && m.params.arguments) || {}})})
       const j = await x.json().catch(() => ({}))
       send(x.ok ? {id: m.id, result: j.result} : {id: m.id, error: {code: -32000, message: j.error || 'refused'}})
+      if (x.ok && j.approval) ask(j.card || [], j.approval, m.params)
     } else if (m.id !== undefined) send({id: m.id, error: {code: -32000, message: 'a card shows and calls its own tools; nothing more here'}})
   })
 }

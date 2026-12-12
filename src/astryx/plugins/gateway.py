@@ -152,7 +152,8 @@ async def law(conn, plugin: str, tool: str, args: dict, pin: str) -> tuple[dict,
     a = await conn.fetchrow("SELECT * FROM plugin_allowances WHERE tenant = cog.tenant() AND plugin = $1 AND tool = $2",
                             plugin, tool)
     allowance = None
-    if a:
+    if a and not a["for_people"]:                  # a for_people row spends nothing of the org's: it only opens the
+        # tool to its payer (plugins §8b), so it is never an allowance here
         fresh = a["period_start"].timestamp() + a["period"].total_seconds() <= time.time()
         allowance = {"id": a["id"], "covers": list(a["covers"])}
         if a["cap_minor"] is not None:

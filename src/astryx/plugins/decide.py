@@ -289,6 +289,28 @@ def covered(entity, covers, tree: dict) -> bool:
     return False
 
 
+def payer_tool(spec: dict | None, cls: str) -> str:
+    """Why a tool can't be one people pay from their own account ("" = it can): a SPEND whose money block names the
+    `payer` argument (plugins §8b, abstractor-1 P1). Reads need no such row; nothing else lets a stranger act. Pure."""
+    if cls != "spend":
+        return "only a spend can be paid by its payer; for anything else a stranger has nothing at stake"
+    m = (spec or {}).get("money") or {}
+    if not m.get("payer"):
+        return "its money block names no payer argument, so whose account pays isn't said"
+    return ""
+
+
+def may_decide(asked_by: str, decider: str, people_tool: bool) -> bool:
+    """Who may decide an approval (plugins §8b, abstractor-1 70086). The owner decides any (never one the owner's own
+    entity asked). A person decides only one THEIR view of a card asked (`card:<id>/person:<x>` for `person:<x>`), and
+    only for a tool the owner opened to people (`people_tool`: a for_people spend with a payer). Nobody else. Pure."""
+    if decider == "owner":
+        return asked_by != "owner"
+    if decider.startswith("person:") and people_tool:
+        return asked_by.startswith("card:") and asked_by.endswith("/" + decider)
+    return False
+
+
 ATTENDED = ("agent", "card")        # approvals reach a human: an agent's turn, a card's page (its own plugin only, §8b)
 UNATTENDED = ("pulse", "sense")     # no human is: read-only tools only; any other door is denied (fails closed)
 CORE = ("channel",)                 # core's channel host: its own channel's fixed calls only (§8), no approval asked
