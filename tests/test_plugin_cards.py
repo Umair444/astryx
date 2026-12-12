@@ -259,6 +259,14 @@ try:
             API.bind(lambda r: roles[r.headers.get("x-role", "member")][0], lambda r: roles[r.headers.get("x-role", "member")][1],
                      lambda: pool)
             app = FastAPI()
+
+            @app.middleware("http")
+            async def _session(request, call_next):      # what the observatory's privacy_gate resolves per request
+                request.state.role = "member" if request.headers.get("x-role") == "member" else None
+                request.state.me = request.headers.get("x-me", "")
+                request.state.reach = {a for a in request.headers.get("x-reach", "").split(",") if a}
+                request.state.uid = None
+                return await call_next(request)
             app.include_router(API.router)
             c = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://obs")
             r = await c.get(f"/api/plugins/cards/{key}", headers={"x-role": "owner"})
@@ -266,8 +274,8 @@ try:
             arm("the owner reads a card by its key: the pinned page, framed, and the call's input and result",
                 r.status_code == 200 and j["html"].count(K.META) == 1 and "Your order" in j["html"] and j["args"] == {"order": "o-1"}
                 and "on the way" in json.dumps(j["result"]), (r.status_code, str(j)[:300]))
-            arm("a member can't (until the message-visibility check lands)",
-                (await c.get(f"/api/plugins/cards/{key}", headers={"x-role": "member"})).status_code == 403)
+            arm("a member who sees no message embedding it can't",
+                (await c.get(f"/api/plugins/cards/{key}", headers={"x-role": "member", "x-me": "cv-z.9"})).status_code == 403)
             cid = await conn.fetchval("SELECT id FROM plugin_cards WHERE key = $1", key)
             arm("a card is never reached by its id", (await c.get(f"/api/plugins/cards/{cid}", headers={"x-role": "owner"})).status_code == 404)
             sha = await conn.fetchval("SELECT page_sha FROM plugin_cards WHERE key = $1", key)
@@ -333,8 +341,8 @@ try:
                 ch.write_text(f"# {drawer}\nGrants: nothing\n\nAn oracle's agent.\n")
                 r = await call("get_menu", {"city": "x"})
                 arm("once the drawing agent loses the grant, its card can't call the plugin either", r.status_code == 403, r.text)
-                r = await c.post(f"/api/plugins/cards/{key}/call", json={"name": "get_menu", "arguments": {}}, headers={"x-role": "member"})
-                arm("a member can't call through a card yet", r.status_code == 403)
+                r = await c.post(f"/api/plugins/cards/{key}/call", json={"name": "get_menu", "arguments": {}}, headers={"x-role": "member", "x-me": "cv-z.9"})
+                arm("a member who sees no message embedding it can't call through it", r.status_code == 403)
                 print("K9 A PERSON'S LINK (served)")
                 ch.write_text(f"# {drawer}\nGrants: shop\n\nAn oracle's agent.\n")
                 os.environ["ASTRYX_RELEASE_KEY"] = "r" * 40
@@ -427,6 +435,43 @@ try:
                 await c.post("/api/plugins/shop/people", json={"tool": "pay_own_order", "on": False}, headers=O)
                 r = await c.post("/api/cards/call", json={"token": tok_me, "name": "pay_own_order", "arguments": {**args, "order": "o-78"}})
                 arm("closed to people again: refused", r.status_code == 403, r.text)
+
+                print("K12 MEMBERS VIEW WHAT THEIR MESSAGES SHOW THEM")
+                import observatory.api.workspace as _W
+                _W.ESTATE = tmp                    # as the observatory binds it (scope.load reads its projects; none here)
+                API.CARD_RATE.clear()
+                M_ = lambda me, reach="": {"x-role": "member", "x-me": me, "x-reach": reach}  # noqa: E731
+                arm("a member who sees no message embedding the card can't open it", (await c.get(
+                    f"/api/plugins/cards/{key}", headers=M_("cv-ann.1", drawer))).status_code == 403)
+                await conn.execute("INSERT INTO messages (from_agent, to_agent, thread, intent, body) VALUES ($1, 'owner', "
+                                   "'t-cards', 'chat', $2)", drawer, f"your order [[card:{key}]]")
+                r = await c.get(f"/api/plugins/cards/{key}", headers=M_("cv-ann.1", drawer))
+                arm("a member who reaches the agent whose message embeds it opens the card", r.status_code == 200 and
+                    "Your order" in r.json().get("html", ""), r.status_code)
+                arm("a member who doesn't reach that agent can't", (await c.get(
+                    f"/api/plugins/cards/{key}", headers=M_("cv-bob.2", "someone-else"))).status_code == 403)
+                await conn.execute("INSERT INTO messages (from_agent, to_agent, thread, intent, body) VALUES ($1, 'cv-cy.3', "
+                                   "'chat:cy-1', 'chat', $2)", drawer, "[[card:" + "y" * 32 + "]]")
+                await conn.execute("INSERT INTO plugin_cards (key, plugin, tool, uri, page_sha, pin, made_by, args, result) "
+                                   "SELECT $1, plugin, tool, uri, page_sha, pin, made_by, args, result FROM plugin_cards WHERE id = $2",
+                                   "y" * 32, cid)
+                ann_ = (await c.get(f"/api/plugins/cards/{'y' * 32}", headers=M_("cv-ann.1", drawer))).status_code
+                cy_ = await c.get(f"/api/plugins/cards/{'y' * 32}", headers=M_("cv-cy.3"))
+                arm("a card in another person's own chat stays theirs, even to a member who reaches the agent",
+                    ann_ == 403 and cy_.status_code == 200, (ann_, cy_.status_code, cy_.text[:200]))
+                r = await c.post(f"/api/plugins/cards/{key}/call", json={"name": "get_menu", "arguments": {"city": "m"}},
+                                 headers=M_("cv-ann.1", drawer))
+                callers = {x["caller"] for x in await conn.fetch("SELECT DISTINCT caller FROM plugin_calls WHERE caller LIKE $1",
+                                                                  f"card:{cid}/%")}
+                arm("a member's read runs as card:<id>/member:<them>; two viewers of one card charge two nodes",
+                    r.status_code == 200 and {f"card:{cid}/owner", f"card:{cid}/member:cv-ann.1"} <= callers, callers)
+                r = await c.post(f"/api/plugins/cards/{key}/call", json={"name": "place_order",
+                                 "arguments": {"payee": "x", "amount": 1, "order": "m1"}}, headers=M_("cv-ann.1", drawer))
+                ap = await conn.fetchrow("SELECT id, asked_by FROM plugin_approvals ORDER BY id DESC LIMIT 1")
+                arm("a member's effect from a card waits for the owner (asked by the card+member)", r.status_code == 200
+                    and r.json().get("approval") == ap["id"] and ap["asked_by"] == f"card:{cid}/member:cv-ann.1", (r.text, dict(ap)))
+                arm("... and the member can't decide it", (await c.post(f"/api/plugins/approvals/{ap['id']}",
+                    json={"approve": True}, headers=M_("cv-ann.1", drawer))).status_code == 403)
             finally:
                 ch.unlink(missing_ok=True)
             await c.aclose()

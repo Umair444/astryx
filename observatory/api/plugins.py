@@ -163,14 +163,33 @@ async def install_one(request: Request, body: Install):
     return out if out.get("ok") else JSONResponse(out, status_code=409)
 
 
+async def _viewer(request: Request, c, key: str) -> str | None:
+    """Who views a card here (plugins §8b): the owner; or a signed-in member who can SEE a message embedding it, by the
+    same predicate every wire read of theirs passes (observatory.api.scope), so a card reaches exactly whoever its
+    message reaches and a key alone opens nothing. A person views only through a link's token (below). None: nobody."""
+    if _owner is not None and _owner(request):
+        return "owner"
+    from observatory.api import scope
+    from observatory.api.members import MEMBER_ROLES
+    me = getattr(request.state, "me", None) or ""
+    if getattr(request.state, "role", None) not in MEMBER_ROLES or not me:
+        return None
+    await scope.load(c, request)
+    r, m, o = scope.args(request)
+    sees = await c.fetchval("SELECT EXISTS (SELECT 1 FROM messages WHERE strpos(body, $4) > 0 AND "
+                            f"{scope.sql('$1', '$2', '$3')})", r, m, o, f"[[card:{key}]]")
+    return f"member:{me}" if sees else None
+
+
 @router.get("/api/plugins/cards/{key}")
 async def card_page(request: Request, key: str):
-    """A card is read by its key (a capability), never its id. Who may read it here: the owner. A member reads a card
-    once the check that they can see the message embedding it lands; a person only through a link's token (below)."""
-    if (d := _deny(request)):
-        return d
+    """A card is read by its key (a capability), never its id: by the owner, or a member who sees a message embedding
+    it (_viewer). A person only through a link's token (below)."""
     async with _pool().acquire() as c:
-        row = await c.fetchrow(CARD_ROW + " AND key = $1", key)
+        viewer = await _viewer(request, c, key)
+        row = await c.fetchrow(CARD_ROW + " AND key = $1", key) if viewer else None
+    if viewer is None:
+        return _err("not a card you can see", 403)
     if row is None:
         return _err("no such card", 404)
     return await _card_open(row)
@@ -187,14 +206,15 @@ class CardCall(BaseModel):
 
 @router.post("/api/plugins/cards/{key}/call")
 async def card_call(request: Request, key: str, body: CardCall):
-    """A card page asks for a tool (MCP Apps tools/call), viewed by the owner. See _card_call."""
-    if (d := _deny(request)):
-        return d
+    """A card page asks for a tool (MCP Apps tools/call), viewed by the owner or a member who sees it. See _card_call."""
     async with _pool().acquire() as c:
+        viewer = await _viewer(request, c, key)
+        if viewer is None:
+            return _err("not a card you can see", 403)
         row = await c.fetchrow(CARD_ROW + " AND key = $1", key)
         if row is None:
             return _err("no such card", 404)
-        return await _card_call(c, row, "owner", body.name, body.arguments)
+        return await _card_call(c, row, viewer, body.name, body.arguments)
 
 
 CARD_ROW = "SELECT id, plugin, tool, uri, page_sha, pin, made_by, args, result FROM plugin_cards WHERE tenant = cog.tenant()"

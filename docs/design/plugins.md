@@ -483,8 +483,11 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   bound to its own card: another card's link can't decide it, even the same person's); the link's page draws core's
   Approve/Decline outside the frame with `decide.render`'s text and then runs the SAME call once. A `for_people` row is
   never an allowance in `law()`: it spends nothing of the org's. The org-pays variant (a capped row) is not offered yet.
-- **Who reads a card now:** the owner. A member, once the check that they can see the message embedding it lands; a
-  person, only with a token bound to that one card, and a card drawn by an agent that reaches the tier
+- **Who reads a card now:** the owner; a signed-in member who can SEE a message embedding it, by the same predicate
+  every wire read of theirs passes (`observatory.api.scope`: the agents they reach, and of people's own chats only
+  theirs), so a card reaches exactly whoever its message reaches and a key alone opens nothing; their calls run as
+  `card:<id>/member:<them>` (an attended door: anything but a read waits for the owner); a person, only with a token
+  bound to that one card, and a card drawn by an agent that reaches the tier
   (`sense.holds_tier`'s rule) is never given a person token, like any release of the tier. Until then both are refused.
   A card's own calls (step 6, as built): `POST /api/plugins/cards/{key}/call` runs a page's `tools/call` as
   `card:<id>/<viewer>` through the `card` door, only for its own plugin's app-visible tools that the drawing agent is

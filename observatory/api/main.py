@@ -560,8 +560,10 @@ MEMBER_GET = ("/api/ws/threads", "/api/ws/thread-titles", "/api/ws/search", "/ap
               "/api/ws/canvases",              # the canvases canvas's own rule gives them (ws_canvas.keys)
               "/api/ws/briefing", "/api/ws/media", "/api/ws/artifacts", "/api/chat/", "/api/presence",
               "/api/steps", "/api/pulse", "/api/me/channels")
-_MEMBER_AGENT_GET = re.compile(r"^/api/agents/[^/]+/(profile|charter)$")
+_MEMBER_AGENT_GET = re.compile(r"^/api/agents/[^/]+/(profile|charter)$"
+                               r"|^/api/plugins/cards/[A-Za-z0-9_-]{24,64}$")   # a card they see (plugins._viewer)
 _MEMBER_POST = re.compile(r"^/api/ws/canvases/\d+/share$"   # a canvas's maker shares it (ws_canvas: maker or owner)
+                          r"|^/api/plugins/cards/[A-Za-z0-9_-]{24,64}/call$"   # a card they see (plugins._viewer)
                           r"|^/api/ws/artifacts/(open|create|[^/]+/(save|restore|export))$")   # access.may(say, thread)
 _MEMBER_PUT = re.compile(r"^/api/ws/artifacts/[^/]+/annotations$")   # … the same (the org standard stays the owner's)
 
