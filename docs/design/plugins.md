@@ -78,7 +78,7 @@ A design change that breaks a row is wrong. "Grade" says whether the wall is pre
 | U14 | **A member / an agent with a limit** | spends within its share | every call charged to the entity that caused it; refused past the limit, fails closed (§11) |
 | U15 | **This org on upgrade** | keeps working | today's servers, triggers, sensors and bridges keep running; nothing is removed until its plugin passes the old path's tests on a live org |
 | U17 | **Daraz / a wallet** | a branded payment confirmation for its customers | a card (§8b): their page; core's Approve with core's text of the call's `shows`; the viewer's own grants; a signed, expiring link on WhatsApp |
-| U16 | **A hostile or careless plugin** | rug pull, flood, leak, injection | pinned hash; owner-classified effects; latency bound; plugin text never under a trusted name; secrets only in the gateway; the tier gate (§5) |
+| U16 | **A hostile or careless plugin** | rug pull, flood, leak, injection | pinned hash; owner-classified effects; latency bound; plugin text never under a trusted name; unattended doors read-only; secrets only in the gateway (on the cog; locally, reconciled detection, §5); the tier gate (§5) |
 
 ## 4. The manifest, and `plan`
 
@@ -155,7 +155,9 @@ org's services; on the public cog it is arun's gateway, with the same `admit`.
 `admit` answers Call, Approve or Deny, from:
 
 - **the caller**, known from the transport and never from an argument (an agent's harness session, pulse acting for a
-  trigger's agent, a sense acting for its agent);
+  trigger's agent, a sense acting for its agent, a person pressing a card's button);
+- **the door**: `agent` and `card` are attended (a human is behind the call); `pulse` and `sense` are unattended and
+  reach only read-only tools; any other door is denied, so a new one fails closed until it is placed;
 - **grants**: the agent's `Grants:`, extended to plugins;
 - **pins**: the server's current tool list must hash to the pinned one, or nothing is called until the owner accepts
   the diff;
@@ -163,7 +165,9 @@ org's services; on the public cog it is arun's gateway, with the same `admit`.
   its arguments; a changed argument is a new call). An approval is single-use: the gateway consumes the row
   atomically with the call, so an approved message or payment can't be replayed. Unless a standing allowance covers it ("Foodpanda may spend up
   to Rs 3,000 a day"): one approval for a budget, not one per order. An allowance raises the law's external-spend
-  line, so only the owner sets one, recorded as a row; no agent or member role can. A money allowance is summed in
+  line, so only the owner sets one, recorded as a row; no agent or member role can. An allowance names the entities
+  it covers (by default the owner and the owner's agents); a caller outside them, such as a customer viewing a card,
+  never spends it and gets the approval path instead. A money allowance is summed in
   the tool's declared `money` units and currency; a spend tool without a `money` block gets no allowance, so every
   call is denied: core can't show what it spends, so there is nothing honest to approve. When the owner classifies a
   tool as a spend, the install screen asks for its money block;
@@ -172,6 +176,13 @@ org's services; on the public cog it is arun's gateway, with the same `admit`.
 - **the schema**: an argument the pinned input schema doesn't declare is denied, so a key the plugin ignores can't
   ride into the approval's hash or the card;
 - **usage and the entity tree**: the caller and each of its ancestors must have room (§11).
+
+**Locally, the gateway is advisory.** An agent at the org's uid with Bash can skip `admit`: call a plugin's socket
+directly, or a hosted server with the login it can read. Such a call writes no ledger row, so the ledger alone isn't
+even detection. Detection needs a source the gateway doesn't feed: a container plugin's own call log (outside the
+agent's reach), or a hosted publisher's own history (its orders, its payments) read by a read-only tool. Steward
+reconciles both against the ledger, and a plugin call with no ledger row is a flag. The reconciler ships with the
+gateway. On the cog, agents can reach plugins only through the gateway, so there it is the wall.
 
 **How strong the rows are.** Approval and allowance rows are prevention on the cog, where agents hold no database
 connection. On a local org an agent at the org's uid with the DSN could insert either: detection there, like the
@@ -194,8 +205,9 @@ Pulse already claims due triggers by cron and evaluates each by kind. The change
     triggers.args  jsonb   -- the bound arguments
 
 Every existing row keeps working: `heartbeat` is no tool; `sql` is `core.sql_watch {query}` (read-only transaction,
-5 s, as now); `python` is `core.python_check {path}` (30 s, as now). `kind` stays as written until the contract land
-(goal 12238) derives it.
+5 s, as now); `python` is `core.python_check {path}` (30 s, as now). A plugin tool's row has `kind = 'tool'`. Until the
+contract land (goal 12238) derives `kind`, a CHECK ties the two columns so no reader can see a contradiction:
+`heartbeat ⇔ tool IS NULL`, `sql ⇔ core.sql_watch`, `python ⇔ core.python_check`, `tool ⇔ any other tool`.
 
 `due(trigger, now, stats)` decides whether to call now:
 
@@ -203,7 +215,8 @@ Every existing row keeps working: `heartbeat` is no tool; `sql` is `core.sql_wat
 - **The latency bound** (the owner's rule): never faster than k × the tool's measured average latency (k = 4 to start),
   whatever the cron says.
 - **No overlap**: a call still running skips the tick.
-- **Backoff**: repeated failures double the interval, up to an hour. A trigger is never deleted.
+- **Backoff**: repeated failures double the interval, up to an hour. A trigger is never deleted. A tool that answers
+  with an error (MCP's `isError`) has failed: it counts toward the backoff and wakes no one with its error text.
 - **A per-org ceiling** on trigger calls in flight.
 
 `wake(trigger_state, result)` folds the result into the trigger's state and says whether to wake, using today's

@@ -156,10 +156,10 @@ arm("F1: the row consumed, the same call again: approve (an approval is single-u
 arm("E2: approved for one amount, called with another: approve again, not call",
     do(tool=dict(TL, args=dict(TL["args"], amount=45000000)), law={"approved": [OK]})["do"] == "approve")
 arm("within the owner's money allowance: called, and what to charge is said",
-    do(law={"allowance": {"left_minor": 5000000, "currency": "PKR"}}) == {"do": "call", "why": "within the owner's allowance",
+    do(law={"allowance": {"left_minor": 5000000, "currency": "PKR", "covers": ["org"]}}) == {"do": "call", "why": "within the owner's allowance",
                                                                          "charge": (4500000, "PKR")})
-arm("over the allowance: approve", do(law={"allowance": {"left_minor": 4499999, "currency": "PKR"}})["do"] == "approve")
-arm("another currency than the allowance's: approve", do(law={"allowance": {"left_minor": 10**9, "currency": "USD"}})["do"] == "approve")
+arm("over the allowance: approve", do(law={"allowance": {"left_minor": 4499999, "currency": "PKR", "covers": ["org"]}})["do"] == "approve")
+arm("another currency than the allowance's: approve", do(law={"allowance": {"left_minor": 10**9, "currency": "USD", "covers": ["org"]}})["do"] == "approve")
 arm("G2: a spend with no money block is denied (nothing honest to show), allowance or not",
     do(tool={k: v for k, v in TL.items() if k != "money"}, law={"allowance": {"left_minor": 10**9, "currency": "PKR"}})["do"] == "deny"
     and do(tool={k: v for k, v in TL.items() if k != "money"})["do"] == "deny")
@@ -168,9 +168,19 @@ arm("G3: an argument the pinned schema doesn't declare is denied",
 arm("F3: a string amount on a money tool is denied (nothing honest to show)",
     do(tool=dict(TL, args=dict(TL["args"], amount="4500000")), law={"allowance": {"left_minor": 10**9, "currency": "PKR"}})["do"] == "deny")
 arm("F3: so is a float", do(tool=dict(TL, args=dict(TL["args"], amount=45000.5)))["do"] == "deny")
-arm("a send within a call allowance: called", do(tool=dict(TL, **{"class": "send"}), law={"allowance": {"left": 1}})["do"] == "call")
+arm("a send within a call allowance: called", do(tool=dict(TL, **{"class": "send"}), law={"allowance": {"left": 1, "covers": ["org"]}})["do"] == "call")
 arm("an unclassified tool is never covered by an allowance",
     do(tool=dict(TL, **{"class": "ask"}), law={"allowance": {"left": 5, "left_minor": 10**9, "currency": "PKR"}})["do"] == "approve")
+arm("H1: a sense calling an effect is denied, even within an allowance",
+    do(caller=dict(AG, via="sense"), law={"allowance": {"left_minor": 10**9, "currency": "PKR", "covers": ["org"]}})["do"] == "deny"
+    and do(caller=dict(AG, via="sense"), tool=dict(TL, **{"class": "send"}), law={"approved": [OK]})["do"] == "deny")
+arm("H1: a sense calling a read-only tool: called", do(caller=dict(AG, via="sense"), tool=RO)["do"] == "call")
+arm("H1: an unknown door is denied, even for a read-only tool", do(caller=dict(AG, via="federation"), tool=RO)["do"] == "deny")
+CUST = {"entity": "person:cust", "via": "card"}
+arm("H2: a card viewer outside the allowance's cover gets approve, not the owner's money",
+    do(caller=CUST, grants=G, law={"allowance": {"left_minor": 10**9, "currency": "PKR", "covers": ["org"]}},
+       tree=dict(TREE, **{"person:cust": {"parent": None}}))["do"] == "approve")
+arm("H2: an allowance with no cover covers no one", do(law={"allowance": {"left_minor": 10**9, "currency": "PKR"}})["do"] == "approve")
 arm("a loop in the tree ends", D.admit(AG, RO, G, PINS, {}, {}, {"agent:cook": {"parent": "agent:cook"}})["do"] == "call")
 card = dict(do()["card"])
 arm("core's Approve text is the call's own: 45,000.00 when the frame might draw 450",
@@ -247,6 +257,8 @@ arm("MCP text content: one row per non-empty text",
 arm("structured content wins", D.rows_of({"structuredContent": [{"id": 1}], "content": [{"type": "text", "text": "x"}]})
     == [{"id": 1}])
 arm("rows as they are", D.rows_of({"rows": [[1, "a"]]}) == [[1, "a"]])
+arm("BC-1: a tool error is a failure (None), never rows that wake",
+    D.rows_of({"isError": True, "content": [{"type": "text", "text": "upstream 500"}]}) is None)
 from astryx.pulse import watch as W  # noqa: E402
 from datetime import datetime, timezone  # noqa: E402
 s1 = W.step(D.rows_of({"content": [{"type": "text", "text": "price 999"}]}), False, "new", {}, now=datetime.now(timezone.utc))

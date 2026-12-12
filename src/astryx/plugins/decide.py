@@ -6,7 +6,7 @@
     admit(caller, tool, grants, pins, law, usage, tree)  -> {"do": call | approve | deny, "why": …}         §5
     light(recent_calls)                        -> ok | relogin | limited | unknown                          §9
     due(trigger, now, stats)                   -> (bool, why)                                               §6
-    rows_of(result)                            -> [rows] a tool's result as the rows pulse's watch folds     §6
+    rows_of(result)                            -> [rows] | None (failed): what pulse's watch folds          §6
                                                   (wake = astryx.pulse.watch.step over them: one fold for SQL and tools)
 
 No I/O, no clock, no globals: the caller reads the rows, these decide, the caller acts. Dicts in, dicts out, so a
@@ -140,7 +140,8 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
     pins    {plugin: the hash the owner accepted}
     law     {"approved": [{"id": row id, "hash": call_hash(...)}, …] the UNUSED approval rows (single-use: the
              effect layer consumes the returned id atomically with the call, and no row consumed = no call),
-             "allowance": {"left": calls} | {"left_minor": int, "currency": "PKR"} | None}   the owner's rows
+             "allowance": {"left": calls} | {"left_minor": int, "currency": "PKR"}, with "covers": [entities]
+             | None}   the owner's rows; an allowance applies only to a caller at or under an entity it covers
     usage   {entity: units used this period}; an entity with a limit and no reading → the call waits (fails closed)
     tree    {entity: {"parent": entity | None, "limit": int | None}}"""
     p, name, cls = tool.get("plugin"), tool.get("name"), tool.get("class", "ask")
@@ -148,8 +149,12 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
         return {"do": "deny", "why": f"{caller.get('agent') or caller.get('entity')} isn't granted {p}"}
     if pins.get(p) is None or tool.get("hash") != pins[p]:
         return {"do": "deny", "why": f"{p}'s tools changed since the owner accepted them: waiting on the owner"}
-    if caller.get("via") == "pulse" and cls != "readonly":
-        return {"do": "deny", "why": f"a trigger binds only a read-only tool; {p}.{name} is {cls}"}
+    via = caller.get("via")
+    if via not in ATTENDED + UNATTENDED:
+        return {"do": "deny", "why": f"an unknown door ({via!r}) is denied"}
+    if via in UNATTENDED and cls != "readonly":
+        return {"do": "deny", "why": f"no human is behind a {via} call, so it reaches only read-only tools; "
+                                    f"{p}.{name} is {cls}"}
     extra = sorted(set(tool.get("args") or {}) - set(tool.get("params") or ()))
     if extra:
         return {"do": "deny", "why": f"arguments its pinned schema doesn't declare: {', '.join(map(repr, extra))}"}
@@ -170,6 +175,8 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
     if row:
         return {"do": "call", "why": "approved", "approval": row.get("id")}
     allow = law.get("allowance") or {}
+    if allow and not set(_ancestors(caller.get("entity"), tree)) & set(allow.get("covers") or ()):
+        allow = {}                  # an allowance is the owner's money for those it names, never a card viewer's
     if cls == "spend":
         if amt and allow.get("currency") == amt[1] and amt[0] <= int(allow.get("left_minor", 0)):
             return {"do": "call", "why": "within the owner's allowance", "charge": amt}
@@ -204,6 +211,19 @@ def render(tool: dict) -> list[tuple[str, str]]:
 def _clean(text: str) -> str:
     import unicodedata
     return "".join(ch for ch in text if unicodedata.category(ch) not in ("Cc", "Cf"))
+
+
+ATTENDED = ("agent", "card")        # a human is behind the call: the agent's turn, a person pressing a card's button
+UNATTENDED = ("pulse", "sense")     # no human is: read-only tools only; any other door is denied (fails closed)
+
+
+def _ancestors(entity, tree: dict) -> list:
+    out, seen = [], set()
+    while entity is not None and entity not in seen:
+        seen.add(entity)
+        out.append(entity)
+        entity = (tree.get(entity) or {}).get("parent")
+    return out
 
 
 def _over(entity, usage: dict, tree: dict) -> str:
@@ -264,11 +284,14 @@ def due(trigger: dict, now: float, stats: dict) -> tuple[bool, str]:
     return True, ""
 
 
-def rows_of(result) -> list:
+def rows_of(result) -> list | None:
     """A tool's result as the rows a watch folds: structured rows as they are; a dict with "rows"; MCP text content as
-    one row per non-empty text; nothing for an empty result. Empty = no wake, as for an empty SQL result."""
+    one row per non-empty text; nothing for an empty result. Empty = no wake, as for an empty SQL result. None = the
+    call FAILED (MCP's isError): a failure counts toward due()'s backoff and never wakes anyone with its error text."""
     if result is None:
         return []
+    if isinstance(result, dict) and result.get("isError"):
+        return None
     if isinstance(result, dict):
         if isinstance(result.get("structuredContent"), (list, dict)):
             return rows_of(result["structuredContent"])
