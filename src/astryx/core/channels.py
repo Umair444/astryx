@@ -38,13 +38,16 @@ class Channel:
     steps: tuple[str, ...] = ()   # how the owner gets its token, shown on the channel screen
     link: str = "reply"       # how a person proves an account of theirs ("Your channels"): "reply" (YES from it),
                               # "code" (a code sent to it, typed back on the web: a channel that only sends), "" none
+    plugin: str = ""          # the installed plugin that carries it ("" = astryx's own bridge, unit astryx-<name>)
+    caps: tuple[str, ...] = ()    # a plugin's capabilities (astryx.plugins.manifest.CAPABILITIES)
+    markup: str = "plain"     # how a plugin's platform bolds the sender's name (manifest.MARKUPS)
 
     @property
     def stamp(self) -> str:
         return self.org or self.name
 
 
-CHANNELS: tuple[Channel, ...] = (
+BUILTIN: tuple[Channel, ...] = (
     Channel("whatsapp", "WhatsApp", person="wa", thread="wa", group=r".+@g\.us", dm=r".+@(s\.whatsapp\.net|lid)",
             secret_key="WA_WEBHOOK_SECRET", secret_ask="WhatsApp webhook secret (press Enter to generate one)",
             numbers=True),
@@ -72,7 +75,64 @@ CHANNELS: tuple[Channel, ...] = (
     Channel("frontends", "Frontends", person="fe", thread="fe", group="", dm=r".+", connect=False, org="frontend",
             owner_rows=False, link=""),
 )
+
+
+def table(builtin: tuple[Channel, ...], entries: list[dict]) -> tuple[tuple[Channel, ...], list[str]]:
+    """The channel table: the built-in rows plus each enabled channel plugin's row (docs/design/plugins.md §8, §10), and
+    why any plugin added nothing. Pure.
+
+    A plugin named like a built-in channel (whatsapp, telegram, discord) replaces that row only when its entry says it
+    `carries` it: the flip, the owner's one setting. Until then it is in shadow and adds no row, so nothing routes to it.
+    Any other plugin whose name or prefix a row already holds, or whose manifest is invalid, adds nothing."""
+    from astryx.plugins import manifest
+    rows, why = list(builtin), []
+    for e in entries:
+        m = e.get("manifest") or {}
+        if not e.get("enabled") or not manifest.is_channel(m):
+            continue
+        errs = manifest.validate(m)
+        if errs:
+            why.append(f"plugin {m.get('id')!r} adds no channel: {errs[0]}")
+            continue
+        f = manifest.channel_fields(m)
+        same = next((i for i, c in enumerate(rows) if c.name == f["name"] and not c.plugin), None)
+        if same is not None:
+            if e.get("carries"):
+                rows[same] = Channel(**f)
+            continue
+        taken = next((c for c in rows if c.name == f["name"] or c.stamp == f["name"]
+                      or {c.person, c.thread} & {f["person"], f["thread"]}), None)
+        if taken:
+            why.append(f"plugin {m.get('id')!r} adds no channel: its name or prefix is {taken.name}'s")
+            continue
+        rows.append(Channel(**f))
+    return tuple(rows), why
+
+
+def _installed() -> list[dict]:
+    """The org's installed plugins; any failure to read is none (the table must always import: hooks run on it)."""
+    try:
+        from astryx.plugins import store
+        return store.read()
+    except Exception:  # noqa: BLE001
+        return []
+
+
+CHANNELS, _why = table(BUILTIN, _installed())
+if _why:
+    import sys as _sys
+    print("channels: " + "; ".join(_why), file=_sys.stderr)
 BY_NAME = {c.name: c for c in CHANNELS}
+
+
+def plugins() -> tuple[Channel, ...]:
+    """The channels a plugin carries (served by the one plugin host, not a unit each)."""
+    return tuple(c for c in CHANNELS if c.plugin)
+
+
+def bridged() -> tuple[Channel, ...]:
+    """The channels astryx's own bridges carry, each its own unit astryx-<name>."""
+    return tuple(c for c in CHANNELS if not c.plugin)
 
 
 def chat_kind(channel: str, chat: str) -> str:
@@ -91,14 +151,14 @@ def chat_kind(channel: str, chat: str) -> str:
 
 def group_thread_sql(col: str) -> str:
     """SQL: the thread in `col` is a GROUP conversation on some channel (no bind-parameter characters in it)."""
-    return "(" + " OR ".join(f"{col} ~ '^{c.thread}:({c.group})$'" for c in CHANNELS if c.group) + ")"
+    return "(" + (" OR ".join(f"{col} ~ '^{c.thread}:({c.group})$'" for c in CHANNELS if c.group) or "false") + ")"
 
 
 def thread_like_sql(col: str, params: bool = False) -> str:
     """SQL: the thread in `col` belongs to a channel whose bridge delivers the owner's rows. `params`: the statement carries bind parameters, so
     a LIKE's % is doubled for the driver."""
     pct = "%%" if params else "%"
-    return "(" + " OR ".join(f"{col} LIKE '{c.thread}:{pct}'" for c in CHANNELS if c.owner_rows) + ")"
+    return "(" + (" OR ".join(f"{col} LIKE '{c.thread}:{pct}'" for c in CHANNELS if c.owner_rows) or "false") + ")"
 
 
 def of_thread(thread: str | None) -> Channel | None:

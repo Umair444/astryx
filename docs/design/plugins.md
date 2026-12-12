@@ -70,7 +70,7 @@ A design change that breaks a row is wrong. "Grade" says whether the wall is pre
 | U13 | **The public site** | one plugin, 10,000 orgs | one manifest, per-org install and secrets; hosted MCP, or arun's pooled sandbox per call; a connection plugin (WhatsApp) is one container per linked org, metered against that org |
 | U14 | **A member / an agent with a limit** | spends within its share | every call charged to the entity that caused it; refused past the limit, fails closed (§11) |
 | U15 | **This org on upgrade** | keeps working | today's servers, triggers, sensors and bridges keep running; nothing is removed until its plugin passes the old path's tests on a live org |
-| U17 | **Daraz / a wallet** | a branded payment confirmation for its customers | a card (§8b): their page, core's Approve; text and a link on WhatsApp |
+| U17 | **Daraz / a wallet** | a branded payment confirmation for its customers | a card (§8b): their page; core's Approve with core's text of the call's `shows`; the viewer's own grants; a signed, expiring link on WhatsApp |
 | U16 | **A hostile or careless plugin** | rug pull, flood, leak, injection | pinned hash; owner-classified effects; latency bound; plugin text never under a trusted name; secrets only in the gateway; the tier gate (§5) |
 
 ## 4. The manifest, and `plan`
@@ -108,8 +108,8 @@ plugin.
 `source` is `{"git": url, "commit": "<40 hex>"}`, `{"package": url, "sha256": hex}`, or a local path (a sideload). A
 version is a commit or a hash; "latest" never reaches an install.
 
-**tools** adds what astryx needs to know about each tool the server lists: `readonly`, and `effect` (`send`, `spend`,
-`delete`). **These are the publisher's proposal, never the authority.** At install the owner sees them and accepts or
+**tools** adds what astryx needs to know about each tool the server lists: `readonly`, `effect` (`send`, `spend`,
+`delete`), and for an effect, `shows`: the arguments a human sees on core's Approve (§8b). **These are the publisher's proposal, never the authority.** At install the owner sees them and accepts or
 changes them; that classification is what `admit` reads. For a plugin not shipped in the repo, a tool the owner has
 not classified needs approval on every call. On a hosted `mcp.url`, "read-only" can't be verified (we can't see their
 server): binding such a tool to an unattended trigger is trust in the publisher, and the install screen says so.
@@ -247,24 +247,32 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
 - **Where it is drawn.** In the chat, beside the run that produced it, from the org's separate front origin
   (public-astryx wall 4): a sandboxed frame under a content security policy. It can never read the session or call
   the API as the person viewing it.
-- **What it may do.** Show. A card can ask for a tool call (a "Track order" button) through the host, and that call
-  goes through `admit` like any other. Calling a read-only tool needs no more than the button press.
-- **What it may never do.** Approve. When a card is about an effect (Daraz's "Pay Rs 4,500"), the Approve and
-  Decline buttons are core's, drawn outside the frame, and they write the approval row. The plugin's page can look
-  however Daraz wants, but it can't press its own Approve.
-- **Money is two keys (arun's client pattern).** arun's client guide already sets the shape for payments: the model
-  is not the authority for money. A payment plugin splits it into `payment_confirm` (takes payee and amount, stores a
-  pending form, returns its id at once, moves nothing) and `payment_execute` (takes a form id, runs only a form the
-  human confirmed). The card is that form. The human's Confirm is core's approval row (the first key, which `admit`
-  checks before `payment_execute` is called). The plugin checks its own record of the same confirmation (the second
-  key, which Daraz or the wallet holds). No turn waits on the human: the agent's turn ends after `payment_confirm`, and
-  the confirmation arrives on the wire as a reply that wakes it to call `payment_execute`. An invented or unconfirmed
-  form id is refused by both.
+- **What it may do.** Show. A card can ask for a tool call (a "Track order" button) through the host. That call is
+  admitted as the **person viewing the card** (the front's signed session, with that person's role, grants and
+  limits), never as the agent that produced it. A viewer with no grant is denied, whatever the card asks for.
+- **What it may never do.** Approve, or say what is being approved. When a card is about an effect (Daraz's "Pay
+  Rs 4,500"), the Approve and Decline buttons are core's, drawn outside the frame, and their text is core's too. An
+  effect tool names the arguments a human must see before approving (`shows` in its manifest entry: payee, amount,
+  currency), and core's button renders those arguments of the actual call ("Approve Rs 45,000 to X"), never what the
+  frame draws. A page that shows Rs 450 can't get Rs 45,000 approved.
+- **Money (arun's client pattern).** arun's client guide sets the shape: the model is not the authority for money. A
+  payment plugin splits it into `payment_confirm` (stores a pending form, returns its id, moves nothing) and
+  `payment_execute`, which takes the form id **and the payee and amount again** (its `shows`). The plugin refuses an
+  execute whose payee or amount differ from its form, so what core showed is what moves. No turn waits on the human:
+  the agent's turn ends after `payment_confirm`, and the approval arrives on the wire as a reply that wakes it.
+- **How strong, honestly.** Core's approval is ONE key. The gateway carries it to the plugin as a token it signs and
+  the plugin verifies: one key checked twice. It is prevention on the cog (agents hold no database connection or
+  signing key) and detection on a local org (an agent at the org's own uid can reach both). A real second key is the
+  publisher's own check of the human: a wallet PIN, an OTP in their app. It needs nothing of ours. Payment plugins
+  should require one, and the install screen shows whether a plugin does.
+- **Whose approval.** A person other than the owner may approve an effect only when they are its payer, paying from
+  their own account with the publisher (a customer confirming their own order). An effect paid with the org's money
+  or the org's keys stays the owner's (local.md's external-spend line).
 - **On a channel.** WhatsApp and Telegram can't draw HTML. The card arrives as its text fallback (every card carries
-  one) plus a link to the same card on the org's front, and the approval comes as a poll or a reply.
+  one) plus a link to the same card on the org's front. The link is signed for that one recipient and expires; it is
+  never a plain id. The approval comes as a poll or a reply whose text is core's, with the same `shows` values.
 - **For an org's own customers.** When Daraz runs an org whose agents talk to Daraz's customers, the cards are how
-  those customers see a confirmation. It is the same card on the same front origin; the customer is a person on a
-  channel or the web chat, and core's approval is theirs to give for their own order.
+  those customers see a confirmation: the same card, the same front origin, the same rules above.
 - **Pinned like tools.** The `ui://` pages are hashed into the plugin's pin (§4), so a card can't quietly change into
   something else after the owner accepted it.
 

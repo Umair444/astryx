@@ -24,8 +24,9 @@ def plan(manifest, policy: dict, installed: list[dict], origin: str) -> dict:
     """What installing `manifest` means here, or why not.
 
     policy     {"sideload": bool}                      the org's (on the public site, the root org's) rules
-    installed  [{"id", "version", "person"?, "thread"?}]  every installed plugin AND every core channel (its name as
-               id, its prefixes), so a plugin can never take a name or a prefix another row holds
+    installed  [{"id", "version", "person"?, "thread"?, "core"?}]  every installed plugin AND every built-in channel
+               ("core": true, its name as id, its prefixes), so a plugin can never take a name or a prefix another row
+               holds; a plugin of a built-in channel's own name and historic prefix is that channel's plugin (§10)
     origin     one of ORIGINS"""
     errs = M.validate(manifest)
     if errs:
@@ -39,7 +40,7 @@ def plan(manifest, policy: dict, installed: list[dict], origin: str) -> dict:
     rt = M.runtime(m)
     if rt == "process" and origin not in TRUSTED:
         why.append("a plugin from outside runs as a container or hosted, never as a plain process here")
-    same = next((r for r in installed if r.get("id") == m["id"]), None)
+    same = next((r for r in installed if r.get("id") == m["id"] and not r.get("core")), None)
     if same and same.get("version") == m["version"]:
         why.append(f"{m['id']} {m['version']} is already installed")
     ch = M.channel_fields(m) if M.is_channel(m) else None

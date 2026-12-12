@@ -11,7 +11,7 @@ Pure and dependency-free: the channel table imports it, and hooks import the tab
                   | {"container": {"image": "…", "digest": "sha256:…", "port": 8080, "memory": "256m", "cpus": 0.5}},
       "source":   {"git": "https://…", "commit": "<40 hex>"} | {"package": "https://…", "sha256": "<64 hex>"}
                   | {"path": "<a local folder>"},                     a sideload
-      "tools":    {"<name>": {"readonly": true} | {"effect": "send" | "spend" | "delete"} | {}},
+      "tools":    {"<name>": {"readonly": true} | {"effect": "send" | "spend" | "delete", "shows": ["amount", …]} | {}},
       "triggers": [{"name": "…", "tool": "<a tool>", "schedule": "<cron>", "tz": "…", "args": {…}}],
       "senses":   [{"name": "…", "tool": "<a tool>"}],
       "skills":   ["skills/x.md"],
@@ -229,7 +229,7 @@ def validate(m) -> list[str]:
         p = f"tools.{name}"
         if not NAME.fullmatch(str(name)):
             err(f"{p}: a tool name is lowercase letters, digits and _")
-        if not isinstance(t, dict) or set(t) - {"readonly", "effect"}:
+        if not isinstance(t, dict) or set(t) - {"readonly", "effect", "shows"}:
             err(f"{p}: {{}}, {{\"readonly\": true}} or {{\"effect\": …}}")
             continue
         if "readonly" in t and not isinstance(t["readonly"], bool):
@@ -238,6 +238,9 @@ def validate(m) -> list[str]:
             err(f"{p}.effect: one of {', '.join(EFFECTS)}")
         if t.get("readonly") and "effect" in t:
             err(f"{p}: read-only and an effect at once")
+        if "shows" in t and ("effect" not in t or not isinstance(t["shows"], list) or not t["shows"]
+                             or any(not isinstance(x, str) or not NAME.fullmatch(x) for x in t["shows"])):
+            err(f"{p}.shows: an effect's argument names a human sees on core's Approve")
 
     settings = m.get("settings", [])
     keys: set[str] = set()

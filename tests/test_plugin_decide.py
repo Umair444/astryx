@@ -40,7 +40,8 @@ FP = {"schema": 2, "id": "foodpanda", "name": "Foodpanda", "version": "1.0.0", "
       "settings": [{"key": "city", "type": "string", "label": "City"}], "hosts": ["mcp.foodpanda.pk"],
       "inbound": "webhook"}
 ECHO = json.loads((REPO / "tests/fixtures/plugins/echo/astryx-plugin.json").read_text())
-CORE = [{"id": "canvas", "person": "cv", "thread": "cv"}, {"id": "sms", "person": "sm", "thread": "sm"}]
+CORE = [{"id": "canvas", "person": "cv", "thread": "cv", "core": True}, {"id": "sms", "person": "sm", "thread": "sm", "core": True},
+        {"id": "whatsapp", "person": "wa", "thread": "wa", "core": True}]
 
 
 def with_(base, **kw):
@@ -97,6 +98,11 @@ upd = D.plan(with_(FP, version="1.1.0"), {}, CORE + [{"id": "foodpanda", "versio
 arm("a new version is an update", upd["ok"] and upd["update"])
 arm("an invalid manifest's plan is its errors", D.plan(with_(FP, id="X"), {}, CORE, "catalog")["why"][0].startswith("id:"))
 
+WA = with_(M.normalize(ECHO), id="whatsapp", channel=dict(M.normalize(ECHO)["channel"], person="wa", thread="wa"))
+wa = D.plan(WA, {}, CORE, "repo")
+arm("WhatsApp's own plugin plans beside the built-in bridge, as a new install", wa["ok"] and not wa["update"])
+arm("another plugin on the wa prefix is refused", not D.plan(with_(WA, id="wa-two"), {}, CORE, "repo")["ok"])
+
 print("D3 PIN")
 T = [{"name": "a", "description": "reads", "inputSchema": {"type": "object"}}, {"name": "b", "description": "x"}]
 h = D.pin(T, {"s.md": b"use a"})
@@ -152,6 +158,24 @@ arm("401: relogin", D.light([{"ok": False, "status": 401}, {"ok": True}]) == "re
 arm("auth_rejected (harness usage): relogin", D.light([{"ok": False, "state": "auth_rejected"}]) == "relogin")
 arm("429: limited", D.light([{"ok": False, "status": 429}]) == "limited")
 arm("a 500 doesn't turn a working login red", D.light([{"ok": False, "status": 500}, {"ok": True}]) == "ok")
+
+print("D7 TABLE")
+from astryx.core import channels as C  # noqa: E402
+ent = lambda m, **kw: {"manifest": m, "enabled": True, **kw}  # noqa: E731
+names = lambda entries: [(c.name, c.plugin) for c in C.table(C.BUILTIN, entries)[0]]  # noqa: E731
+base = names([])
+arm("no plugins: the built-in table", base == [(c.name, "") for c in C.BUILTIN])
+arm("an enabled channel plugin adds its row", ("echo", "echo") in names([ent(ECHO)]))
+arm("a disabled one adds nothing", names([ent(ECHO, enabled=False)]) == base)
+arm("WhatsApp's plugin in shadow adds no row: the bridge still carries wa", names([ent(WA)]) == base)
+flip = names([ent(WA, carries=True)])
+arm("the flip: the plugin carries whatsapp, in the bridge's place",
+    ("whatsapp", "whatsapp") in flip and ("whatsapp", "") not in flip and len(flip) == len(base))
+rows, why = C.table(C.BUILTIN, [ent(with_(M.normalize(ECHO), id="other", channel=dict(M.normalize(ECHO)["channel"],
+                                                                                         person="cv")))])
+arm("a plugin on a built-in's prefix adds nothing, and says so", len(rows) == len(C.BUILTIN) and "canvas" in why[0])
+rows, why = C.table(C.BUILTIN, [ent(with_(ECHO, id="X"))])
+arm("an invalid manifest adds nothing, and says so", len(rows) == len(C.BUILTIN) and why)
 
 print(f"{'FAIL' if FAILS else 'PASS'}: {len(FAILS)} failed")
 sys.exit(1 if FAILS else 0)
