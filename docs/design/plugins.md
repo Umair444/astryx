@@ -443,6 +443,15 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   A `srcdoc` frame with `sandbox="allow-scripts"` and no `allow-same-origin` has an OPAQUE origin, different from every
   origin: no cookie, no storage, no session, no parent DOM. Keep it so in both directions: adding allow-same-origin
   hands the page the observatory's origin, and a proxy domain buys nothing an opaque origin lacks.
+- **Measured in a real browser (12-12, `devtools/card_browser_proof.py`, headless Chromium over CDP).** The observatory
+  serves no CSP of its own, so a srcdoc frame inherits none. A framed card completes the MCP Apps handshake and gets its
+  result; it can't use storage (opaque origin); its fetch is blocked, and the control (the same page without core's
+  CSP) reaches the network, so the block is core's CSP. If the front ever sends a CSP without inline scripts, cards go
+  dead: the fix then is the spec's own separate card origin, never loosening the front's CSP.
+- **A card's own calls (step 6, settled 70061):** the caller is `card:<id>/<viewer entity>` (the id, never the key: an
+  entity lands in ledgers members read), rolling up card+viewer → viewer → the drawing agent → org, per call, so two
+  viewers of one card charge two viewer nodes. Its approval reads "asked by a card's page (drawn by <agent>), viewed by
+  <viewer>" in core's text outside the frame; the asker rule stays as it is for agents.
 - **Who reads a card now:** the owner. A member, once the check that they can see the message embedding it lands; a
   person, only with a token bound to that one card, and a card drawn by an agent that reaches the tier
   (`sense.holds_tier`'s rule) is never given a person token, like any release of the tier. Until then both are refused.
