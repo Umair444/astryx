@@ -6,7 +6,7 @@ import AddKey from './AddKey'
 import ConnectionPicker from './ConnectionPicker'
 import type { Connection, Key, Light, State } from './model'
 import { EVERYONE, harnessOf, keyOf, orgWord, useHarness } from './model'
-import { EnergyBar, HarnessChip, Mark, SpendBar, quiet } from './parts'
+import { EnergyBar, HarnessChip, LightDot, Mark, SpendBar, quiet } from './parts'
 
 /* HARNESS AND KEYS (owner 11-16): what the org's agents can run on, and what each one does run on.
    Harnesses are the CLIs an agent's body runs in; keys are what it signs in or pays with; a connection puts an agent
@@ -94,24 +94,6 @@ function describe(s: State, k: Key): string {
   const why = Object.values(k.why_not).find(Boolean)
   const base = `${p?.name ?? k.provider}${hs.length ? ` · for ${hs.join(', ')}` : ''}`
   return k.kind === 'key' ? `${base} · up to ${(k.cap_tokens_day ?? 0).toLocaleString()} tokens a day${why ? ` · ${why}` : ''}` : base
-}
-
-const LIGHT: Record<Light, { dot: string; word: string }> = {
-  ok: { dot: 'bg-good', word: 'Working' },
-  relogin: { dot: 'bg-bad', word: 'Needs sign-in' },
-  limited: { dot: 'bg-warn', word: 'At its limit' },
-  unknown: { dot: 'bg-[var(--t-line)]', word: 'Not checked yet' },
-}
-
-/* the live light: what the last calls on this login or key said (owner 12-12: "the green light should be dynamic") */
-function LightDot({ light }: { light: Light }) {
-  const l = LIGHT[light]
-  return (
-    <span className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-mute shrink-0" title={l.word}>
-      <span className={`inline-block w-2 h-2 rounded-full ${l.dot}`} aria-hidden />
-      <span className={light === 'relogin' ? 'text-bad' : ''}>{l.word}</span>
-    </span>
-  )
 }
 
 function KeyRow({ k, title, sub, p, energy, users, light, onRenew, onRemoved }: {

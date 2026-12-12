@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Energy, Harness, Provider } from './model'
+import type { Energy, Harness, Light, Provider } from './model'
 import { left, resetIn } from './model'
 
 /* The small pieces every Harness and Keys surface shares: a provider's mark, a harness chip, a login's energy. */
@@ -69,6 +69,24 @@ export function Label({ children, hint }: { children: ReactNode; hint?: ReactNod
   return (
     <span className="flex items-baseline justify-between gap-2 text-[12px] text-ink-dim mb-1">
       <span>{children}</span>{hint && <span className="text-ink-mute">{hint}</span>}
+    </span>
+  )
+}
+
+const LIGHT: Record<Light, { dot: string; word: string }> = {
+  ok: { dot: 'bg-good', word: 'Working' },
+  relogin: { dot: 'bg-bad', word: 'Needs sign-in' },
+  limited: { dot: 'bg-warn', word: 'At its limit' },
+  unknown: { dot: 'bg-[var(--t-line)]', word: 'Not checked yet' },
+}
+
+/* the live light: what the last calls on this login or key said (owner 12-12: "the green light should be dynamic") */
+export function LightDot({ light }: { light: Light }) {
+  const l = LIGHT[light]
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-mute shrink-0" title={l.word}>
+      <span className={`inline-block w-2 h-2 rounded-full ${l.dot}`} aria-hidden />
+      <span className={light === 'relogin' ? 'text-bad' : ''}>{l.word}</span>
     </span>
   )
 }

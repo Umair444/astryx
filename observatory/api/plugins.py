@@ -156,6 +156,9 @@ async def decide_one(request: Request, aid: int, body: Decision):
         row = await c.fetchrow("SELECT plugin, pin, asked_by FROM plugin_approvals WHERE tenant = cog.tenant() AND id = $1", aid)
         if row is None:
             return _err("no such approval", 404)
+        # The wall against an agent approving its own call is the SIGNED SESSION above (_deny_decide), not this
+        # comparison: the decider is always the signed owner, so this fires only for a call the owner's own entity
+        # asked. Never "simplify" the door back to owner_call because this check is here (abstractor-1, 70042).
         if row["asked_by"] == decider:
             return _err("the one who asked never approves their own call", 403)
         e = store.get(row["plugin"])

@@ -214,7 +214,9 @@ machine key: any process at the org's uid, agents included, can read that key fr
 its own call; an approval is the same single-use, pin-bound, expiring row the gateway consumes, refused once its
 plugin's tools have moved; a decline is terminal, and the asking agent hears either way as a wire row. Locally a
 same-uid process could still forge a session or write the row itself, so approvals stay detection-grade here until the
-reconciler (H3) lands; on the cog the gateway's own database role is the wall.
+reconciler (H3) lands; on the cog the gateway's own database role is the wall. A standalone org (no `cog` block) has no
+signed-in owner, so nobody there can accept, enable or approve: it fails closed, and the key door is not reopened for
+it. Its owner's path is to seat the org on a cog (a cog of one is enough); this org is seated (measured 12-12).
 
 ## 6. Triggers, `due` and `wake`
 
