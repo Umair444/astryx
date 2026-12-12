@@ -488,6 +488,9 @@ def process(conn, due: list[dict], now, hot=_UNREAD):
     never rewound, so no side effect of the evaluation re-runs. Returned fire strings take the same
     path, keeping say()'s header and its pending-coalesce when they are sent."""
     tired = _tired(pressure(conn) if hot is _UNREAD else hot)
+    if any(t.get("kind") == "tool" for t in due):       # a tick's tool-call budget starts fresh every tick (a2 69982)
+        from astryx.pulse import tool_trigger
+        tool_trigger._spent[0] = 0.0
     try:
         release(conn, tired)
     except Exception as e:

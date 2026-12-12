@@ -148,7 +148,7 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
     if p not in grants:
         return {"do": "deny", "why": f"{caller.get('agent') or caller.get('entity')} isn't granted {p}"}
     if pins.get(p) is None or tool.get("hash") != pins[p]:
-        return {"do": "deny", "why": f"{p}'s tools changed since the owner accepted them: waiting on the owner"}
+        return {"do": "deny", "code": "pin", "why": f"{p}'s tools changed since the owner accepted them: waiting on the owner"}
     via = caller.get("via")
     if via not in ATTENDED + UNATTENDED:
         return {"do": "deny", "why": f"an unknown door ({via!r}) is denied"}

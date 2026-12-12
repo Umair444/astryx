@@ -22,7 +22,7 @@ TOOL = re.compile(r"([a-z][a-z0-9-]{1,30}[a-z0-9])\.([a-z][a-z0-9_]{0,63})")
 CEILING = 8                       # the org's trigger calls in flight at once
 TIMEOUT = 5.0                     # a pulse call's own timeout, like the sql watch's: a slow plugin can't hold the tick
 TICK_BUDGET = 20.0                # seconds ALL tool calls of one tick may take; past it the rest wait for the next tick
-_spent = [0.0]                    # this tick's tool time (pulse is one process per tick, so it starts at zero)
+_spent = [0.0]                    # this tick's tool time; pulse.process() resets it at the start of every tick
 AVG_OF = 20                       # the latency average is over this many of the tool's last good calls
 
 
@@ -78,7 +78,7 @@ async def _call(dsn: str, t: dict, entry: dict, tool: str, args: dict, granted: 
         await conn.close()
 
 
-def _cant(t: dict, state: dict, why: str) -> tuple:
+def _cant(t: dict, state: dict, why: str, code: str = "") -> tuple:
     """A trigger that can't run says so ONCE per new reason (abstractor-2 K2): a dead trigger must not go quiet. A tool
     list that moved since the owner accepted it is the owner's to accept, so seed (who keeps the owner's queue) hears
     it too. The same reason next tick is silent."""
@@ -86,7 +86,7 @@ def _cant(t: dict, state: dict, why: str) -> tuple:
         return None, state, []
     wakes = [{"from_agent": "pulse", "to_agent": t["agent"], "intent": "trigger", "thread": None,
               "body": f"[trigger {t['name']}] can't run: {why}"}]
-    if "changed since the owner accepted" in why and t["agent"] != "seed":
+    if code == "pin" and t["agent"] != "seed":
         wakes.append({"from_agent": "pulse", "to_agent": "seed", "intent": "trigger", "thread": None,
                       "body": f"[trigger {t['agent']}/{t['name']}] waits on the owner: {why}. Put the plugin's diff in "
                               "the owner's queue."})
@@ -112,7 +112,7 @@ def evaluate(t: dict, conn, *, dsn: str, entry: dict | None, granted: set[str], 
     finally:
         _spent[0] += time.monotonic() - started
     if out.get("do") != "call":
-        return _cant(t, state, out.get("why", "refused"))
+        return _cant(t, state, out.get("why", "refused"), out.get("code", ""))
     rows = D.rows_of(out.get("result"))
     if rows is None:
         return None, {**state, "last_error": "the tool answered with an error"}, []
