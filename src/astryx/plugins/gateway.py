@@ -90,7 +90,8 @@ def _tools(listed) -> list[dict]:
         ui = ((t.meta or {}).get("ui") or {}) if isinstance(t.meta, dict) else {}
         if isinstance(ui, dict) and ui.get("resourceUri"):
             d["ui"] = str(ui["resourceUri"])
-            d["visibility"] = sorted(ui.get("visibility") or ["app", "model"])
+        if isinstance(ui, dict) and (ui.get("resourceUri") or ui.get("visibility") is not None):
+            d["visibility"] = sorted(ui.get("visibility") or ["app", "model"])   # who may call it: the model, a card
         out.append(d)
     return out
 

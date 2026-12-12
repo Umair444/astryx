@@ -13,7 +13,7 @@ type Row = { id: string; name: string; version: string; enabled: boolean; runtim
 type Tool = { name: string; description: string; params: string[]; proposed: string; current: string | null
   changed: boolean; pick: string; money: Record<string, unknown> | null }
 type Review = { pin: string; accepted: string; changed: boolean; added: string[]; removed: string[]; tools: Tool[] }
-type Approval = { id: number; plugin: string; tool: string; asked_by: string; card: [string, string][]; expires: string }
+type Approval = { id: number; plugin: string; tool: string; asked_by: string; from: string; card: [string, string][]; expires: string }
 
 const CLASSES: [string, string][] = [
   ['readonly', 'Only reads'], ['send', 'Sends for you'], ['spend', 'Spends money'], ['delete', 'Deletes'],
@@ -55,7 +55,7 @@ export default function Plugins() {
           <ul className="divide-y divide-[var(--t-line)]">
             {waiting.map((a) => (
               <li key={a.id} className="px-5 py-3">
-                <p className="text-[13px] text-ink">{asker(a.asked_by)} wants to use <b>{a.plugin}</b> · {a.tool}</p>
+                <p className="text-[13px] text-ink">{a.asked_by.startsWith('card:') ? a.from : asker(a.asked_by)} wants to use <b>{a.plugin}</b> · {a.tool}</p>
                 <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12.5px]">
                   {a.card.map(([k, v], i) => (
                     <div key={i} className="contents">

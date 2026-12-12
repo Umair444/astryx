@@ -87,7 +87,7 @@ def pin(tools_listed: list[dict], skills: dict[str, bytes], ui_pages: dict[str, 
     owner accepts before the next call. For a hosted server this covers what it served when checked (detection)."""
     tools = sorted(({"name": t.get("name"), "description": t.get("description") or "",
                      "inputSchema": t.get("inputSchema") or {},
-                     **({"ui": t["ui"], "visibility": t.get("visibility")} if t.get("ui") else {})}
+                     **({"ui": t.get("ui"), "visibility": t.get("visibility")} if t.get("ui") or t.get("visibility") else {})}
                     for t in tools_listed), key=lambda t: str(t["name"]))
     body = {"tools": tools, "skills": {p: hashlib.sha256(b).hexdigest() for p, b in sorted(skills.items())},
             "ui": {p: hashlib.sha256(b).hexdigest() for p, b in sorted((ui_pages or {}).items())}}
@@ -114,7 +114,7 @@ CLASSES = ("readonly", "send", "spend", "delete", "ask")
 def tool_hash(t: dict) -> str:
     """One listed tool, as the owner accepted it: its name, description, input schema and, for a card, its page."""
     body = {"name": t.get("name"), "description": t.get("description") or "", "inputSchema": t.get("inputSchema") or {},
-            **({"ui": t["ui"], "visibility": t.get("visibility")} if t.get("ui") else {})}
+            **({"ui": t.get("ui"), "visibility": t.get("visibility")} if t.get("ui") or t.get("visibility") else {})}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../../api'
+import { api, apiSend } from '../../api'
 
 /* A PLUGIN'S CARD in a message (docs/design/plugins.md §8b; MCP Apps, stable 2026-01-26). The page is the plugin's,
    pinned: the server serves it only while the plugin still serves the same bytes under the same pin, with core's CSP
@@ -8,7 +8,9 @@ import { api } from '../../api'
    only way out is postMessage, answered here as an MCP Apps host:
      ui/initialize                  → who we are; then, once it says initialized, the call's input and its result
      ui/notifications/size-changed  → its height (bounded)
-     anything else (tools/call, ui/message, ui/open-link, …) → refused: a card shows, and nothing more yet */
+     tools/call                     → its own plugin's app-visible tools, as the viewer (POST …/call); an effect waits
+                                      for the owner on core's own card, outside this frame
+     anything else (ui/message, ui/open-link, …) → refused */
 type Card = { plugin: string; tool: string; html: string; sandbox: string; args: Record<string, unknown>; result: unknown }
 
 export default function CardEmbed({ cardKey }: { cardKey: string }) {
@@ -40,13 +42,19 @@ export default function CardEmbed({ cardKey }: { cardKey: string }) {
       } else if (m.method === 'ui/notifications/size-changed') {
         const h = Number(m.params?.height)
         if (Number.isFinite(h)) setHeight(Math.max(80, Math.min(900, Math.round(h))))
+      } else if (m.method === 'tools/call' && m.id !== undefined) {
+        // the card's own plugin's tools, as the person viewing it; anything but a read waits for the owner, outside
+        apiSend<{ result: unknown }>('POST', `/plugins/cards/${encodeURIComponent(cardKey)}/call`,
+          { name: String(m.params?.name ?? ''), arguments: m.params?.arguments ?? {} })
+          .then((r) => send({ id: m.id, result: r.result }))
+          .catch((e) => send({ id: m.id, error: { code: -32000, message: String((e as Error).message ?? e) } }))
       } else if (m.id !== undefined) {
-        send({ id: m.id, error: { code: -32000, message: 'a card shows; it asks for nothing here yet' } })
+        send({ id: m.id, error: { code: -32000, message: 'a card shows and calls its own tools; nothing more here' } })
       }
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [card])
+  }, [card, cardKey])
 
   if (err) return <p className="my-2 text-[12.5px] text-ink-mute">A card from a plugin isn't shown ({err.replace(/^.*?: /, '')}).</p>
   if (!card) return <div className="my-2 h-[120px] max-w-[520px] rounded-xl border border-line animate-pulse" />

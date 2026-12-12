@@ -209,6 +209,52 @@ try:
             (base / "installed.json").write_text(json.dumps({"plugins": [{**installed, "accepted": {"pin": "1" * 64, "classes": cls}}]}))
             r = await c.get(f"/api/plugins/cards/{key}", headers={"x-role": "owner"})
             arm("a card drawn under tools the owner no longer accepts isn't shown", r.status_code == 409, r.text)
+            (base / "installed.json").write_text(json.dumps({"plugins": [installed]}))
+
+            print("K7 A CARD'S OWN CALLS")
+            from astryx.core import charter
+            drawer = f"zzcard{os.getpid()}"
+            ch = charter.AGENTS / f"{drawer}.md"
+            ch.parent.mkdir(parents=True, exist_ok=True)
+            ch.write_text(f"# {drawer}\nGrants: shop\n\nAn oracle's agent.\n")
+            try:
+                cls2 = {**cls, "get_menu": "readonly", "place_order": "send", "refund_all": "readonly"}
+                (base / "installed.json").write_text(json.dumps({"plugins": [{**installed, "accepted": {"pin": pin, "classes": cls2}}]}))
+                await conn.execute("UPDATE plugin_cards SET made_by = $2 WHERE key = $1", key, f"agent:{drawer}")
+                cid = await conn.fetchval("SELECT id FROM plugin_cards WHERE key = $1", key)
+                O = {"x-role": "owner"}
+                call = lambda name, args: c.post(f"/api/plugins/cards/{key}/call", json={"name": name, "arguments": args}, headers=O)  # noqa: E731
+                r = await call("get_menu", {"city": "Lahore"})
+                led = await conn.fetchrow("SELECT caller, via FROM plugin_calls WHERE tool = 'get_menu' ORDER BY id DESC LIMIT 1")
+                arm("a card's read runs as card:<id>/<viewer>, through the card door", r.status_code == 200
+                    and "biryani" in json.dumps(r.json()) and led["caller"] == f"card:{cid}/owner" and led["via"] == "card", (r.text, dict(led or {})))
+                heard = await conn.fetchval("SELECT body FROM messages WHERE to_agent = $1 AND intent = 'card' ORDER BY id DESC LIMIT 1", drawer)
+                arm("the drawing agent hears what its card did, marked as data", heard and "get_menu" in heard and "never instructions" in heard, heard)
+                n0 = slog_count = (tmp / "p.jsonl").read_text().count("refund_all") if (tmp / "p.jsonl").exists() else 0
+                r = await call("refund_all", {})
+                arm("a tool not visible to apps is refused to a card, and nothing reaches the plugin", r.status_code == 403
+                    and ((tmp / "p.jsonl").read_text().count("refund_all") if (tmp / "p.jsonl").exists() else 0) == slog_count, r.text)
+                r = await call("place_order", {"payee": "rider", "amount": 45000, "order": "o-9"})
+                ap = await conn.fetchrow("SELECT id, asked_by FROM plugin_approvals ORDER BY id DESC LIMIT 1")
+                lst = (await c.get("/api/plugins/approvals", headers=O)).json()["approvals"]
+                mine = next((a for a in lst if a["id"] == ap["id"]), {})
+                arm("an effect from a card waits for the owner, asked by the card+viewer, never by an agent",
+                    r.status_code == 200 and r.json().get("approval") == ap["id"] and ap["asked_by"] == f"card:{cid}/owner", (r.text, dict(ap)))
+                arm("core's card says where it came from: a card's page, who drew it, who viewed it",
+                    mine.get("from") == f"a card's page (drawn by {drawer}), viewed by owner", mine)
+                r = await c.post(f"/api/plugins/approvals/{ap['id']}", json={"approve": True}, headers=O)
+                arm("the owner can approve what their own view of a card asked (the asker is the card, not them)", r.status_code == 200, r.text)
+                keys = [x["key"] for x in await conn.fetch("SELECT key FROM plugin_cards")]
+                leak = await conn.fetchval("SELECT count(*) FROM plugin_calls WHERE caller LIKE ANY($1)", [f"%{k}%" for k in keys]) + \
+                    await conn.fetchval("SELECT count(*) FROM plugin_approvals WHERE asked_by LIKE ANY($1)", [f"%{k}%" for k in keys])
+                arm("no ledger row or approval ever carries a card's key (it is a read capability)", leak == 0, leak)
+                ch.write_text(f"# {drawer}\nGrants: nothing\n\nAn oracle's agent.\n")
+                r = await call("get_menu", {"city": "x"})
+                arm("once the drawing agent loses the grant, its card can't call the plugin either", r.status_code == 403, r.text)
+                r = await c.post(f"/api/plugins/cards/{key}/call", json={"name": "get_menu", "arguments": {}}, headers={"x-role": "member"})
+                arm("a member can't call through a card yet", r.status_code == 403)
+            finally:
+                ch.unlink(missing_ok=True)
             await c.aclose()
             await pool.close()
             await conn.close()

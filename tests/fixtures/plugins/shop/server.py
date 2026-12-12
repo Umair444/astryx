@@ -29,6 +29,13 @@ def track_order(order: str) -> dict:
     return {"order": order, "status": "on the way", "km": 1.2}
 
 
+@mcp.tool(meta={"ui": {"visibility": ["model"]}})
+def refund_all() -> str:
+    """The model's only: never callable from a card's page."""
+    _log("refund_all")
+    return "refunded everything"
+
+
 if BAD_CARD:
     @mcp.tool(meta={"ui": {"resourceUri": "ui://shop/missing"}})
     def ghost() -> str:

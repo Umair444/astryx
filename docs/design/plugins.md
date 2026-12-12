@@ -444,7 +444,9 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   origin: no cookie, no storage, no session, no parent DOM. Keep it so in both directions: adding allow-same-origin
   hands the page the observatory's origin, and a proxy domain buys nothing an opaque origin lacks.
 - **Measured in a real browser (12-12, `devtools/card_browser_proof.py`, headless Chromium over CDP).** The observatory
-  serves no CSP of its own, so a srcdoc frame inherits none. A framed card completes the MCP Apps handshake and gets its
+  serves no CSP of its own, so a srcdoc frame inherits none (curl -I, 12-12: the cog's front :8090, its org route
+  /o/astryx/ and the org's own backend :8190 send no Content-Security-Policy; a tunnel in front of them is the one place
+  left that could add one). A framed card completes the MCP Apps handshake and gets its
   result; it can't use storage (opaque origin); its fetch is blocked, and the control (the same page without core's
   CSP) reaches the network, so the block is core's CSP. If the front ever sends a CSP without inline scripts, cards go
   dead: the fix then is the spec's own separate card origin, never loosening the front's CSP.
@@ -455,7 +457,10 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
 - **Who reads a card now:** the owner. A member, once the check that they can see the message embedding it lands; a
   person, only with a token bound to that one card, and a card drawn by an agent that reaches the tier
   (`sense.holds_tier`'s rule) is never given a person token, like any release of the tier. Until then both are refused.
-  A card's own calls (`tools/call` from the page) are refused until step 6 (the viewer as caller, 70048).
+  A card's own calls (step 6, as built): `POST /api/plugins/cards/{key}/call` runs a page's `tools/call` as
+  `card:<id>/<viewer>` through the `card` door, only for its own plugin's app-visible tools that the drawing agent is
+  still granted; anything but a read waits for the owner on core's card ("a card's page (drawn by X), viewed by Y"),
+  and the drawing agent hears each call as a wire row (data).
 - **Pinned like tools.** The `ui://` pages are hashed into the plugin's pin (§4, `pin(tools, skills, ui_pages)`), so a
   card can't quietly change into something else after the owner accepted it. For a hosted plugin the pin covers what
   its server served when checked; it could serve other bytes later, so there the pin is detection.
