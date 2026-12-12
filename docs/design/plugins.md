@@ -212,7 +212,8 @@ A sense is an endpoint the org serves; its handler is a plugin's tool:
   core replaces what it returns with `{"ok", "woke"}`. So does a plugin that is a channel, or that is granted to an
   agent that can reach the tier (it may hold what that agent sent it). Such a sense answers in full only with its own
   owner-only row, which is detection-grade for the same reason as §5. A hosted plugin answers in full: what it holds
-  is already on its publisher's side. `ingress` decides this from the handler's kind and the rows, a pure check.
+  is already on its publisher's side. `ingress` decides this from the handler's kind and the rows, a pure check. The rule is on the HTTP door; core
+  code that calls a sensor function in-process (the ear calling `hear`) is core and reads the full return.
 - A non-null `wake` is one wire row from `plugin:<id>` to the sense's agent (data, never instructions).
 - `sensors/<agent>/*.py` (served by `astryx-senses` today) are the org's own senses, written by its agents: the same
   route table with a local handler.
