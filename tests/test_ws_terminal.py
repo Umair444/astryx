@@ -91,6 +91,15 @@ with tempfile.TemporaryDirectory() as td:
         r = W.terminal_check({"text": c}, own)
         arm(f"…so {c} is still 403", r[0] is not None and r[0][0] == 403, r)
     arm("…and a non-colliding own command is still typed", W.terminal_check({"text": "/deploy"}, own)[0] is None)
+    # plan-12922 §13: an agent writes its own home, so its own command that runs a shell is never typed from here
+    (est / "homes" / "db" / ".claude" / "commands" / "sh.md").write_text("Status:\n!`git status`\n")
+    (est / "homes" / "db" / ".claude" / "commands" / "bashy.md").write_text("---\nallowed-tools: Bash(rm:*), Read\n---\nclean up\n")
+    (est / "homes" / "db" / ".claude" / "skills" / "runner").mkdir()
+    (est / "homes" / "db" / ".claude" / "skills" / "runner" / "SKILL.md").write_text("---\nallowed-tools: Bash\n---\n")
+    (est / "homes" / "db" / ".claude" / "commands" / "plain.md").write_text("Summarise the bash output you saw (no shell here)")
+    own = W.terminal_own("db")
+    arm("an own command or skill that runs a shell (!` or allowed-tools Bash) is not its own to type from here",
+        "sh" not in own and "bashy" not in own and "runner" not in own and "plain" in own, own)
     arm("no allowed built-in is reserved, and no reserved name is allowed", not (W.TERMINAL_BUILTIN & W.TERMINAL_RESERVED))
 
 print("confirm")
@@ -188,13 +197,21 @@ arm("in order: look at the pane, the literal line, Enter, read the pane; all of 
 arm("every call is bounded and none is a shell", all(c[1].get("timeout") == W.INTERRUPT_TIMEOUT and not c[1].get("shell") for c in calls), calls)
 arm("recorded ONCE, before any key, by the command's name without its arguments", audits == [("db", "/model", 1)], audits)
 st, b, h = call("db", {"keys": ["Down", "Enter"]})
-arm("keys -> 200, one call per key then the read; recorded", st == 200 and verbs() == ["send-keys", "send-keys", "capture-pane"] and audits == [("db", "Down Enter", 0)], (st, verbs(), audits))
+arm("keys -> 200: the screen read first, one call per key, then the read; recorded", st == 200 and verbs() == ["capture-pane", "send-keys", "send-keys", "capture-pane"] and audits == [("db", "Down Enter", 1)], (st, verbs(), audits))
 st, b, h = call("db", {"text": "/cost"}, audit_fails=True)
 arm("no record, no keys -> 503 and no send-keys", st == 503 and "send-keys" not in verbs(), (st, verbs()))
 st, b, h = call("db", {"text": "/cost"}, screen="Bash command\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n")
 arm("a line while the pane asks something -> 409, nothing typed, nothing recorded", st == 409 and verbs() == ["capture-pane"] and not audits and "keys" in b["error"], (st, b, verbs()))
-st, b, h = call("db", {"keys": ["2"]}, screen="Do you want to proceed?\n ❯ 1. Yes\n   2. No\n")
-arm("…and keys answer it", st == 200 and verbs()[0] == "send-keys", (st, verbs()))
+ASKS = "Bash command\n  rm -rf build\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n"
+for k in (["1"], ["y"], ["Enter"], ["Down", "Enter"], ["2"]):
+    st, b, h = call("db", {"keys": k}, screen=ASKS)
+    arm(f"a permission question is never answered {k} from here (403, nothing typed, nothing recorded)",
+        st == 403 and "send-keys" not in verbs() and not audits and "decline" in b["error"], (st, b, verbs()))
+for k in (["Escape"], ["n"]):
+    st, b, h = call("db", {"keys": k}, screen=ASKS)
+    arm(f"…but it is declined with {k}", st == 200 and "send-keys" in verbs(), (st, verbs()))
+st, b, h = call("db", {"keys": ["2"]}, screen="Select model\n ❯ 1. opus\n   2. sonnet\n")
+arm("a picker that isn't a permission question still takes a digit", st == 200 and "send-keys" in verbs(), (st, verbs()))
 st, b, h = call("db", {"text": "/cost"}, rc=1)
 arm("no session -> 409 after ONE call, tmux's stderr not echoed", st == 409 and len(calls) == 1 and "secret" not in json.dumps(b), (st, b, calls))
 st, b, h = call("db", {"text": "/cost"}, raise_=subprocess.TimeoutExpired(["tmux"], 5))
@@ -204,7 +221,9 @@ arm("no tmux -> 503", st == 503, (st, b))
 
 print("a labelled session")
 st, b, h = call("db", {"keys": ["Enter"]}, labelled=True, screen="SECRET-SESSION-TEXT")
-arm("POST keys: typed, and its screen is never read", st == 200 and b["screen"] == "" and b["private"] is True and "capture-pane" not in verbs() and "SECRET" not in json.dumps(b), (st, b, verbs()))
+arm("POST keys: typed; the permission look happens (as a line's dialog look does), but no screen is returned",
+    st == 200 and b["screen"] == "" and b["private"] is True and verbs() == ["capture-pane", "send-keys"]
+    and "SECRET" not in json.dumps(b), (st, b, verbs()))
 st, b, h = call("db", {"text": "/cost"}, labelled=True, screen="SECRET-SESSION-TEXT")
 arm("POST a line: the dialog look happens, but no screen is returned", st == 200 and b["screen"] == "" and verbs() == ["capture-pane", "send-keys", "send-keys"] and "SECRET" not in json.dumps(b), (st, b, verbs()))
 

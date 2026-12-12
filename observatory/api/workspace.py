@@ -775,15 +775,27 @@ TERMINAL_DIALOG = re.compile(r"^\s*❯\s*\d+\.\s|Do you want to", re.M)
 NO_STORE = {"cache-control": "no-store"}            # a screen is session text: no cache keeps it
 
 
+SHELL_IN = re.compile(r"!`|^allowed-tools:.*\bBash\b", re.M)
+
+
+def runs_shell(text: str) -> bool:
+    """Does a command or skill file run a shell when typed? A `!`…`` line runs at once, and an allowed-tools line
+    that grants Bash lets it run one unasked. Pure (plan-12922 §13: an agent writes its own home, so a command of its
+    own that runs a shell would be its bash typed on the owner's word)."""
+    return bool(SHELL_IN.search(text or ""))
+
+
 def terminal_own(name: str) -> set[str]:
-    """The agent's OWN commands and skills, by name: what its home's and the estate's .claude define."""
+    """The agent's OWN commands and skills, by name: what its home's and the estate's .claude define, minus any whose
+    files run a shell (those are typed at the terminal, never from a browser)."""
     out: set[str] = set()
     for root in ((ESTATE / "homes" / name / ".claude") if ESTATE else None, (ESTATE / ".claude") if ESTATE else None):
         if root is None:
             continue
         try:
-            out |= {p.stem for p in (root / "commands").glob("*.md")}
-            out |= {p.name for p in (root / "skills").iterdir() if p.is_dir()}
+            out |= {p.stem for p in (root / "commands").glob("*.md") if not runs_shell(p.read_text(errors="replace"))}
+            out |= {p.name for p in (root / "skills").iterdir() if p.is_dir()
+                    and not any(runs_shell(f.read_text(errors="replace")) for f in p.rglob("*.md"))}
         except OSError:
             pass
     return {n.lower() for n in out if re.fullmatch(r"[A-Za-z][\w:.-]{0,60}", n)} - TERMINAL_RESERVED
@@ -839,6 +851,23 @@ def terminal_tail(raw: str) -> str:
     return "\n".join(lines[-TERMINAL_TAIL:])
 
 
+TERMINAL_PERMISSION = re.compile(r"Do you want to|requires approval|[Aa]llow .{1,80}\?", re.M)
+TERMINAL_DECLINE = {"Escape", "n"}
+
+
+def permission_asked(screen: str) -> bool:
+    """Is the pane asking to approve something (a command, an edit, a tool)? Pure."""
+    return bool(TERMINAL_PERMISSION.search("\n".join((screen or "").splitlines()[-15:])))
+
+
+def keys_refused(keys: list[str], screen: str) -> str:
+    """Why these keys may not go to a pane showing `screen` ("" = they may). A permission question is DECLINED from
+    the browser, never approved: approving runs whatever the agent asked for, so that is done at the terminal."""
+    if permission_asked(screen) and not set(keys) <= TERMINAL_DECLINE:
+        return "it's asking to approve something: from here you can only decline it (Escape or n); approve it at the terminal"
+    return ""
+
+
 def terminal_dialog(screen: str) -> bool:
     """Is the pane asking something (a numbered selector, a permission question) in its last lines?"""
     return bool(TERMINAL_DIALOG.search("\n".join((screen or "").splitlines()[-15:])))
@@ -890,6 +919,13 @@ async def ws_terminal(name: str, request: Request):
                 return JSONResponse({"error": f"{name} is not running"}, status_code=409, headers=NO_STORE)
             if terminal_dialog(before.stdout):
                 return JSONResponse({"error": "its terminal is asking something: answer it with the keys first"}, status_code=409, headers=NO_STORE)
+        if keys:                                    # a permission question is only ever declined from here
+            before = await run(terminal_screen_argv(name, tmux))
+            if before.returncode != 0:
+                return JSONResponse({"error": f"{name} is not running"}, status_code=409, headers=NO_STORE)
+            why = keys_refused(keys, before.stdout)
+            if why:
+                return JSONResponse({"error": why}, status_code=403, headers=NO_STORE)
         try:                                        # no record, no keys
             await _audit(request, name, text.split(" ", 1)[0] if text else " ".join(keys))
         except Exception:  # noqa: BLE001
