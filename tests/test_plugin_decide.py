@@ -188,8 +188,8 @@ arm("K1: a card asking for its own plugin's read: called", do(caller=CUST, tool=
 arm("K1: a card call with no card_of is denied", do(caller={"entity": "person:cust", "via": "card"}, tool=RO)["do"] == "deny")
 arm("J1: covers ['agents']: an agent spends it; a member and a card customer get approve",
     J(["agents"], AG) == "call" and J(["agents"], MEM) == "approve" and J(["agents"], CUST) == "approve")
-arm("J1: covers ['org'] or ['members'] covers no one, so no member or customer reaches the owner's money",
-    J(["org"], AG) == J(["org"], MEM) == J(["org"], CUST) == J(["members"], MEM) == "approve")
+arm("J1: covers ['org'] or ['members']: no member or customer reaches the owner's money (an agent under org may)",
+    J(["org"], AG) == "call" and J(["org"], MEM) == J(["org"], CUST) == J(["members"], MEM) == "approve")
 arm("J1: a member named explicitly is covered (the owner's act)", J(["member:m"], MEM) == "call")
 JT = lambda covers, who, tree: do(caller=who, tree=tree, law={"allowance": {"left_minor": 10**9, "currency": "PKR", "covers": covers}})["do"]  # noqa: E731
 arm("J2/BC-3: a member under a covered team node is not covered (only a named member is)",
