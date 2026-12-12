@@ -128,8 +128,9 @@ TL = {"plugin": "foodpanda", "name": "place_order", "class": "spend", "hash": "h
       "params": ["payee", "amount", "order", "note"]}
 RO = dict(TL, name="get_menu", **{"class": "readonly"})
 G, PINS, NOLAW = {"foodpanda"}, {"foodpanda": "h1"}, {}
-TREE = {"agent:cook": {"parent": "branch:kitchen", "limit": None}, "branch:kitchen": {"parent": "org", "limit": 100},
-        "org": {"parent": None, "limit": None}}
+TREE = {"agent:cook": {"parent": "branch:kitchen", "limit": None}, "branch:kitchen": {"parent": "agents", "limit": 100},
+        "agents": {"parent": "org"}, "members": {"parent": "org"}, "member:m": {"parent": "members"},
+        "person:cust": {"parent": "member:m"}, "org": {"parent": None, "limit": None}}
 U = {"branch:kitchen": 10}
 OK = {"id": 7, "hash": D.call_hash("foodpanda", "place_order", TL["args"])}
 
@@ -156,10 +157,10 @@ arm("F1: the row consumed, the same call again: approve (an approval is single-u
 arm("E2: approved for one amount, called with another: approve again, not call",
     do(tool=dict(TL, args=dict(TL["args"], amount=45000000)), law={"approved": [OK]})["do"] == "approve")
 arm("within the owner's money allowance: called, and what to charge is said",
-    do(law={"allowance": {"left_minor": 5000000, "currency": "PKR", "covers": ["org"]}}) == {"do": "call", "why": "within the owner's allowance",
+    do(law={"allowance": {"left_minor": 5000000, "currency": "PKR", "covers": ["agents"]}}) == {"do": "call", "why": "within the owner's allowance",
                                                                          "charge": (4500000, "PKR")})
-arm("over the allowance: approve", do(law={"allowance": {"left_minor": 4499999, "currency": "PKR", "covers": ["org"]}})["do"] == "approve")
-arm("another currency than the allowance's: approve", do(law={"allowance": {"left_minor": 10**9, "currency": "USD", "covers": ["org"]}})["do"] == "approve")
+arm("over the allowance: approve", do(law={"allowance": {"left_minor": 4499999, "currency": "PKR", "covers": ["agents"]}})["do"] == "approve")
+arm("another currency than the allowance's: approve", do(law={"allowance": {"left_minor": 10**9, "currency": "USD", "covers": ["agents"]}})["do"] == "approve")
 arm("G2: a spend with no money block is denied (nothing honest to show), allowance or not",
     do(tool={k: v for k, v in TL.items() if k != "money"}, law={"allowance": {"left_minor": 10**9, "currency": "PKR"}})["do"] == "deny"
     and do(tool={k: v for k, v in TL.items() if k != "money"})["do"] == "deny")
@@ -168,18 +169,25 @@ arm("G3: an argument the pinned schema doesn't declare is denied",
 arm("F3: a string amount on a money tool is denied (nothing honest to show)",
     do(tool=dict(TL, args=dict(TL["args"], amount="4500000")), law={"allowance": {"left_minor": 10**9, "currency": "PKR"}})["do"] == "deny")
 arm("F3: so is a float", do(tool=dict(TL, args=dict(TL["args"], amount=45000.5)))["do"] == "deny")
-arm("a send within a call allowance: called", do(tool=dict(TL, **{"class": "send"}), law={"allowance": {"left": 1, "covers": ["org"]}})["do"] == "call")
+arm("a send within a call allowance: called", do(tool=dict(TL, **{"class": "send"}), law={"allowance": {"left": 1, "covers": ["agents"]}})["do"] == "call")
 arm("an unclassified tool is never covered by an allowance",
     do(tool=dict(TL, **{"class": "ask"}), law={"allowance": {"left": 5, "left_minor": 10**9, "currency": "PKR"}})["do"] == "approve")
 arm("H1: a sense calling an effect is denied, even within an allowance",
-    do(caller=dict(AG, via="sense"), law={"allowance": {"left_minor": 10**9, "currency": "PKR", "covers": ["org"]}})["do"] == "deny"
+    do(caller=dict(AG, via="sense"), law={"allowance": {"left_minor": 10**9, "currency": "PKR", "covers": ["agents"]}})["do"] == "deny"
     and do(caller=dict(AG, via="sense"), tool=dict(TL, **{"class": "send"}), law={"approved": [OK]})["do"] == "deny")
 arm("H1: a sense calling a read-only tool: called", do(caller=dict(AG, via="sense"), tool=RO)["do"] == "call")
 arm("H1: an unknown door is denied, even for a read-only tool", do(caller=dict(AG, via="federation"), tool=RO)["do"] == "deny")
 CUST = {"entity": "person:cust", "via": "card"}
 arm("H2: a card viewer outside the allowance's cover gets approve, not the owner's money",
-    do(caller=CUST, grants=G, law={"allowance": {"left_minor": 10**9, "currency": "PKR", "covers": ["org"]}},
+    do(caller=CUST, grants=G, law={"allowance": {"left_minor": 10**9, "currency": "PKR", "covers": ["agents"]}},
        tree=dict(TREE, **{"person:cust": {"parent": None}}))["do"] == "approve")
+J = lambda covers, who: do(caller=who, law={"allowance": {"left_minor": 10**9, "currency": "PKR", "covers": covers}})["do"]  # noqa: E731
+MEM = {"entity": "member:m", "via": "agent"}
+arm("J1: covers ['agents']: an agent spends it; a member and a card customer get approve",
+    J(["agents"], AG) == "call" and J(["agents"], MEM) == "approve" and J(["agents"], CUST) == "approve")
+arm("J1: covers ['org'] or ['members'] covers no one, so no member or customer reaches the owner's money",
+    J(["org"], AG) == J(["org"], MEM) == J(["org"], CUST) == J(["members"], MEM) == "approve")
+arm("J1: a member named explicitly is covered (the owner's act)", J(["member:m"], MEM) == "call")
 arm("H2: an allowance with no cover covers no one", do(law={"allowance": {"left_minor": 10**9, "currency": "PKR"}})["do"] == "approve")
 arm("a loop in the tree ends", D.admit(AG, RO, G, PINS, {}, {}, {"agent:cook": {"parent": "agent:cook"}})["do"] == "call")
 card = dict(do()["card"])

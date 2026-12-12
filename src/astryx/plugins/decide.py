@@ -175,7 +175,7 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
     if row:
         return {"do": "call", "why": "approved", "approval": row.get("id")}
     allow = law.get("allowance") or {}
-    if allow and not set(_ancestors(caller.get("entity"), tree)) & set(allow.get("covers") or ()):
+    if allow and not set(_ancestors(caller.get("entity"), tree)) & cover(allow.get("covers")):
         allow = {}                  # an allowance is the owner's money for those it names, never a card viewer's
     if cls == "spend":
         if amt and allow.get("currency") == amt[1] and amt[0] <= int(allow.get("left_minor", 0)):
@@ -211,6 +211,16 @@ def render(tool: dict) -> list[tuple[str, str]]:
 def _clean(text: str) -> str:
     import unicodedata
     return "".join(ch for ch in text if unicodedata.category(ch) not in ("Cc", "Cf"))
+
+
+NEVER_COVER = frozenset({"org", "members"})   # nodes with members or people below them (§11's two roots)
+
+
+def cover(covers) -> set:
+    """What an allowance may cover: the entities it names, minus any node with a member or a person below it. The
+    owner's money reaches a member only when that member is named (`member:x`), never through `org` or `members`.
+    The allowance writer refuses those names; admit ignores them too, so a hand-written row can't widen it."""
+    return set(covers or ()) - NEVER_COVER
 
 
 ATTENDED = ("agent", "card")        # a human is behind the call: the agent's turn, a person pressing a card's button
