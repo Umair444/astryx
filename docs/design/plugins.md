@@ -149,8 +149,9 @@ org's services; on the public cog it is arun's gateway, with the same `admit`.
 - **grants**: the agent's `Grants:`, extended to plugins;
 - **pins**: the server's current tool list must hash to the pinned one, or nothing is called until the owner accepts
   the diff;
-- **the law**: an effect tool needs an approval row, unless a standing allowance the owner set covers it ("Foodpanda
-  may spend up to Rs 3,000 a day"): one approval for a budget, not one per order;
+- **the law**: an effect tool needs an approval row, unless a standing allowance covers it ("Foodpanda may spend up
+  to Rs 3,000 a day"): one approval for a budget, not one per order. An allowance raises the law's external-spend
+  line, so only the owner sets one, recorded as a row; no agent or member role can;
 - **the tier**: granting a third-party plugin to an agent that can reach the human-personal tier is an owner-only act,
   recorded as a row. The gateway can't read meaning in arguments, so this is detection-grade: the grant is the gate;
 - **usage and the entity tree**: the caller and each of its ancestors must have room (§11).
@@ -207,6 +208,11 @@ A sense is an endpoint the org serves; its handler is a plugin's tool:
 - The answer goes back to the caller at code speed. It is made only from what the plugin holds. `core.*` tools are
   never sense handlers, so a sense can't become a door to the org's data; that is the federation gateway's job,
   introduction-first and signed.
+- **Who may answer.** A handler that holds a DSN (every `sensors/<agent>/*.py`, any core code) may only acknowledge:
+  core replaces what it returns with `{"ok", "woke"}`. So does a plugin that is a channel, or that is granted to an
+  agent that can reach the tier (it may hold what that agent sent it). Such a sense answers in full only with its own
+  owner-only row, which is detection-grade for the same reason as §5. A hosted plugin answers in full: what it holds
+  is already on its publisher's side. `ingress` decides this from the handler's kind and the rows, a pure check.
 - A non-null `wake` is one wire row from `plugin:<id>` to the sense's agent (data, never instructions).
 - `sensors/<agent>/*.py` (served by `astryx-senses` today) are the org's own senses, written by its agents: the same
   route table with a local handler.
