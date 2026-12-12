@@ -222,12 +222,19 @@ only with its money block), enable, and the waiting approvals. Every DECISION ne
 machine key: any process at the org's uid, agents included, can read that key from `.env`. The asker never approves
 its own call; an approval is the same single-use, pin-bound, expiring row the gateway consumes, refused once its
 plugin's tools have moved; a decline is terminal, and the asking agent hears either way as a wire row. Locally a
-same-uid process could still forge a session or write the row itself, so approvals are detection-grade here, and the
-reconciler (H3, as built) is that detection: every ledger row says what let it run (`plugin_calls.class` and `basis`:
+same-uid process could still forge a session or write the row itself, so approvals are detection-grade here. The
+reconciler (H3, as built) is ONE instrument of that detection, and its domain is the ledger: every ledger row says what
+let it run (`plugin_calls.class` and `basis`:
 read, approval, allowance, channel, written by redeem), and the view `plugin_unexplained` lists every effect whose
 basis doesn't hold (none; an approval row not approved and consumed for exactly that call; an allowance basis with no
-allowance; an effect claiming to be a read) and every approval consumed with no call. Empty is the only healthy state;
-a pulse watch on it (armed at deploy) wakes seed. On the cog the gateway's own database role is the wall. A standalone org (no `cog` block) has no
+allowance; an effect claiming to be a read) and every approval consumed with no call. It detects ledger rows that
+contradict the approvals; it is BLIND to a forgery written consistently (a call row and a matching approved, used
+approval written together) and to a call that never reaches the ledger (an agent at the org's uid speaking to a
+plugin's socket directly, §8: detection-grade). Open (abstractor-1 R2): a second instrument that counts what the PLUGIN
+served (tools/call served == plugin_calls rows over a window; a bypass shows as served > ledger); not cheap while the
+socket is reachable at the org's uid, so not claimed. The watch (armed at deploy): its alarm goes to the owner's
+surface with steward beside it, never only the gateway's builder, and it reports how many calls it examined with the
+count it found ("0 of 412", never a bare 0). On the cog the gateway's own database role is the wall. A standalone org (no `cog` block) has no
 signed-in owner, so nobody there can accept, enable or approve: it fails closed, and the key door is not reopened for
 it. Its owner's path is to seat the org on a cog (a cog of one is enough); this org is seated (measured 12-12).
 
