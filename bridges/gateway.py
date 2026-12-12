@@ -582,9 +582,13 @@ SENSE_BODY_MAX = 64 * 1024
 
 
 async def sense_call(ctx: Ctx, install: str, sense: str, request: Request) -> Response:
+    from astryx.core import charter
     from astryx.plugins import sense as S
     from astryx.pulse import tool_trigger
-    ok, ctx.rates[("sense", install)] = S.rate(ctx.rates.get(("sense", install)), time.monotonic())
+    ips = ctx.rates.setdefault("sense-ips", {})          # the door's own buckets: never federation's rate keys
+    ip = request.client.host if request.client else ""
+    ok, b = S.rate(ips.get(ip), time.monotonic(), per_s=50, burst=100)   # before any lookup: no query amplifier
+    S.remember(ips, ip, b)
     if not ok:
         return Response(status_code=429)
     raw = await request.body()
@@ -592,17 +596,22 @@ async def sense_call(ctx: Ctx, install: str, sense: str, request: Request) -> Re
         return Response(status_code=413)
     plugins, agents = ctx.home / "plugins", ctx.home / "agents"
 
-    def tier_of(agent: str) -> bool:
+    def plugin_tier(pid: str) -> bool:
         try:
             from astryx.security import release
-            return bool(release.label_of(agent, agents))
-        except Exception:  # noqa: BLE001 — unreadable label: treat as tier (fail closed: acknowledge only)
+            roster = charter.roster(agents)
+            granted = {a: tool_trigger.grants(a, agents) for a in roster}
+            return S.holds_tier(pid, granted, {a for a in roster if a in granted and pid in granted[a]
+                                               and release.label_of(a, agents)})
+        except Exception:  # noqa: BLE001 — unreadable charters or labels: treat it as holding the tier (acknowledge only)
             return True
+    buckets = ctx.rates.setdefault("sense-installs", {})
     async with ctx.pool.acquire() as conn:
         status, body = await S.handle(conn, install, sense, request.method, dict(request.query_params),
                                       raw.decode("utf-8", "replace"), store_base=plugins,
-                                      granted_of=lambda a: tool_trigger.grants(a, agents), tier_of=tier_of,
-                                      sock_of=lambda pid: plugins / pid / "run" / "plugin.sock")
+                                      granted_of=lambda a: tool_trigger.grants(a, agents), plugin_tier=plugin_tier,
+                                      sock_of=lambda pid: plugins / pid / "run" / "plugin.sock", buckets=buckets,
+                                      now=time.monotonic())
     return Response(json.dumps(body), status, media_type="application/json")
 
 

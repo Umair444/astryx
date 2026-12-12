@@ -24,6 +24,7 @@ from . import gateway as G, manifest as M
 
 RATE = 10.0                # calls per second, sustained, per install id
 BURST = 20.0
+BUCKETS_MAX = 10_000       # rate buckets kept at once: the door's memory is bounded whatever the world sends
 
 
 def new_install_id() -> str:
@@ -71,6 +72,20 @@ def rate(bucket: dict | None, now: float, per_s: float = RATE, burst: float = BU
     return True, {"tokens": tokens - 1, "at": now}
 
 
+def remember(buckets: dict, key, bucket: dict, cap: int = BUCKETS_MAX) -> None:
+    """Keep `bucket` under `key`, evicting the oldest when full: an unbounded dict on a public door is a memory leak
+    anyone can drive."""
+    if key not in buckets and len(buckets) >= cap:
+        buckets.pop(next(iter(buckets)))
+    buckets[key] = bucket
+
+
+def holds_tier(plugin: str, grants_by_agent: dict[str, set], tier_agents: set) -> bool:
+    """Does this plugin hold personal-tier data? Yes when ANY agent granted it can reach the tier (it may hold what
+    that agent sent it), whichever agent its sense wakes. Asked per call, so a later grant flips it at once. Pure."""
+    return any(plugin in g and a in tier_agents for a, g in grants_by_agent.items())
+
+
 def handler_kind(entry: dict, tier_agent: bool) -> str:
     m = M.normalize(entry["manifest"])
     if "url" in m["mcp"]:
@@ -82,14 +97,20 @@ def handler_kind(entry: dict, tier_agent: bool) -> str:
 
 # ---------------------------------------------------------------------------------------------------------- effect
 async def handle(conn, install: str, sense: str, method: str, query: dict, body: str, *, store_base, granted_of,
-                 tier_of, sock_of) -> tuple[int, dict]:
-    """One call into a sense. granted_of(agent) -> its plugins; tier_of(agent) -> can it reach the tier;
-    sock_of(plugin) -> its socket. Unknown install or sense: 404, saying nothing more."""
+                 plugin_tier, sock_of, buckets: dict, now: float) -> tuple[int, dict]:
+    """One call into a sense. granted_of(agent) -> its plugins; plugin_tier(plugin) -> does it hold tier data
+    (holds_tier); sock_of(plugin) -> its socket; buckets: the door's rate buckets. An unknown install or sense is 404
+    BEFORE any bucket is touched, so random paths cost the door no memory. (A 404 vs a 403 tells a prober whether an
+    install exists; harmless while install ids are 18 random bytes.)"""
     from . import store
     row = await conn.fetchrow("SELECT * FROM plugin_senses WHERE tenant = cog.tenant() AND install = $1 AND sense = $2",
                               install, sense)
     if not row:
         return 404, {"ok": False}
+    ok, b = rate(buckets.get(install), now)
+    remember(buckets, install, b)
+    if not ok:
+        return 429, {"ok": False}
     entry = store.get(row["plugin"], store_base)
     if entry is None or not entry.get("enabled", True):
         return 404, {"ok": False}
@@ -99,7 +120,7 @@ async def handle(conn, install: str, sense: str, method: str, query: dict, body:
                       {"method": method, "query": query, "body": body}, where=G.transport(entry, sock_of(row["plugin"])),
                       classes=acc.get("classes") or {}, pins={entry["id"]: acc.get("pin")} if acc.get("pin") else {},
                       grants=granted_of(agent))
-    status, answer = shape(handler_kind(entry, tier_of(agent)), bool(row["answers"]), out)
+    status, answer = shape(handler_kind(entry, plugin_tier(row["plugin"])), bool(row["answers"]), out)
     sc = out_of(out.get("result")) if out.get("do") == "call" else {}
     if sc.get("wake") and status == 200:
         await conn.execute(

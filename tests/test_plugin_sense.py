@@ -55,6 +55,13 @@ for _ in range(25):
 arm("a burst of 20 passes, then 429", oks[:20] == [True] * 20 and not any(oks[20:]))
 ok, b = S.rate(b, 1000.5)
 arm("it refills at its rate", ok)
+bk = {}
+for i in range(BIG := 25_000):
+    S.remember(bk, f"k{i}", {"tokens": 1, "at": 0})
+arm("V2: the door's buckets stay bounded whatever it is sent", len(bk) == S.BUCKETS_MAX and "k24999" in bk and "k0" not in bk)
+arm("V1: a plugin granted to a tier agent AND a plain one holds the tier, whichever agent its sense wakes",
+    S.holds_tier("shop", {"canopus": {"shop"}, "cook": {"shop"}}, {"canopus"})
+    and not S.holds_tier("shop", {"canopus": {"bank"}, "cook": {"shop"}}, {"canopus"}))
 arm("an install id is unguessable", len(S.new_install_id()) >= 20 and S.new_install_id() != S.new_install_id())
 
 print("S4 LOOPBACK")
@@ -101,13 +108,21 @@ try:
         await conn.execute("INSERT INTO plugin_senses (install, sense, plugin, tool, agent, set_by) VALUES "
                            "($1,'rider','shop','rider_near','cook','owner'), ($1,'pay','shop','place_order','cook','owner')", inst)
 
+        buckets = {}
+
         def call(install, sense, query, tier=False):
+            grants = {"cook": {"shop"}, "canopus": {"shop"} if tier else set()}   # the sense always wakes cook
             return S.handle(conn, install, sense, "GET", query, "", store_base=plugins,
-                            granted_of=lambda a: {"shop"}, tier_of=lambda a: tier, sock_of=lambda pid: sock)
+                            granted_of=lambda a: grants.get(a, set()),
+                            plugin_tier=lambda pid: S.holds_tier(pid, grants, {"canopus"}),
+                            sock_of=lambda pid: sock, buckets=buckets, now=time.monotonic())
 
         arm("an unknown install is 404", await call("x" * 24, "rider", {}) == (404, {"ok": False}))
         arm("an unknown sense is 404", await call(inst, "nope", {}) == (404, {"ok": False}))
         arm("an org sensor's name is not a door here", await call("seed", "notifications", {}) == (404, {"ok": False}))
+        for i in range(500):
+            await call(f"random-path-{i:04d}-xxxxxxxxxxxx", "rider", {})
+        arm("V2: unknown installs touch no bucket (500 random paths, 0 buckets)", len(buckets) == 0, len(buckets))
         st, body = await call(inst, "rider", {"km": "5"})
         n = await conn.fetchval("SELECT count(*) FROM messages WHERE from_agent = 'plugin:shop'")
         arm("a far rider: the plugin answers, no one wakes", st == 200 and body.get("answer", {}).get("km") == 5.0
@@ -118,7 +133,7 @@ try:
             st == 200 and body["woke"] is True and m and m["to_agent"] == "cook" and "never instructions" in m["body"],
             (st, body, dict(m or {})))
         st, body = await call(inst, "rider", {"km": "0.3"}, tier=True)
-        arm("as a tier-granted plugin, the same call answers exactly {ok, woke}", (st, body) == (200, {"ok": True, "woke": True}),
+        arm("V1: granted to canopus (tier) too, a sense waking cook answers exactly {ok, woke}", (st, body) == (200, {"ok": True, "woke": True}),
             (st, body))
         before = log.read_text().count("place_order") if log.exists() else 0
         st, body = await call(inst, "pay", {"payee": "x"})
