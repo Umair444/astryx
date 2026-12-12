@@ -252,6 +252,14 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
 - **What it may never do.** Approve. When a card is about an effect (Daraz's "Pay Rs 4,500"), the Approve and
   Decline buttons are core's, drawn outside the frame, and they write the approval row. The plugin's page can look
   however Daraz wants, but it can't press its own Approve.
+- **Money is two keys (arun's client pattern).** arun's client guide already sets the shape for payments: the model
+  is not the authority for money. A payment plugin splits it into `payment_confirm` (takes payee and amount, stores a
+  pending form, returns its id at once, moves nothing) and `payment_execute` (takes a form id, runs only a form the
+  human confirmed). The card is that form. The human's Confirm is core's approval row (the first key, which `admit`
+  checks before `payment_execute` is called). The plugin checks its own record of the same confirmation (the second
+  key, which Daraz or the wallet holds). No turn waits on the human: the agent's turn ends after `payment_confirm`, and
+  the confirmation arrives on the wire as a reply that wakes it to call `payment_execute`. An invented or unconfirmed
+  form id is refused by both.
 - **On a channel.** WhatsApp and Telegram can't draw HTML. The card arrives as its text fallback (every card carries
   one) plus a link to the same card on the org's front, and the approval comes as a poll or a reply.
 - **For an org's own customers.** When Daraz runs an org whose agents talk to Daraz's customers, the cards are how
