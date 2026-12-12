@@ -53,7 +53,7 @@ import asyncpg
 import httpx
 from fastapi import FastAPI, Request, Response
 
-from .common import (Outcome, describe_media, env, listen, Book,
+from .common import (cards_for, Outcome, describe_media, env, listen, Book,
                      media_path, split_files)
 
 DSN = env("ASTRYX_DSN")
@@ -282,7 +282,7 @@ async def deliver(row):
     if not callback_url:
         return await settle_dead(f"frontend {frontend!r} has no callback_url configured")
 
-    text, files = split_files(row["body"])
+    text, files = split_files(await cards_for(pool, row["body"], row["to_agent"] or ""))  # a card's key never leaves (§8b)
     out = Outcome()
     attachments = [a for a in (_attach_payload(f, out) for f in files) if a]
     body = {"conversation_id": conv, "request_id": row["id"], "agent": row["from_agent"],

@@ -61,4 +61,5 @@ def poll(chat: str, question: str, options: list[str], multi: int = 1) -> dict:
 
 
 if __name__ == "__main__":
+    # shared-on-purpose: a unix socket in the test's own temp folder, never a host port or registry
     uvicorn.run(mcp.streamable_http_app(), uds=os.environ["ASTRYX_PLUGIN_SOCKET"], log_level="warning")

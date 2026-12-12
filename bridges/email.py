@@ -30,7 +30,7 @@ from pathlib import Path
 import asyncpg
 from fastapi import FastAPI
 
-from .common import Book, Outcome, cap_spent, door_org_ok, door_refuse, env, listen, released, split_files, split_polls
+from .common import cards_for, Book, Outcome, cap_spent, door_org_ok, door_refuse, env, listen, released, split_files, split_polls
 from .embed_root import Refused, owner_only, read_checked
 from .providers.email import EmailProvider, addresses
 from astryx.core import address as wire_address, channels  # noqa: E402  reaches_sql: a linked person answered on this channel
@@ -89,7 +89,7 @@ async def deliver(row):
     if await cap_spent(pool, row, "email", CAP):
         return
     agent = row["from_agent"]
-    text, files = split_files(row["body"] or "")
+    text, files = split_files(await cards_for(pool, row["body"] or "", row["to_agent"] or ""))  # a card's key never leaves (§8b)
     text, polls = split_polls(text)
     out = Outcome()
     for _q in polls:

@@ -20,7 +20,7 @@ import asyncio
 import asyncpg
 from fastapi import FastAPI
 
-from .common import Book, Outcome, cap_spent, door_org_ok, door_refuse, env, listen, released, signed, split_files, split_polls
+from .common import cards_for, Book, Outcome, cap_spent, door_org_ok, door_refuse, env, listen, released, signed, split_files, split_polls
 from .providers.sms import SmsProvider, number
 from astryx.core import address, channels  # noqa: E402  reaches_sql: a linked person answered on this channel's threads
 
@@ -55,7 +55,7 @@ async def deliver(row):
     if await cap_spent(pool, row, "sms", CAP):
         return
     agent = row["from_agent"]
-    text, files = split_files(row["body"] or "")
+    text, files = split_files(await cards_for(pool, row["body"] or "", row["to_agent"] or ""))  # a card's key never leaves (§8b)
     text, polls = split_polls(text)
     out = Outcome()
     for f in files:

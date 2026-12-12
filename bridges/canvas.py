@@ -213,10 +213,14 @@ def push(user: str, event: dict):
             q.put_nowait({**event, "for": user})
 
 
+_CARD = re.compile(r"\[\[card:[A-Za-z0-9_-]{24,64}\]\]")
+
+
 def shape(r) -> dict:
+    # a plugin card's key is a read capability: a canvas viewer gets a mark, never the key (plugins §8b)
     return {"id": r["id"], "ts": r["ts"].isoformat(), "from": r["from_agent"],
             "from_org": r["from_org"], "to": r["to_agent"], "thread": r["thread"],
-            "intent": r["intent"], "body": r["body"], "status": r["status"]}
+            "intent": r["intent"], "body": _CARD.sub("[a card from a plugin]", r["body"] or ""), "status": r["status"]}
 
 
 CLAIM = """

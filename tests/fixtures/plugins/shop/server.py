@@ -93,4 +93,5 @@ def broken() -> str:
     raise RuntimeError("upstream 500")
 
 
+# shared-on-purpose: a unix socket in the test's own temp folder, never a host port or registry
 uvicorn.run(mcp.streamable_http_app(), uds=SOCK, log_level="warning")

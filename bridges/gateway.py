@@ -47,6 +47,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import uuid
@@ -251,7 +252,12 @@ def rated(key: str, per_hour: int, store: dict | None = None) -> bool:
     return False
 
 
+_CARD = re.compile(r"\[\[card:[A-Za-z0-9_-]{24,64}\]\]")
+
+
 def envelope(ctx: Ctx, row) -> dict:
+    # a plugin card's key is a read capability of THIS org: another org gets a mark, never the key (plugins §8b)
+    row = {**dict(row), "body": _CARD.sub("[a card from a plugin]", row["body"] or "")}
     return sign(ctx, {
         "astryx": 0, "id": str(uuid.uuid4()),
         "from": f"{row['from_agent']}@{ctx.name}",

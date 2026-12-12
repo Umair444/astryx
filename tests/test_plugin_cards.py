@@ -130,6 +130,36 @@ try:
         K.summary("shop", "track_order", {"content": [{"type": "text", "text": "x" * 400}]}).startswith("[shop · track_order] ")
         and len(K.summary("shop", "t", {"content": [{"type": "text", "text": "x" * 400}]})) < 340)
 
+    print("K10 NO KEY LEAVES (every outward renderer)")
+    import re as _re
+    KEY = "k" * 32
+    BODY = f"your order [[card:{KEY}]] is on its way"
+    outward = sorted(p for p in (REPO / "bridges").glob("*.py") if "split_files(" in p.read_text() and p.name != "common.py")
+    raw = [p.name for p in outward if _re.search(r"split_files\((?!await cards_for\()", p.read_text())]
+    arm(f"every body a bridge renders outward goes through cards_for first ({len(outward)} bridges: "
+        f"{', '.join(p.stem for p in outward)})", len(outward) >= 7 and not raw, raw)
+    import bridges.common as CM
+
+    class Pool:
+        def __init__(self, row): self.row = row
+        async def fetchrow(self, *a): return self.row
+    card_row = {"id": 5, "plugin": "shop", "tool": "track_order", "result": {"content": [{"type": "text", "text": "on the way"}]},
+                "made_by": "agent:nobody-has-this-charter"}
+    os.environ.pop("ASTRYX_FRONT_URL", None)
+    out = asyncio.run(CM.cards_for(Pool(card_row), BODY, "wa-x"))
+    arm("cards_for: the card's text, never its key", KEY not in out and "[shop · track_order] on the way" in out, out)
+    arm("cards_for: an unknown card is dropped, never sent as it is", KEY not in asyncio.run(CM.cards_for(Pool(None), BODY, "wa-x")))
+    arm("cards_for(link=False) for another org: the text alone", "/card/" not in asyncio.run(
+        CM.cards_for(Pool(card_row), BODY, "wa-x", link=False)))
+    import bridges.canvas as CV
+    from datetime import datetime, timezone
+    r = {"id": 1, "ts": datetime.now(timezone.utc), "from_agent": "cook", "from_org": "local", "to_agent": "cv-ann",
+         "thread": "cv:1", "intent": "chat", "body": BODY, "status": "pending"}
+    arm("canvas: a viewer on the web gets a mark, never the key", KEY not in CV.shape(r)["body"] and "a card" in CV.shape(r)["body"])
+    src = (REPO / "bridges/gateway.py").read_text()     # read, not imported: the gateway needs its org to start
+    arm("federation: another org's envelope carries a mark, never the key",
+        '_CARD.sub("[a card from a plugin]", row["body"]' in src.split("def envelope")[1].split("return sign")[0])
+
     try:
         from astryx.security.sqlguard.fixture import fixture_db
         fx = fixture_db()
@@ -288,7 +318,7 @@ try:
                 API.CARD_RATE.clear()
                 import bridges.channels as H
                 H.pool = pool
-                sent = await H.cards_for(f"here it is [[card:{key}]] ok", "wa-acct7")
+                sent = await H.cards_for(pool, f"here it is [[card:{key}]] ok", "wa-acct7")
                 link = next((w for w in sent.split() if "/card/" in w), "")
                 arm("a channel gets the card's text and a link for that recipient; the card's key never leaves",
                     "[shop · track_order]" in sent and link.startswith("https://org.example/o/acme/card/") and key not in sent, sent)
@@ -314,11 +344,11 @@ try:
                 await conn.execute("UPDATE plugin_cards SET made_by = 'agent:nobody-has-this-charter' WHERE key = $1", key)
                 arm("a card whose agent may reach the tier (here: its label can't be read) never opens for a person",
                     (await c.post("/api/cards/open", json={"token": tok})).status_code == 404)
-                sent = await H.cards_for(f"[[card:{key}]]", "wa-acct7")
+                sent = await H.cards_for(pool, f"[[card:{key}]]", "wa-acct7")
                 arm("... and its channel text carries no link", "/card/" not in sent and "[shop · track_order]" in sent, sent)
                 await conn.execute("UPDATE plugin_cards SET made_by = $2 WHERE key = $1", key, f"agent:{drawer}")
                 del os.environ["ASTRYX_FRONT_URL"]
-                arm("no front configured: the text alone, never a guessed link", "/card/" not in await H.cards_for(f"[[card:{key}]]", "wa-x"))
+                arm("no front configured: the text alone, never a guessed link", "/card/" not in await H.cards_for(pool, f"[[card:{key}]]", "wa-x"))
             finally:
                 ch.unlink(missing_ok=True)
             await c.aclose()

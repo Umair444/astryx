@@ -465,6 +465,20 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   whose agent reaches the tier, or whose label can't be read, never opens for a person and its channel text carries no
   link. Residue: an allowance-covered effect runs with no approval, so it notifies its agent on every call, bounded by
   the card's 30 a minute and the allowance's own limit (the owner's opt-in; abstractor-1 70076).
+- **No card key leaves the org.** Every surface that renders a body outward calls `common.cards_for` first (the
+  channel host and the six bridges: discord, email, frontends, sms, telegram, whatsapp; an oracle arm censuses every
+  `split_files(` in bridges/): a card becomes its text and, where allowed, a person's link. The canvas web chat and the
+  federation envelope (sync paths) put a mark in its place. Not outward, so not censused: bridges/arun.py (our own
+  agents). Two layers strip an unknown card (the per-card replace and a final strip): either alone keeps the key in.
+- **A customer pays their own order (the Daraz case; settled with abstractor-1, 70086; not built yet).**
+  `plugin_allowances` gains `for_people` and `tool`. For v1 it is allowed only for a SPEND tool whose money block
+  declares a `payer`; reads stay as they are, and nothing else lets a stranger act. One pure `may_decide(row, decider,
+  tool)` says who decides an approval: the owner decides any; `person:x` decides only one asked by `card:<id>/person:x`
+  for such a tool; nobody else (the asker rule is untouched: `card:17/person:x` is never `person:x`). A `for_people`
+  call carries NO org secret: a publisher that charges the payer's own account needs none of ours; one that can't work
+  without the org's credential would charge the org, so its row must carry a money cap from the org's allowance and the
+  owner's text says "can charge THIS org's account, up to <cap> a day". The payer approves on core's buttons on the
+  link's page, through the same conditional UPDATE (first decision wins).
 - **Who reads a card now:** the owner. A member, once the check that they can see the message embedding it lands; a
   person, only with a token bound to that one card, and a card drawn by an agent that reaches the tier
   (`sense.holds_tier`'s rule) is never given a person token, like any release of the tier. Until then both are refused.
