@@ -102,6 +102,10 @@ with tempfile.TemporaryDirectory() as td:
         arm(f"runs_shell reads any YAML spelling, and unparseable frontmatter fails closed: {spelling[:28]!r}",
             W.runs_shell(spelling))
     arm("…while Read-only tools don't count", not W.runs_shell("---\nallowed-tools: Read, Grep\n---\nhi"))
+    arm("a space-separated list that grants Bash counts", W.runs_shell("---\nallowed-tools: Read Bash\n---\n"))
+    arm("a BOM before the frontmatter doesn't hide it", W.runs_shell("\ufeff---\nallowed-tools: Bash\n---\n"))
+    arm("Bash(git commit:*) counts", W.runs_shell("---\nallowed-tools: Bash(git commit:*)\n---\n"))
+    arm("BashOutput is not Bash", not W.runs_shell("---\nallowed-tools: BashOutput, Read\n---\n"))
     own = W.terminal_own("db")
     arm("an own command or skill that runs a shell (!` or allowed-tools Bash) is not its own to type from here",
         "sh" not in own and "bashy" not in own and "runner" not in own and "plain" in own, own)

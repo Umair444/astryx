@@ -776,6 +776,7 @@ NO_STORE = {"cache-control": "no-store"}            # a screen is session text: 
 
 
 BANG = re.compile(r"!`")
+GRANTS_BASH = re.compile(r"(^|[\s,\[\"'])Bash(\(|$|[\s,\]\"'])")
 
 
 def runs_shell(text: str) -> bool:
@@ -783,7 +784,7 @@ def runs_shell(text: str) -> bool:
     Bash lets it run one unasked. The frontmatter is PARSED (any YAML spelling: a list, quoted keys, a folded string),
     and frontmatter that doesn't parse counts as running one: fail closed. Pure (plan-12922 §13: an agent writes its
     own home, so a command of its own that runs a shell would be its bash typed on the owner's word)."""
-    text = text or ""
+    text = (text or "").lstrip("\ufeff")
     if BANG.search(text):
         return True
     if not text.startswith("---"):
@@ -799,8 +800,8 @@ def runs_shell(text: str) -> bool:
     if not isinstance(fm, dict):
         return True
     tools = fm.get("allowed-tools", fm.get("allowed_tools", ""))
-    items = tools if isinstance(tools, list) else str(tools or "").split(",")
-    return any(str(t).strip() == "Bash" or str(t).strip().startswith("Bash(") for t in items)
+    items = tools if isinstance(tools, list) else [str(tools or "")]
+    return any(GRANTS_BASH.search(str(t).strip()) for t in items)
 
 
 def terminal_own(name: str) -> set[str]:
