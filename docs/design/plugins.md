@@ -166,8 +166,9 @@ org's services; on the public cog it is arun's gateway, with the same `admit`.
   atomically with the call, so an approved message or payment can't be replayed. Unless a standing allowance covers it ("Foodpanda may spend up
   to Rs 3,000 a day"): one approval for a budget, not one per order. An allowance raises the law's external-spend
   line, so only the owner sets one, recorded as a row; no agent or member role can. An allowance names the entities
-  it covers (by default the owner and the owner's agents); a caller outside them, such as a customer viewing a card,
-  never spends it and gets the approval path instead. A money allowance is summed in
+  it covers: by default the org's agents, never members (a member spending the org's money is an owner act under
+  local.md too). A caller outside them, a member or a customer viewing a card, never spends it and gets the approval
+  path instead. A money allowance is summed in
   the tool's declared `money` units and currency; a spend tool without a `money` block gets no allowance, so every
   call is denied: core can't show what it spends, so there is nothing honest to approve. When the owner classifies a
   tool as a spend, the install screen asks for its money block;
