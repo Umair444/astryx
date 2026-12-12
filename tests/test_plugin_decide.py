@@ -128,10 +128,10 @@ TL = {"plugin": "foodpanda", "name": "place_order", "class": "spend", "hash": "h
       "params": ["payee", "amount", "order", "note"]}
 RO = dict(TL, name="get_menu", **{"class": "readonly"})
 G, PINS, NOLAW = {"foodpanda"}, {"foodpanda": "h1"}, {}
-TREE = {"agent:cook": {"parent": "branch:kitchen", "limit": None}, "branch:kitchen": {"parent": "agents", "limit": 100},
+TREE = {"agent:cook": {"parent": "branch:kitchen", "calls": None}, "branch:kitchen": {"parent": "agents", "calls": 100},
         "agents": {"parent": "org"}, "members": {"parent": "org"}, "member:m": {"parent": "members"},
-        "person:cust": {"parent": "member:m"}, "org": {"parent": None, "limit": None}}
-U = {"branch:kitchen": 10}
+        "person:cust": {"parent": "member:m"}, "org": {"parent": None, "calls": None}}
+U = {"branch:kitchen": {"calls": 10}}
 OK = {"id": 7, "hash": D.call_hash("foodpanda", "place_order", TL["args"])}
 
 
@@ -147,7 +147,7 @@ arm("no pin at all: denied", do(pins={})["do"] == "deny")
 arm("pulse on a side effect: denied, even approved", do(caller=dict(AG, via="pulse"), law={"approved": [OK]})["do"] == "deny")
 arm("pulse on a read-only tool: called", do(caller=dict(AG, via="pulse"), tool=RO)["do"] == "call")
 arm("an ancestor over its limit: denied, naming it",
-    "branch:kitchen" in do(tool=RO, usage={"branch:kitchen": 100})["why"])
+    "branch:kitchen" in do(tool=RO, usage={"branch:kitchen": {"calls": 100}})["why"])
 arm("an unreadable meter: the call waits (fails closed)", do(tool=RO, usage={})["do"] == "deny"
     and "can't be read" in do(tool=RO, usage={})["why"])
 arm("an effect with no approval: approve", do()["do"] == "approve")

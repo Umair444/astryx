@@ -1804,6 +1804,21 @@ CREATE TABLE IF NOT EXISTS plugin_senses (
   CONSTRAINT plugin_senses_pkey PRIMARY KEY (tenant, install, sense)
 );
 
+-- what each member and agent may spend a day (docs/design/plugins.md §11; astryx.core.limits walks them). An entity is a
+-- node of the org: org, agents, members, branch:<folder>, agent:<name>, member:<wire name>, key:<credential id>. A
+-- key is named by its vault id, never its value, and a member by their wire name, never an address: this table goes to
+-- the Agents tab and to the runtime. calls are charged at the plugin gateway; tokens are the runtime's to charge.
+CREATE TABLE IF NOT EXISTS limits (
+  tenant      text NOT NULL DEFAULT 'astryx',
+  entity      text NOT NULL CHECK (entity ~ '^(org|agents|members|(branch|agent|member):[a-z0-9][a-z0-9_./-]{0,120}|key:[A-Za-z0-9][A-Za-z0-9 ._-]{0,47})$'),
+  -- key:<the vault's NAME rule (astryx.core.vault.NAME)>: a credential's id, never its value
+  calls_day   integer CHECK (calls_day >= 0),
+  tokens_day  bigint  CHECK (tokens_day >= 0),
+  set_by      text NOT NULL,
+  set_at      timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT limits_pkey PRIMARY KEY (tenant, entity)
+);
+
 -- ── ROW-LEVEL SECURITY (cog-rls slice 3, RLS.md §2). LAST-but-one: it covers every table above. ─────────────────────
 -- Every table with a `tenant` column in the core schemas (partitions included: a partition queried directly does not
 -- inherit its parent's policies, so ear_day secures each new day too) is ENABLEd and FORCEd (the owner obeys it as

@@ -63,27 +63,28 @@ class Lane:
     def sign(self, agent: str, text: str, chat: str) -> str:
         return signed(agent, text, self.book.routes().chat(chat), self.bold)
 
-    async def call(self, tool: str, args: dict) -> dict:
-        """One of the channel's fixed calls, through the gateway: admitted, pinned, on the ledger."""
+    async def call(self, tool: str, args: dict, agent: str = "") -> dict:
+        """One of the channel's fixed calls, through the gateway: admitted, pinned, on the ledger, and charged to the
+        agent whose words it carries (§11: a chatty agent's cost never hides under core); core's own notes to core."""
         async with pool.acquire() as conn:
-            out = await G.run(conn, {"entity": "core:channel", "agent": "core", "via": "channel",
-                                     "channel_of": self.entry["id"]}, self.entry, tool, args, where=self.where,
+            out = await G.run(conn, {"entity": f"agent:{agent}" if agent else "core:channel", "agent": agent or "core",
+                                     "via": "channel", "channel_of": self.entry["id"]}, self.entry, tool, args, where=self.where,
                               classes=self.classes, pins=self.pins, grants={self.entry["id"]})
         if out.get("do") != "call" or (out.get("result") or {}).get("isError"):
             raise PluginError(out.get("why") or f"{self.name}.{tool} failed")
         return C.result_of(out["result"])
 
     async def _post(self, agent, chat, line):
-        return (await self.call("send", {"chat": chat, "text": self.sign(agent, line, chat)})).get("message_id")
+        return (await self.call("send", {"chat": chat, "text": self.sign(agent, line, chat)}, agent)).get("message_id")
 
     async def _edit(self, agent, chat, ph, line):
-        await self.call("edit", {"chat": chat, "message_id": ph, "text": self.sign(agent, line, chat)})
+        await self.call("edit", {"chat": chat, "message_id": ph, "text": self.sign(agent, line, chat)}, agent)
 
     async def _finish(self, agent, chat, ph, steps):
         if self.ch.tombstones:                     # an unsend would leave "this message was deleted": one true line
             await self._edit(agent, chat, ph, f"✓ finished · {steps} step{'s' if steps != 1 else ''}")
         elif "unsend" in self.ch.caps:
-            await self.call("unsend", {"chat": chat, "message_id": ph})
+            await self.call("unsend", {"chat": chat, "message_id": ph}, agent)
 
     async def typing(self, chat):
         try:
@@ -152,7 +153,7 @@ class Lane:
             st = {"call": "send", "args": {"chat": chat, "file": {"name": name, "data": base64.b64encode(data).decode()}},
                   "part": "file"}
         try:
-            got = await self.call(st["call"], st["args"])
+            got = await self.call(st["call"], st["args"], agent)
         except PluginError as e:
             if st.get("else"):
                 return await self.step(st["else"], agent, chat, route, out)

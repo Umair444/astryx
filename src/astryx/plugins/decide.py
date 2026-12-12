@@ -143,8 +143,8 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
              effect layer consumes the returned id atomically with the call, and no row consumed = no call),
              "allowance": {"left": calls} | {"left_minor": int, "currency": "PKR"}, with "covers": [entities]
              | None}   the owner's rows; an allowance applies only to a caller at or under an entity it covers
-    usage   {entity: units used this period}; an entity with a limit and no reading → the call waits (fails closed)
-    tree    {entity: {"parent": entity | None, "limit": int | None}}"""
+    usage   {entity: {"calls": n, …}} today, rolled up (core.limits.rollup); a limited entity with no reading waits
+    tree    core.limits.tree_of: {entity: {"parents": [...], "calls": int | None, "tokens": int | None}}"""
     p, name, cls = tool.get("plugin"), tool.get("name"), tool.get("class", "ask")
     if p not in grants:
         return {"do": "deny", "why": f"{caller.get('agent') or caller.get('entity')} isn't granted {p}"}
@@ -237,28 +237,14 @@ CORE = ("channel",)                 # core's channel host: its own channel's fix
 
 
 def _ancestors(entity, tree: dict) -> list:
-    out, seen = [], set()
-    while entity is not None and entity not in seen:
-        seen.add(entity)
-        out.append(entity)
-        entity = (tree.get(entity) or {}).get("parent")
-    return out
+    from astryx.core import limits as L
+    return L.ancestors(entity, tree)
 
 
 def _over(entity, usage: dict, tree: dict) -> str:
-    """The first of `entity` and its ancestors with no room left, in words; "" = room everywhere."""
-    seen = set()
-    while entity is not None and entity not in seen:
-        seen.add(entity)
-        node = tree.get(entity) or {}
-        limit = node.get("limit")
-        if limit is not None:
-            if entity not in usage:
-                return f"{entity}'s usage can't be read, so the call waits"
-            if usage[entity] >= limit:
-                return f"{entity} has used its limit ({usage[entity]} of {limit})"
-        entity = node.get("parent")
-    return ""
+    """The first of `entity` and its ancestors with no calls left today, in words; "" = room everywhere (§11)."""
+    from astryx.core import limits as L
+    return L.over(entity, usage, tree, "calls")
 
 
 # ----------------------------------------------------------------------------------------------------------- light

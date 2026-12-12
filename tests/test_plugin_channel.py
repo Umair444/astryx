@@ -85,6 +85,11 @@ arm("an option's text counts", C.tally(POLL, ECHO, "cy", "Cy", ["yes"], "now")["
 arm("a bool is not an index", C.tally(POLL, ECHO, "cy", "Cy", [True], "now")["agg"] == {"yes": 0, "no": 2})
 arm("an empty selection retracts", C.tally(POLL, ECHO, "bob", "Bob", [], "now")["change"] == "Bob → (retracted)")
 arm("another channel's poll drops", C.tally({**POLL, "chat": "wa:1@g.us"}, ECHO, "a", "A", [0], "now")["do"] == "drop")
+WAC = Channel("whatsapp", "WhatsApp", person="wa", thread="wa", group=r".+@g\.us", dm=r".+@(s\.whatsapp\.net|lid)", plugin="whatsapp")
+t = C.tally({**POLL, "chat": "team7@g.us"}, WAC, "ann1", "Ann", [0], "now")
+arm("W4: a poll the bridge stored with a bare chat still counts after the flip, on its wa: thread", t["do"] == "vote"
+    and t["chat"] == "wa:team7@g.us", t)
+arm("W4: a bare chat of another channel's shape is not ours", C.tally({**POLL, "chat": "-100123"}, WAC, "a", "A", [0], "now")["do"] == "drop")
 
 print("C4 EGRESS")
 T = lambda row, home=False: C.target(row, ECHO, home)  # noqa: E731
@@ -289,12 +294,18 @@ try:
         poll = await pool.fetchrow("SELECT msg_id, chat, agent FROM polls WHERE chat = 'ec:u-ann'")
         arm("its native poll is recorded for its agent", poll and poll["agent"] == "cook", dict(poll or {}))
         led = await pool.fetch("SELECT caller, via, tool, ok FROM plugin_calls WHERE plugin = 'echo'")
-        arm("every call is on the ledger as core:channel", led and all(x["caller"] == "core:channel" and x["via"] == "channel"
-                                                                      and x["ok"] for x in led), [dict(x) for x in led])
+        arm("L3: every call is on the ledger through the channel door, charged to the agent it speaks for",
+            led and all(x["caller"] == "agent:cook" and x["via"] == "channel" and x["ok"] for x in led), [dict(x) for x in led])
         await post({"event": "poll_vote", "sender": {"id": "ann1", "name": "Ann"}, "poll_id": poll["msg_id"], "selected": [0]})
         v = await pool.fetchrow("SELECT from_agent, to_agent, body FROM messages WHERE intent = 'poll' AND thread = 'ec:u-ann'")
         arm("a vote comes back to the poll's agent as a poll row", v and v["to_agent"] == "cook" and "Ann → yes" in v["body"],
             dict(v or {}))
+        await pool.execute("INSERT INTO limits (entity, calls_day, set_by) VALUES ('agent:cook', 0, 'owner')")
+        n0 = len(calls())
+        st = await reply("over the limit")
+        arm("L3: an agent at its calls limit can't speak on the channel either; nothing reaches the plugin",
+            st["status"] == "dead" and len(calls()) == n0 and "calls for today" in str(st["delivery"]), (dict(st), len(calls()) - n0))
+        await pool.execute("DELETE FROM limits")
         st = await reply("hello", chat="u-broken")
         arm("a platform that is down marks the row dead", st["status"] == "dead", dict(st))
         rid = await pool.fetchval("INSERT INTO messages (from_agent, to_agent, thread, intent, body) VALUES "

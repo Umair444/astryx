@@ -162,6 +162,28 @@ async def redeem(conn, caller: dict, plugin: str, tool: str, args: dict, verdict
                                    D.call_hash(plugin, tool, args), verdict.get("approval"), trigger)
 
 
+# ---------------------------------------------------------------------------------------------------------- limits
+async def limits_now(conn) -> tuple[dict, dict]:
+    """(usage, tree) for admit's walk (§11): the limit rows, the org's tree, and today's calls per caller rolled up.
+    No row at all: nothing is limited, and nothing more is read."""
+    from astryx.core import limits as L
+    rows = [dict(r) for r in await conn.fetch("SELECT entity, calls_day, tokens_day FROM limits WHERE tenant = cog.tenant()")]
+    if not rows:
+        return {}, {}
+    from astryx.core import charter
+    agents = {}
+    for name in charter.roster():
+        p = charter.resolve(name)
+        agents[name] = str(p.parent.relative_to(charter.AGENTS)) if p and p.parent != charter.AGENTS else ""
+    members = [r["wire_name"] for r in await conn.fetch(
+        "SELECT DISTINCT x.wire_name FROM identity x JOIN identity_handle h ON h.identity_id = x.id AND h.tenant = x.tenant "
+        "WHERE x.tenant = cog.tenant() AND h.channel = 'web'")]
+    tree = L.tree_of(agents, members, rows)
+    calls = await conn.fetch("SELECT caller, count(*) AS n FROM plugin_calls WHERE tenant = cog.tenant() AND "
+                             "ts >= date_trunc('day', now()) GROUP BY caller")
+    return L.rollup(tree, {r["caller"]: {"calls": r["n"]} for r in calls}), tree
+
+
 # ------------------------------------------------------------------------------------------------------------- run
 async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: dict, classes: dict[str, str],
               pins: dict[str, str], grants: set[str], skills: dict[str, bytes] | None = None,
@@ -180,6 +202,8 @@ async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: 
         rules, allowance = await law(conn, plugin, tool, args, pin)
         t = {"plugin": plugin, "name": tool, "class": classes.get(tool, "ask"), "args": args, "params": params,
              "hash": pin, "money": spec.get("money"), "shows": spec.get("shows")}
+        if usage is None and tree is None:
+            usage, tree = await limits_now(conn)
         verdict = D.admit(caller, t, grants, pins, rules, usage or {}, tree or {})
         if verdict["do"] == "deny":
             return verdict

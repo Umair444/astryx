@@ -151,15 +151,18 @@ def key_cap(agent: str) -> str | None:
     e = vault.load(paths.estate(__file__)).get(name) if name else None
     if not e or e["kind"] != "key":
         return None
+    from astryx.core import limits as L      # the key is a node of the one limits walk (docs/design/plugins.md §11)
+    tree = L.tree_of({agent: ""}, [], [{"entity": f"key:{name}", "tokens_day": e.get("cap_tokens_day") or 0}],
+                     keys={agent: name})
     try:
         import psycopg
         from astryx.econ import energy
         with psycopg.connect(config.dsn(paths.estate(__file__) / ".env"), connect_timeout=5) as c:
-            used = energy.spent(c, name)
+            usage = {f"key:{name}": {"tokens": int(energy.spent(c, name))}}
     except Exception as x:  # noqa: BLE001 — named by type only (a DSN can ride in a message)
         return f"{name}'s spend today can't be read ({type(x).__name__}), so it isn't started on that key"
-    cap = e.get("cap_tokens_day") or 0
-    return None if used < cap else f"{name} has spent its daily cap ({used:,.0f} of {cap:,} tokens): it starts again after midnight"
+    why = L.over(f"agent:{agent}", usage, tree, "tokens")
+    return f"{why}: its daily cap; it starts again after midnight" if why else None
 
 
 def budget_gate(agent: str, env: dict | None = None, reg_env=None) -> str:

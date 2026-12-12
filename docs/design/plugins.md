@@ -323,10 +323,13 @@ route book, `identity_of`, `link_reply`, the doors, `wire_chat`, the receipt, `p
   a broken path is that lane down, loudly, on `/health`, never the host down for every channel. The socket-to-plugin
   binding is prevention for a container; a process plugin runs at the org's uid and can reach any lane's socket and
   token, so for it this is detection-grade, as §5 grades it.
+- A local plugin's own MCP socket takes any client at the org's uid: the same grade as today's `docker exec
+  wacli-sync`, detection only (§5).
 - **Prefixes.** A channel plugin takes no prefix a channel row holds and none of the wire's own (`manifest.WIRE_OWN`:
   obs, chat, room, arun, tier, plan, each with the module that mints it). The oracle checks each minter still mints
   its prefix, and that every 2-4 letter prefix on the live wire is a channel's or the wire's own.
-- **Where a row goes** (`target`): its thread's chat, else its person's (un-threaded or an auto-minted `t-`) when the name is a chat id, else, on the home channel, the doorbell (an unclear destination lands with the owner, never a third party); a thread chat id
+- **Where a row goes** (`target`): its thread's chat, else its person's (un-threaded or an auto-minted `t-`) when the name is a chat id, else, on the home channel, the doorbell (an unclear destination lands with the owner, never a third party; one known
+  difference from the bridge: a typed `wa-<x>@s.whatsapp.net` on a `t-` thread goes to that chat, which core never mints); a thread chat id
   that fits neither of the channel's shapes is refused, the row dead with the reason (2026-07-25: a name reached a
   stranger); a named thread of another surface is left pending; the HOME channel alone rings the owner's doorbell
   (un-threaded or `t-` rows to the owner: the sender's home route, else seed's, never a guess).
@@ -426,6 +429,15 @@ The swap is careful: this org's WhatsApp is the owner's lifeline.
    ingress and egress.
 4. **Shadow.** The plugin is a second linked device: the owner scans a new QR. Both clients receive every message, so
    the shadow's inbound goes to a shadow table, never the wire; its sends go only to a test chat.
+   The shadow list, the differences known before it runs (anything else it finds is a bug):
+   - **Who the linked account is.** A FromMe reaction or vote comes as the plugin's own account. That account becomes
+     `owner` only when the owner confirms the number core shows on the login card (or it is the account already
+     linked to the owner): the scan authorises a link, never the jid a plugin reports (abstractor-1 W3).
+   - **Mentions.** The plugin matches `@<our number>` (read from wacli before sync starts); the bridge matched nothing
+     here (WA_SELF_IDS unset), and neither matches our LID yet.
+   - **Polls posted before the flip** are stored with a bare chat; `tally` reads that form as `wa:<chat>` (W4).
+   - The pulse witness leaves with the bridge, to its own unit (§14 step 2); `presence paused` after a send is not
+     kept (cosmetic); a typed `wa-<x>@s.whatsapp.net` on a `t-` thread goes to that chat (§8).
 5. **The flip.** One setting moves the org to the plugin. The bridge stays installed for one release as the way back.
 6. **Removal.** Only then is the bridge removed. The `wa` prefixes stay in the database forever (#34's HISTORIC rule).
 
@@ -454,6 +466,28 @@ An org is people and agents working together, and both spend. Every entity can h
 - It fails closed: if usage can't be read, the call waits. Nothing runs unmetered (the correction to #44).
 - That is a spend limit. Pulse's quota pressure (`held_now`, "unknown delivers") is the opposite polarity on purpose:
   a survival brake on wakes that fails open. The two stay separate.
+
+**As built (step 9, part A).** `astryx.core.limits` is the walk: `tree_of` (the org as a DAG: an agent under its branch
+chain and under the key it runs on), `ancestors`, `rollup` (a leaf's usage counted once at each ancestor, however many
+routes reach it), `over` (the first node with no room, per dimension; a limited node with no reading waits). The
+`limits` table holds the owner's rows (`calls_day`, `tokens_day`; a key named by its vault id, a member by their wire
+name, never a value or an address). A row on an entity the tree doesn't know still binds, under its kind's root.
+
+- **Calls are limited now.** The gateway reads one snapshot per call (`gateway.limits_now`: the rows, the tree, today's
+  `plugin_calls` per caller rolled up; no rows, nothing more is read). A channel's reply is charged to the agent whose
+  words it carries, never to core, so a chatty agent's cost can't hide.
+- **The per-key daily cap is the walk's `key:<id>` node** (`runtime_env.key_cap` builds it and asks `over`): one
+  limiter.
+- **Tokens are not limited yet, and nothing says otherwise.** An arun resident's turns are not in astryx's `turns`
+  table (measured 12-12: 88 rows in 7 days, all from the hook harness), so they can't be summed here, and a turn's
+  start is arun's. This also means the key cap above is blind to an arun resident's spend today: a pre-existing
+  fail-open of #44's class, with no live exposure (no key in this org is metered, measured 12-12).
+- **Part B, arun's side (a contract, built there):** arun reads `limits` and the tree (or astryx hands them over), sums
+  its own turns' tokens per agent, and refuses a turn's start when `over(agent, usage, tree, "tokens")` names a node,
+  fail-closed. Its arm: a turn of an agent at its limit is refused at start. Until it lands, the Agents tab says
+  "tokens: not limited".
+- Later: the Agents tab editor (the owner raises a limit), `/model` checked against limits, member roles for
+  /terminal.
 
 ## 12. Where plugins come from
 

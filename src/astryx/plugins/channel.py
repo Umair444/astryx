@@ -86,7 +86,11 @@ def ingress(ev: dict, ch, route: dict | None, who: str) -> dict:
 def tally(poll: dict | None, ch, voter: str, name: str, selected: list, now: str) -> dict:
     """A vote -> the poll's new state. The voter's CURRENT selections (indices or option texts) replace their last; the
     poll must be one this channel posted (its chat on this channel's threads)."""
-    if not poll or not str(poll.get("chat") or "").startswith(ch.thread + ":"):
+    import re
+    chat = str((poll or {}).get("chat") or "")
+    if not chat.startswith(ch.thread + ":") and any(rx and re.fullmatch(rx, chat) for rx in (ch.group, ch.dm)):
+        chat = f"{ch.thread}:{chat}"                # the WhatsApp bridge stored a poll's chat bare (abstractor-1 W4)
+    if not poll or not chat.startswith(ch.thread + ":"):
         return {"do": "drop", "why": "no such poll"}
     opts = json.loads(poll["options"]) if isinstance(poll["options"], str) else list(poll["options"])
     picked = [opts[s] if isinstance(s, int) else s for s in selected
@@ -96,7 +100,7 @@ def tally(poll: dict | None, ch, voter: str, name: str, selected: list, now: str
     if picked:
         voters.append({"jid": voter, "name": name or "?", "selected": picked, "voted_at": now})
     agg = {o: sum(1 for v in voters if o in (v.get("selected") or [])) for o in opts}
-    return {"do": "vote", "chat": poll["chat"], "agg": agg, "voters": voters,
+    return {"do": "vote", "chat": chat, "agg": agg, "voters": voters,
             "change": f'{name or voter} → {", ".join(picked) if picked else "(retracted)"}'}
 
 
