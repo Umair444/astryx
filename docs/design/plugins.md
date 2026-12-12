@@ -436,11 +436,14 @@ The chat's `/` commands type into an agent's Claude Code pane (observatory/api/w
 already allows only a list of built-ins plus the agent's own commands, blocks `!` lines, and logs each send. Under the
 permission hierarchy:
 
-- **Only the org's owner role** may use it, never a member, on the public site or local.
+- **Only the org's owner role** may use it, never a member, on the public site or local. Today that is the existing
+  owner-only check; members' roles arrive with the limits (step 9), and nothing here grants them access before then.
 - **An agent's own command** is allowed only when its file runs no shell (no `` !` `` line, no `allowed-tools` that
   grants Bash). An agent writes its own home, so otherwise the route would run its bash on the owner's word.
 - **A permission question** may be declined from the browser, never approved. Approving runs whatever the agent asked
-  for; that is done at the terminal.
+  for; that is done at the terminal. Because one can open between a look and a send, a key that confirms (Enter, y, a
+  digit) goes only when the pane positively shows a picker that isn't a permission question, and a typed line's Enter
+  waits for a second look. Narrowed, not closed: the window is the milliseconds between that look and the key.
 - **`/model`** is checked against the agent's limit (§11), so a costlier model can't get around it.
 
 ## 14. Build order
