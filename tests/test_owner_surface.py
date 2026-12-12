@@ -314,6 +314,8 @@ EXPECTED_SITES = sorted([
     ("observatory/api/room.py", "ask"), ("bridges/canvas.py", "_say"), ("bridges/ear.py", "record"),
     ("bridges/canvas.py", "canvas_error"), ("bridges/ear.py", "route_room"),     # calls: common.wire_insert, room.route
     ("observatory/api/federation.py", "_audit"),     # cog-rebuild P4: the owner's introduce/trust act, told to seed
+    ("observatory/api/plugins.py", "_card_call"),    # plan-12922 §8b: a card's effect that ran or waits, told to its agent
+    ("observatory/api/plugins.py", "_decide"),       # plan-12922: the owner's verdict on an agent's approval, told to it
 ])
 
 # ── G3 ───────────────────────────────────────────────────────────────────────────────────────────────────────────

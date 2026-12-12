@@ -775,15 +775,46 @@ TERMINAL_DIALOG = re.compile(r"^\s*❯\s*\d+\.\s|Do you want to", re.M)
 NO_STORE = {"cache-control": "no-store"}            # a screen is session text: no cache keeps it
 
 
+BANG = re.compile(r"!`")
+GRANTS_BASH = re.compile(r"(^|[\s,\[\"'])Bash(\(|$|[\s,\]\"'])")
+
+
+def runs_shell(text: str) -> bool:
+    """Does a command or skill file run a shell when typed? A `!`…`` line runs at once, and allowed-tools granting
+    Bash lets it run one unasked. The frontmatter is PARSED (any YAML spelling: a list, quoted keys, a folded string),
+    and frontmatter that doesn't parse counts as running one: fail closed. Pure (plan-12922 §13: an agent writes its
+    own home, so a command of its own that runs a shell would be its bash typed on the owner's word)."""
+    text = (text or "").lstrip("\ufeff")
+    if BANG.search(text):
+        return True
+    if not text.startswith("---"):
+        return False
+    end = text.find("\n---", 3)
+    if end < 0:
+        return True
+    try:
+        import yaml
+        fm = yaml.safe_load(text[3:end]) or {}
+    except Exception:  # noqa: BLE001 — unreadable frontmatter: assume the worst
+        return True
+    if not isinstance(fm, dict):
+        return True
+    tools = fm.get("allowed-tools", fm.get("allowed_tools", ""))
+    items = tools if isinstance(tools, list) else [str(tools or "")]
+    return any(GRANTS_BASH.search(str(t).strip()) for t in items)
+
+
 def terminal_own(name: str) -> set[str]:
-    """The agent's OWN commands and skills, by name: what its home's and the estate's .claude define."""
+    """The agent's OWN commands and skills, by name: what its home's and the estate's .claude define, minus any whose
+    files run a shell (those are typed at the terminal, never from a browser)."""
     out: set[str] = set()
     for root in ((ESTATE / "homes" / name / ".claude") if ESTATE else None, (ESTATE / ".claude") if ESTATE else None):
         if root is None:
             continue
         try:
-            out |= {p.stem for p in (root / "commands").glob("*.md")}
-            out |= {p.name for p in (root / "skills").iterdir() if p.is_dir()}
+            out |= {p.stem for p in (root / "commands").glob("*.md") if not runs_shell(p.read_text(errors="replace"))}
+            out |= {p.name for p in (root / "skills").iterdir() if p.is_dir()
+                    and not any(runs_shell(f.read_text(errors="replace")) for f in p.rglob("*.md"))}
         except OSError:
             pass
     return {n.lower() for n in out if re.fullmatch(r"[A-Za-z][\w:.-]{0,60}", n)} - TERMINAL_RESERVED
@@ -839,6 +870,39 @@ def terminal_tail(raw: str) -> str:
     return "\n".join(lines[-TERMINAL_TAIL:])
 
 
+TERMINAL_PERMISSION = re.compile(r"Do you want to|requires approval|[Aa]llow .{1,80}\?", re.M)
+TERMINAL_DECLINE = {"Escape", "n"}
+
+
+def permission_asked(screen: str) -> bool:
+    """Is the pane asking to approve something (a command, an edit, a tool)? Pure."""
+    return bool(TERMINAL_PERMISSION.search("\n".join((screen or "").splitlines()[-15:])))
+
+
+TERMINAL_CONFIRMS = {"Enter", "Space", "y", *"123456789"}    # keys that answer a question rather than move in it
+
+
+def keys_refused(keys: list[str], screen: str) -> str:
+    """Why these keys may not go to a pane showing `screen` ("" = they may), decided by POLARITY (abstractor-1 X2): a
+    key that confirms goes only when the look POSITIVELY shows a picker that isn't a permission question. On an idle or
+    working pane a permission prompt can open between the look and the send, and an Enter would approve it. A
+    permission question is only declined from the browser (Escape or n). Narrowed, not closed: the window is the
+    milliseconds between the look and the keys."""
+    if permission_asked(screen):
+        if not set(keys) <= TERMINAL_DECLINE:
+            return ("it's asking to approve something: from here you can only decline it (Escape or n); approve it "
+                    "at the terminal")
+        return ""
+    if set(keys) & TERMINAL_CONFIRMS and not terminal_dialog(screen):
+        return "nothing is asking a question there, so keys that answer one aren't sent (a prompt could open first)"
+    return ""
+
+
+def enter_ok(screen: str) -> bool:
+    """May a typed line's Enter go? Not if a permission question opened while it was typed. Pure."""
+    return not permission_asked(screen)
+
+
 def terminal_dialog(screen: str) -> bool:
     """Is the pane asking something (a numbered selector, a permission question) in its last lines?"""
     return bool(TERMINAL_DIALOG.search("\n".join((screen or "").splitlines()[-15:])))
@@ -890,11 +954,24 @@ async def ws_terminal(name: str, request: Request):
                 return JSONResponse({"error": f"{name} is not running"}, status_code=409, headers=NO_STORE)
             if terminal_dialog(before.stdout):
                 return JSONResponse({"error": "its terminal is asking something: answer it with the keys first"}, status_code=409, headers=NO_STORE)
+        if keys:                                    # a permission question is only ever declined from here
+            before = await run(terminal_screen_argv(name, tmux))
+            if before.returncode != 0:
+                return JSONResponse({"error": f"{name} is not running"}, status_code=409, headers=NO_STORE)
+            why = keys_refused(keys, before.stdout)
+            if why:
+                return JSONResponse({"error": why}, status_code=403, headers=NO_STORE)
         try:                                        # no record, no keys
             await _audit(request, name, text.split(" ", 1)[0] if text else " ".join(keys))
         except Exception:  # noqa: BLE001
             return JSONResponse({"error": "couldn't record it, so nothing was typed"}, status_code=503, headers=NO_STORE)
         for argv in terminal_argvs(name, tmux, text, keys):
+            if text and argv[-1] == "Enter":           # look AGAIN before a line's Enter (X2): never approve by accident
+                again = await run(terminal_screen_argv(name, tmux))
+                if again.returncode != 0 or not enter_ok(again.stdout):
+                    return JSONResponse({"error": "it started asking something while the line was typed: Enter was "
+                                                  "not sent; answer it, or clear the line, at the terminal"},
+                                        status_code=409, headers=NO_STORE)
             r = await run(argv)
             if r.returncode != 0:
                 return JSONResponse({"error": f"{name} is not running"}, status_code=409, headers=NO_STORE)

@@ -314,6 +314,40 @@ async def route_target(pool, thread: str, text: str, default: str, reply_to: str
 
 
 # ---------------------------------------------------------------------- embeds
+CARD_RE = re.compile(r"\[\[card:([A-Za-z0-9_-]{24,64})\]\]")
+
+
+async def cards_for(pool, body: str, to: str, link: bool = True) -> str:
+    """Every surface that renders a body OUTWARD calls this first (docs/design/plugins.md §8b): a [[card:<key>]] never
+    leaves, because its key is a read capability. It becomes the card's text and, when `link` and the org names its
+    front (ASTRYX_FRONT_URL) and the card's agent doesn't reach the tier, a link signed for THIS recipient
+    (person:<to>) that expires. `link=False` (another org's peer): the text alone."""
+    if "[[card:" not in (body or ""):
+        return body
+    import time
+    from astryx.plugins import card as K
+    base = env("ASTRYX_FRONT_URL").rstrip("/") if link else ""
+    for key in set(CARD_RE.findall(body)):
+        try:
+            row = await pool.fetchrow("SELECT id, plugin, tool, result, made_by FROM plugin_cards WHERE tenant = cog.tenant() "
+                                      "AND key = $1", key)
+        except Exception:  # noqa: BLE001 — unreadable: the embed is dropped, never sent as it is
+            row = None
+        if row is None:
+            body = body.replace(f"[[card:{key}]]", "")
+            continue
+        res = row["result"] if isinstance(row["result"], dict) else json.loads(row["result"])
+        line = K.summary(row["plugin"], row["tool"], res)
+        if base and to and not K.reaches_tier(row["made_by"]):
+            try:
+                from astryx.security import release
+                line += f"\n{base}/card/{K.token(release.mac_key(), row['id'], f'person:{to}', int(time.time()) + K.TOKEN_TTL)}"
+            except Exception:  # noqa: BLE001 — no release key: the text alone, never an unsigned link
+                pass
+        body = body.replace(f"[[card:{key}]]", line)
+    return CARD_RE.sub("", body)
+
+
 def split_files(text: str) -> tuple[str, list[str]]:
     """Pull [[file:/abs/path]] tokens out of an outbound body."""
     files, keep = [], text

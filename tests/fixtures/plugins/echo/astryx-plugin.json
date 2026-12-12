@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "id": "echo",
+  "name": "Echo",
+  "version": "0.1.0",
+  "publisher": "astryx",
+  "description": "A fake channel for tests: it records what core sends and posts what a test tells it to, as if a person wrote.",
+  "readme": "README.md",
+  "kind": "channel",
+  "channel": {
+    "title": "Echo",
+    "person": "ec",
+    "thread": "ec",
+    "group": "g-[a-z0-9]+",
+    "dm": "u-[a-z0-9]+",
+    "capabilities": ["edit", "unsend", "typing", "react", "poll", "media", "inbound"],
+    "markup": "markdown",
+    "link": "reply"
+  },
+  "settings": [
+    {"key": "greeting", "type": "string", "label": "Greeting", "help": "Shown on the setup screen", "required": true},
+    {"key": "api_key", "type": "secret", "label": "API key", "help": "Any text; the fake never calls out"}
+  ],
+  "setup": "token",
+  "runtime": {"type": "process", "command": ["python3", "server.py"]},
+  "permissions": {"hosts": [], "webhook": true}
+}

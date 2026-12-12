@@ -47,6 +47,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import uuid
@@ -251,7 +252,12 @@ def rated(key: str, per_hour: int, store: dict | None = None) -> bool:
     return False
 
 
+_CARD = re.compile(r"\[\[card:[A-Za-z0-9_-]{24,64}\]\]")
+
+
 def envelope(ctx: Ctx, row) -> dict:
+    # a plugin card's key is a read capability of THIS org: another org gets a mark, never the key (plugins §8b)
+    row = {**dict(row), "body": _CARD.sub("[a card from a plugin]", row["body"] or "")}
     return sign(ctx, {
         "astryx": 0, "id": str(uuid.uuid4()),
         "from": f"{row['from_agent']}@{ctx.name}",
@@ -572,6 +578,59 @@ def reach(caps_raw, status: str, req_to: str, req_intent: str):
     intent_ok = intents is None or intent in intents
     rate = caps.get("rate_per_hour") or INBOX_RATE
     return to_agent, intent, rate, intent_ok
+
+
+# ------------------------------------------------------------------ senses (docs/design/plugins.md §7)
+# A plugin's sense: the world calls the org's door at /s/<install id>/<sense>; the plugin's tool answers through the
+# plugin gateway (admit as via=sense: read-only tools only), and a wake is one wire row from plugin:<id>. The org's own
+# sensors/<agent>/*.py hold the DSN and are never served here: they stay on the loopback senses server.
+SENSE_BODY_MAX = 64 * 1024
+
+
+async def sense_call(ctx: Ctx, install: str, sense: str, request: Request) -> Response:
+    from astryx.core import charter
+    from astryx.plugins import sense as S
+    from astryx.pulse import tool_trigger
+    ips = ctx.rates.setdefault("sense-ips", {})          # the door's own buckets: never federation's rate keys
+    ip = request.client.host if request.client else ""
+    ok, b = S.rate(ips.get(ip), time.monotonic(), per_s=50, burst=100)   # before any lookup: no query amplifier
+    S.remember(ips, ip, b)
+    if not ok:
+        return Response(status_code=429)
+    raw = await request.body()
+    if len(raw) > SENSE_BODY_MAX:
+        return Response(status_code=413)
+    plugins, agents = ctx.home / "plugins", ctx.home / "agents"
+
+    def plugin_tier(pid: str) -> bool:
+        try:
+            from astryx.security import release
+            roster = charter.roster(agents)
+            granted = {a: tool_trigger.grants(a, agents) for a in roster}
+            return S.holds_tier(pid, granted, {a for a in roster if a in granted and pid in granted[a]
+                                               and release.label_of(a, agents)})
+        except Exception:  # noqa: BLE001 — unreadable charters or labels: treat it as holding the tier (acknowledge only)
+            return True
+    buckets = ctx.rates.setdefault("sense-installs", {})
+    async with ctx.pool.acquire() as conn:
+        status, body = await S.handle(conn, install, sense, request.method, dict(request.query_params),
+                                      raw.decode("utf-8", "replace"), store_base=plugins,
+                                      granted_of=lambda a: tool_trigger.grants(a, agents), plugin_tier=plugin_tier,
+                                      sock_of=lambda pid: plugins / pid / "run" / "plugin.sock", buckets=buckets,
+                                      now=time.monotonic())
+    return Response(json.dumps(body), status, media_type="application/json")
+
+
+@app.api_route("/s/{install}/{sense}", methods=["GET", "POST"])
+async def sense_door(install: str, sense: str, request: Request):
+    ctx = root()
+    return await sense_call(ctx, install, sense, request) if ctx and ctx.pool else Response(status_code=404)
+
+
+@app.api_route("/o/{name}/s/{install}/{sense}", methods=["GET", "POST"])
+async def sense_at(name: str, install: str, sense: str, request: Request):
+    ctx = at(name)
+    return await sense_call(ctx, install, sense, request) if ctx and ctx.pool else Response(status_code=404)
 
 
 @app.post("/astryx/inbox")

@@ -623,6 +623,21 @@ ALTER TABLE triggers ADD COLUMN IF NOT EXISTS watch text NOT NULL DEFAULT 'new'
 ALTER TABLE triggers ADD COLUMN IF NOT EXISTS renag interval;
 ALTER TABLE triggers ADD COLUMN IF NOT EXISTS after_for interval;
 ALTER TABLE triggers ADD COLUMN IF NOT EXISTS once boolean NOT NULL DEFAULT false;
+-- docs/design/plugins.md §6: a trigger whose check is a plugin's tool (kind='tool'). The core kinds name no tool (their
+-- kind IS their core tool), so every row written before this, and every writer that doesn't know it, stays valid. A
+-- tool row names <plugin>.<tool> and never core.*: the set of core trigger tools is closed, and a core tool is never
+-- reachable through this column (abstractor-3 BC-4, abstractor-4 BC-2).
+ALTER TABLE triggers ADD COLUMN IF NOT EXISTS tool text;
+ALTER TABLE triggers ADD COLUMN IF NOT EXISTS args jsonb;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'triggers'::regclass AND conname = 'triggers_tool_shape') THEN
+    ALTER TABLE triggers ADD CONSTRAINT triggers_tool_shape CHECK (
+      (kind IN ('heartbeat', 'sql', 'python') AND tool IS NULL AND args IS NULL)
+      OR (kind = 'tool' AND tool IS NOT NULL AND tool ~ '^[a-z][a-z0-9-]{1,30}[a-z0-9]\.[a-z][a-z0-9_]{0,63}$' AND tool !~ '^core\.'
+          AND (args IS NULL OR jsonb_typeof(args) = 'object')));
+  END IF;
+END $$;
 ALTER TABLE triggers ADD COLUMN IF NOT EXISTS tenant text NOT NULL DEFAULT 'astryx';
 CALL pg_temp.widen_key('triggers', 'triggers_agent_name_key', 'u', '{tenant,agent,name}');
 CREATE INDEX IF NOT EXISTS triggers_due ON triggers (next_fire) WHERE enabled;
@@ -1701,6 +1716,152 @@ BEGIN
   END LOOP;
   RETURN route_version(p_channel);
 END $put$;
+
+-- ── PLUGINS (docs/design/plugins.md §5): the gateway's three tables. Every plugin tool call is one plugin_calls row (the
+-- ledger the economy, the login light and the reconciler read). An approval is SINGLE-USE: the gateway consumes it in
+-- the same statement that admits the call (used_at IS NULL), so an approved message or payment can't be replayed. An
+-- allowance is the owner's standing line for a tool; a charge is RESERVED in one conditional UPDATE (spent + amount
+-- <= cap), so two concurrent spends can't both pass on one snapshot. Prevention on the cog; locally an agent with the
+-- DSN could write these rows itself (detection, §5).
+CREATE TABLE IF NOT EXISTS plugin_calls (
+  tenant     text NOT NULL DEFAULT 'astryx',
+  id         bigserial,
+  ts         timestamptz NOT NULL DEFAULT now(),
+  caller     text NOT NULL,                       -- the entity: agent:x, member:y, person:z
+  via        text NOT NULL,                       -- the door: agent, card, pulse, sense, channel
+  plugin     text NOT NULL,
+  tool       text NOT NULL,
+  call_hash  text NOT NULL,                       -- decide.call_hash: the tool and its arguments, canonical
+  approval   bigint,                              -- the approval row this call consumed
+  trigger    bigint,                              -- the trigger whose pulse call this is (via='pulse')
+  class      text,                                -- the owner's class of the tool when it was called (readonly, send…)
+  basis      text CHECK (basis IN ('read', 'approval', 'allowance', 'channel')),   -- what let it run (redeem)
+  ms         integer,                             -- NULL while the call runs (an open call: due()'s "running")
+  ok         boolean,                             -- NULL with ms set: the outcome is UNKNOWN (a side effect timed out)
+  status     integer,                             -- the platform's HTTP status when it said one (401/403: relogin)
+  bytes      integer,
+  CONSTRAINT plugin_calls_pkey PRIMARY KEY (tenant, id)
+);
+CREATE INDEX IF NOT EXISTS plugin_calls_tool_ts ON plugin_calls (tenant, plugin, tool, ts DESC);
+-- a trigger's open call is due()'s "running", bounded by age: a killed gateway never closes its row
+CREATE INDEX IF NOT EXISTS plugin_calls_open ON plugin_calls (tenant, trigger) WHERE ms IS NULL;
+
+CREATE TABLE IF NOT EXISTS plugin_approvals (
+  tenant      text NOT NULL DEFAULT 'astryx',
+  id          bigserial,
+  created     timestamptz NOT NULL DEFAULT now(),
+  plugin      text NOT NULL,
+  tool        text NOT NULL,
+  call_hash   text NOT NULL,                      -- binds the EXACT call: a changed argument is a new call
+  pin         text NOT NULL,                      -- and the exact tools: an update the owner accepts voids it
+  card        jsonb NOT NULL,                     -- decide.render: core's own text of the call, what the human saw
+  asked_by    text NOT NULL,                      -- the entity whose call asked
+  approved_by text,                               -- the owner, or the payer for their own order (§8b)
+  approved_at timestamptz,
+  declined_at timestamptz,
+  used_at     timestamptz,                        -- set once, by the call that consumes it
+  expires     timestamptz NOT NULL DEFAULT now() + interval '24 hours',
+  CONSTRAINT plugin_approvals_pkey PRIMARY KEY (tenant, id)
+);
+-- one pending card per exact call: an agent retrying in a loop asks the human once, not N times
+CREATE UNIQUE INDEX IF NOT EXISTS plugin_approvals_pending ON plugin_approvals (tenant, call_hash, pin)
+  WHERE approved_at IS NULL AND declined_at IS NULL AND used_at IS NULL;
+CREATE INDEX IF NOT EXISTS plugin_approvals_open ON plugin_approvals (tenant, call_hash)
+  WHERE approved_at IS NOT NULL AND used_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS plugin_allowances (
+  tenant       text NOT NULL DEFAULT 'astryx',
+  id           bigserial,
+  plugin       text NOT NULL,
+  tool         text NOT NULL,
+  currency     text,                              -- a money allowance: ISO code, with cap_minor
+  cap_minor    bigint,
+  cap_calls    integer,                           -- a send/delete allowance: calls per period
+  spent_minor  bigint NOT NULL DEFAULT 0,
+  spent_calls  integer NOT NULL DEFAULT 0,
+  period       interval NOT NULL DEFAULT '1 day',
+  period_start timestamptz NOT NULL DEFAULT date_trunc('day', now()),   -- windows run midnight to midnight, like key_cap
+  covers       text[] NOT NULL DEFAULT '{agents}', -- decide.covered: an agent under one of these, or a member named
+  for_people   boolean NOT NULL DEFAULT false,      -- people (a card's viewers) may ask for this one spend tool and,
+                                                   -- as its payer, approve their own order (plugins §8b); no cap: they pay
+  set_by       text NOT NULL,
+  created      timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT plugin_allowances_pkey PRIMARY KEY (tenant, id),
+  CONSTRAINT plugin_allowances_one UNIQUE (tenant, plugin, tool),
+  CONSTRAINT plugin_allowances_kind CHECK ((cap_minor IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND cap_calls IS NULL AND NOT for_people)
+                                           OR (cap_calls IS NOT NULL AND cap_minor IS NULL AND currency IS NULL AND NOT for_people)
+                                           OR (for_people AND cap_minor IS NULL AND cap_calls IS NULL AND currency IS NULL)),
+  CONSTRAINT plugin_allowances_covers CHECK (NOT covers && ARRAY['org', 'members'])
+);
+
+-- a sense the org turned on (docs/design/plugins.md §7): its URL is <door>/s/<install>/<sense>, the install id random and
+-- unguessable, never a name. `answers`: the owner let a channel or tier-granted plugin's sense answer in full.
+CREATE TABLE IF NOT EXISTS plugin_senses (
+  tenant   text NOT NULL DEFAULT 'astryx',
+  install  text NOT NULL CHECK (length(install) >= 20),
+  sense    text NOT NULL,
+  plugin   text NOT NULL,
+  tool     text NOT NULL,
+  agent    text NOT NULL,                         -- who wakes when the plugin says a threshold crossed
+  answers  boolean NOT NULL DEFAULT false,
+  set_by   text NOT NULL,
+  created  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT plugin_senses_pkey PRIMARY KEY (tenant, install, sense)
+);
+
+-- a plugin's card (MCP Apps, docs/design/plugins.md §8b): one tool call an agent made whose tool shows a page. The page
+-- is served to a viewer only while the plugin still serves the SAME bytes (page_sha) under the SAME pin.
+CREATE TABLE IF NOT EXISTS plugin_cards (
+  tenant    text NOT NULL DEFAULT 'astryx',
+  id        bigserial,
+  key       text NOT NULL UNIQUE CHECK (length(key) >= 24),   -- the card's capability in [[card:<key>]], never the id
+  created   timestamptz NOT NULL DEFAULT now(),
+  plugin    text NOT NULL,
+  tool      text NOT NULL,
+  uri       text NOT NULL CHECK (uri LIKE 'ui://%'),
+  page_sha  text NOT NULL,
+  pin       text NOT NULL,
+  made_by   text NOT NULL,                        -- the entity whose call drew it (agent:<x>)
+  args      jsonb NOT NULL,
+  result    jsonb NOT NULL,
+  CONSTRAINT plugin_cards_pkey PRIMARY KEY (tenant, id)
+);
+
+-- THE RECONCILER (H3; plugins §5): every call that did something must say what let it, and that must hold. Locally a
+-- process at the org's uid could write a call or an approval itself, so the walls are detection there: this view is
+-- the detection. A row here is a call nothing explains (an effect with no basis, an approval basis whose row wasn't
+-- approved and consumed for exactly this call, an allowance basis with no allowance for it), or an approval consumed
+-- with no call recorded. Empty is the only healthy state; a pulse watch on it wakes seed.
+CREATE OR REPLACE VIEW plugin_unexplained AS
+  SELECT 'call' AS kind, c.id, c.ts, c.caller, c.plugin, c.tool, coalesce(c.basis, 'none') AS basis
+    FROM plugin_calls c
+   WHERE c.tenant = cog.tenant() AND coalesce(c.class, 'ask') <> 'readonly' AND (
+         c.basis IS NULL OR c.basis = 'read'
+      OR (c.basis = 'approval' AND NOT EXISTS (SELECT 1 FROM plugin_approvals a WHERE a.tenant = c.tenant AND a.id = c.approval
+            AND a.call_hash = c.call_hash AND a.approved_at IS NOT NULL AND a.used_at IS NOT NULL AND a.declined_at IS NULL))
+      OR (c.basis = 'allowance' AND NOT EXISTS (SELECT 1 FROM plugin_allowances l WHERE l.tenant = c.tenant
+            AND l.plugin = c.plugin AND l.tool = c.tool AND NOT l.for_people))
+      OR (c.basis = 'channel' AND c.via <> 'channel'))
+  UNION ALL
+  SELECT 'approval', a.id, a.used_at, a.asked_by, a.plugin, a.tool, 'consumed with no call'
+    FROM plugin_approvals a
+   WHERE a.tenant = cog.tenant() AND a.used_at IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM plugin_calls c WHERE c.tenant = a.tenant AND c.approval = a.id);
+
+-- what each member and agent may spend a day (docs/design/plugins.md §11; astryx.core.limits walks them). An entity is a
+-- node of the org: org, agents, members, branch:<folder>, agent:<name>, member:<wire name>, key:<credential id>. A
+-- key is named by its vault id, never its value, and a member by their wire name, never an address: this table goes to
+-- the Agents tab and to the runtime. calls are charged at the plugin gateway; tokens are the runtime's to charge.
+CREATE TABLE IF NOT EXISTS limits (
+  tenant      text NOT NULL DEFAULT 'astryx',
+  entity      text NOT NULL CHECK (entity ~ '^(org|agents|members|(branch|agent|member):[a-z0-9][a-z0-9_./-]{0,120}|key:[A-Za-z0-9][A-Za-z0-9 ._-]{0,47})$'),
+  -- key:<the vault's NAME rule (astryx.core.vault.NAME)>: a credential's id, never its value
+  calls_day   integer CHECK (calls_day >= 0),
+  tokens_day  bigint  CHECK (tokens_day >= 0),
+  set_by      text NOT NULL,
+  set_at      timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT limits_pkey PRIMARY KEY (tenant, entity)
+);
 
 -- ── ROW-LEVEL SECURITY (cog-rls slice 3, RLS.md §2). LAST-but-one: it covers every table above. ─────────────────────
 -- Every table with a `tenant` column in the core schemas (partitions included: a partition queried directly does not

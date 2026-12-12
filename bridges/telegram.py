@@ -36,7 +36,7 @@ import httpx
 from fastapi import FastAPI
 
 from .embed_root import Refused, owner_only, read_checked
-from .common import (Outcome, reacted_message, reaction_signal, route_target, wire_chat, describe_media, env, listen,
+from .common import (cards_for, Outcome, reacted_message, reaction_signal, route_target, wire_chat, describe_media, env, listen,
                      Book, media_path,
                      record_poll, resolve_quoted_body, split_files, split_polls,
                      update_poll_votes, vote_body, wire_insert,
@@ -92,7 +92,7 @@ async def deliver(row):
         if not await door_org_ok(pool, row, "telegram", routes(), chat):
             return                                 # S1c: an unstamped row only to a declared org route
     agent = row["from_agent"]
-    text, files = split_files(stamped[1] if stamped else row["body"])
+    text, files = split_files(await cards_for(pool, stamped[1] if stamped else row["body"], row["to_agent"] or ""))  # a card's key never leaves (§8b)
     text, polls = split_polls(text, max_options=10)
     text = signed(agent, text, routes().chat(chat))   # one bot for every agent: name the sender (plain text, no bold)
     out = Outcome()

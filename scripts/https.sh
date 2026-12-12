@@ -72,7 +72,7 @@ $sites {
 	$tls
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
-	@gateway path_regexp ^/(o/[^/]+/)?(astryx/|\.well-known/agent-card\.json$)
+	@gateway path_regexp ^/(o/[^/]+/)?(astryx/|s/|\.well-known/agent-card\.json$)
 	handle @gateway {
 		reverse_proxy 127.0.0.1:8845
 	}

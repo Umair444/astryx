@@ -293,6 +293,12 @@ def evaluate(t: dict, conn) -> tuple[str | None, dict, list[dict]]:
         fire = out.get("fire")
         return ((fire if isinstance(fire, str) and fire.strip() else None), out["state"],
                 list(out.get("wakes") or []))
+    if kind == "tool":            # a plugin's tool (docs/design/plugins.md §6): through the gateway, wakes from plugin:<id>
+        from astryx.plugins import store
+        from astryx.pulse import tool_trigger
+        plugin = tool_trigger.split(t["tool"])[0]
+        return tool_trigger.evaluate(t, conn, dsn=_dsn(), entry=store.get(plugin), granted=tool_trigger.grants(t["agent"]),
+                                     sock=store.root() / plugin / "run" / "plugin.sock", now=datetime.now().astimezone())
     raise ValueError(f"unknown kind {kind!r}")   # a row this can't evaluate is said, never a guard that silently can't fire
 
 
@@ -482,6 +488,9 @@ def process(conn, due: list[dict], now, hot=_UNREAD):
     never rewound, so no side effect of the evaluation re-runs. Returned fire strings take the same
     path, keeping say()'s header and its pending-coalesce when they are sent."""
     tired = _tired(pressure(conn) if hot is _UNREAD else hot)
+    if any(t.get("kind") == "tool" for t in due):       # a tick's tool-call budget starts fresh every tick (a2 69982)
+        from astryx.pulse import tool_trigger
+        tool_trigger._spent[0] = 0.0
     try:
         release(conn, tired)
     except Exception as e:
@@ -560,11 +569,11 @@ def tick():
         with conn.transaction():
             due = conn.execute(
                 """SELECT id, agent, name, schedule, kind, check_src, state, note, premium, watch, renag, after_for, once,
-                          next_fire
+                          next_fire, tool, args
                    FROM triggers WHERE enabled AND next_fire <= now()
                    ORDER BY next_fire FOR UPDATE SKIP LOCKED""").fetchall()
             cols = ["id", "agent", "name", "schedule", "kind", "check_src", "state",
-                    "note", "premium", "watch", "renag", "after_for", "once", "next_fire"]
+                    "note", "premium", "watch", "renag", "after_for", "once", "next_fire", "tool", "args"]
             due = [dict(zip(cols, r)) for r in due]
             if not py_ok:              # astryx won't import: python checks stay unclaimed, clocks unadvanced (each
                 due = [t for t in due if t["kind"] != "python"]   # would crash on the same ImportError); they fire

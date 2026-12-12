@@ -16,12 +16,13 @@ export interface Key {
   name: string; provider: string; kind: 'login' | 'key'; base_url?: string; format?: string
   models?: Record<string, string>; cap_tokens_day?: number; has_value: boolean; used_by: string[]
   fits: string[]; why_not: Record<string, string | null>; energy: Energy | null; spent_today: number | null
+  light?: Light
 }
 export interface Connection { harness?: string; credential?: string; model?: string; effort?: string }
 export interface AgentRow { name: string; own: boolean; alive: boolean; connection: Connection }
 export interface State {
   harnesses: Harness[]; providers: Record<string, Provider>; keys: Key[]
-  org: { billing: 'subscription' | 'metered' | 'ambient'; harness: string; energy: Energy | null }
+  org: { billing: 'subscription' | 'metered' | 'ambient'; harness: string; energy: Energy | null; light?: Light }
   default: Connection; agents: AgentRow[]
 }
 
@@ -56,3 +57,6 @@ export function resetIn(iso: string | null): string {
   if (m <= 0) return 'resetting now'
   return m < 60 ? `resets in ${m} min` : m < 48 * 60 ? `resets in ${Math.round(m / 60)} h` : `resets in ${Math.round(m / 1440)} days`
 }
+
+/* a login's or key's live state (api vault.light_of): working, needs a sign-in (/login), rate-limited, not seen yet */
+export type Light = 'ok' | 'relogin' | 'limited' | 'unknown'

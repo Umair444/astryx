@@ -102,7 +102,10 @@ PUBLIC = {("GET", "/api/overview"), ("GET", "/api/peers"), ("GET", "/api/whoami"
           ("GET", "/api/floor/glyphs"),     # the wiring's allowlisted projection (owner ruling, poll #61982)
           ("POST", "/api/vega"),            # the public concierge: a visitor must be able to talk to it
           ("GET", "/api/auth/role"),        # the signed-in viewer's role HERE, for the front's /auth/me (U1+U2)
-          ("GET", "/favicon.svg")}
+          ("GET", "/favicon.svg"),
+          ("POST", "/api/cards/open"),       # a person's link to ONE card: its signed token is the only key (plugins §8b)
+          ("POST", "/api/cards/call"),
+          ("POST", "/api/cards/decide")}
 PUBLIC_PATHS = {p for _, p in PUBLIC}    # the paths alone, for readers that only name a path (the census, comments)
 # /api/steps REMOVED from the anonymous allowlist 2026-08-13, on Umair's explicit
 # instruction ("gate it for now; we will discuss why it is public tomorrow").
@@ -479,6 +482,9 @@ app.include_router(_mindapi.router)
 from observatory.api import vault as _vaultapi  # noqa: E402 — the org's named logins and keys (owner-only)
 _vaultapi.bind(owner_call, ESTATE, pool=lambda: pool, roster=lambda: set(agent_meta()), alive=lambda: tmux_alive())
 app.include_router(_vaultapi.router)
+from observatory.api import plugins as _plugapi  # noqa: E402 — the org's plugins: review, accept, approvals (decisions: signed-in owner)
+_plugapi.bind(owner_call, _signed_owner, lambda: pool)
+app.include_router(_plugapi.router)
 
 # feat/chat-workspace: the workspace's unified conversation list (chat:, obs:, cv:) and its pins/titles; owner-only by
 # omission from PUBLIC, like /api/chat
@@ -554,8 +560,10 @@ MEMBER_GET = ("/api/ws/threads", "/api/ws/thread-titles", "/api/ws/search", "/ap
               "/api/ws/canvases",              # the canvases canvas's own rule gives them (ws_canvas.keys)
               "/api/ws/briefing", "/api/ws/media", "/api/ws/artifacts", "/api/chat/", "/api/presence",
               "/api/steps", "/api/pulse", "/api/me/channels")
-_MEMBER_AGENT_GET = re.compile(r"^/api/agents/[^/]+/(profile|charter)$")
+_MEMBER_AGENT_GET = re.compile(r"^/api/agents/[^/]+/(profile|charter)$"
+                               r"|^/api/plugins/cards/[A-Za-z0-9_-]{24,64}$")   # a card they see (plugins._viewer)
 _MEMBER_POST = re.compile(r"^/api/ws/canvases/\d+/share$"   # a canvas's maker shares it (ws_canvas: maker or owner)
+                          r"|^/api/plugins/cards/[A-Za-z0-9_-]{24,64}/call$"   # a card they see (plugins._viewer)
                           r"|^/api/ws/artifacts/(open|create|[^/]+/(save|restore|export))$")   # access.may(say, thread)
 _MEMBER_PUT = re.compile(r"^/api/ws/artifacts/[^/]+/annotations$")   # … the same (the org standard stays the owner's)
 
