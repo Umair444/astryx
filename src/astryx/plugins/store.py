@@ -94,6 +94,22 @@ def token_of(pid: str, base: Path | None = None) -> str:
     return str(secrets(pid, base).get("token") or "")
 
 
+def login_of(pid: str, base: Path | None = None) -> str:
+    """The org's credential at this plugin's publisher (a key the owner pasted, plugins §15 login), or ""."""
+    return str(secrets(pid, base).get("login") or "")
+
+
+def set_login(pid: str, value: str, base: Path | None = None) -> None:
+    """Keep (or, with "", forget) the org's credential at this publisher, in its 0600 secrets file only."""
+    b = base or root()
+    sec = secrets(pid, b)
+    if value:
+        sec["login"] = value
+    else:
+        sec.pop("login", None)
+    _write(b / pid / "secrets.json", sec, 0o600)
+
+
 class Invalid(ValueError):
     pass
 

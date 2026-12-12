@@ -74,6 +74,7 @@ async def plugins(request: Request):
         out.append({"id": e["id"], "name": m.get("name"), "version": e.get("version"), "enabled": bool(e.get("enabled")),
                     "runtime": M.runtime(m), "channel": M.is_channel(m), "home": store.home() == e["id"],
                     "accepted": bool(acc.get("pin")), "classes": acc.get("classes") or {},
+                    "login": (m.get("login") or {}).get("kind", "none"), "signed_in": bool(store.login_of(e["id"])),
                     "light": D.light(lights.get(e["id"], [])), "notice": m.get("notice", "")})
     return {"plugins": out}
 
@@ -464,6 +465,27 @@ async def _decide(c, aid: int, approve: bool, decider: str, card_id: int | None 
         await c.execute("INSERT INTO messages (from_agent, to_agent, intent, body) VALUES ('owner', $1, 'approval', $2)",
                         agent, f"[{r['plugin']}.{r['tool']}] the owner {verb}.")
     return {"ok": True}
+
+
+class Login(BaseModel):
+    key: str
+
+
+@router.post("/api/plugins/{pid}/login")
+async def set_login(request: Request, pid: str, body: Login):
+    """The owner pastes the org's key at this publisher (login kind "key"). It is kept in the plugin's 0600 secrets file,
+    never shown back, sent only to the manifest's declared hosts (or the plugin's own socket), never on a person's call.
+    An empty key forgets it."""
+    if (d := _deny_decide(request)):
+        return d
+    e = store.get(pid)
+    if e is None:
+        return _err("no such plugin", 404)
+    key = body.key.strip()
+    if key and (len(key) > 4096 or any(c.isspace() for c in key)):
+        return _err("a key is one line, with no spaces")
+    store.set_login(pid, key)
+    return {"ok": True, "login": bool(key)}
 
 
 class People(BaseModel):

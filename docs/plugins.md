@@ -47,8 +47,9 @@ network only once the owner turns it on.
 - `id`: lowercase letters, digits and dashes. It is your plugin's name in every org, and its tools appear to agents
   as `<id>__<tool>`. Keep that whole name to 64 characters or fewer: a longer one is skipped (never cut), so the tool
   silently never appears.
-- `login` (signing the org in to your service, e.g. OAuth) is **planned, not built**: today no org credential is sent
-  to any plugin. Design for that.
+- `login`: `{"kind": "key"}` is built. The org's owner pastes a key you issue them, and every call from that org's
+  agents and members arrives with `Authorization: Bearer <key>`, only to your declared `hosts` (or your container's own
+  socket), never on a call made for one of your customers. `{"kind": "oauth"}` is planned, not built.
 - `tools` is your **proposal**. The owner classifies every tool at install time, and the owner's word wins. Until the
   owner classifies them, a plugin from outside the org has every tool on "ask me every time".
   - `readonly: true`: it only reads.

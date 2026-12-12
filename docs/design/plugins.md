@@ -658,8 +658,12 @@ Each step lands with its tests and keeps the swap rule. Nothing lands on main be
 
 ## 15. Open
 
-- **Login (org → publisher credential), so hosted effects are real.** Today no org credential reaches any plugin
-  (`gateway.session` can carry a bearer, but nothing obtains, stores or passes one). A hosted publisher therefore can't
+- **Login (org → publisher credential), so hosted effects are real.** Built for kind `key` (12-13): the owner pastes
+  the org's key on the Plugins page (`POST /api/plugins/{id}/login`, signed owner); it lives in the plugin's 0600
+  secrets file, is never shown back, and `G.run` attaches it as a bearer only where `may_carry_secret` allows (the
+  plugin's own socket, or https to a declared host; anything else is refused before connecting, and `session` refuses
+  again) and NEVER on a person's call. OAuth (the owner signs in at the publisher) is still open. Before 12-13: no org
+  credential reached any plugin. A hosted publisher therefore can't
   tell which org, or which of its own accounts, is calling: every hosted effect plugin is anonymous, or authenticates
   by something in its arguments (G1's problem again). Build: `login` (oauth or a key) obtained by the owner, kept in
   the gateway's store, sent only to the manifest's declared `hosts` (`may_carry_secret`). The org-pays checkout

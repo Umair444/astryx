@@ -432,6 +432,32 @@ try:
                 recs = [json.loads(x) for x in (tmp / "p.jsonl").read_text().splitlines() if '"pay_own_order"' in x]
                 arm("T2 control: a call that carries the org's login arrives WITH it (so the recorder sees headers)",
                     ctrl["do"] == "call" and recs[-1]["auth"] == "Bearer org-login", (ctrl.get("do"), recs[-1:]))
+                print("K13 THE ORG'S LOGIN AT A PUBLISHER")
+                r = await c.post("/api/plugins/shop/login", json={"key": "sk-live-org"}, headers={"x-role": "member", "x-me": "cv-z.9"})
+                arm("only the owner, signed in, sets the org's login", r.status_code == 403)
+                r = await c.post("/api/plugins/shop/login", json={"key": "sk-live-org"}, headers=O)
+                lst = (await c.get("/api/plugins", headers=O)).json()["plugins"]
+                arm("the owner sets it; the list says signed in and never shows the key", r.status_code == 200
+                    and lst[0]["signed_in"] is True and "sk-live-org" not in json.dumps(lst), lst[0])
+                ent = {**installed, "manifest": pm}
+                cl_ = {"pay_own_order": "readonly"}
+                w_ = {"url": "http://localhost:8080/mcp", "uds": str(psock)}
+                await G.run(conn, {"entity": f"agent:{drawer}", "agent": drawer, "via": "agent"}, ent, "pay_own_order",
+                            {**args, "order": "o-lg1"}, where=w_, classes=cl_, pins={"shop": pin}, grants={"shop"})
+                rec = [json.loads(x) for x in (tmp / "p.jsonl").read_text().splitlines() if '"o-lg1"' in x]
+                arm("an agent's call ARRIVES with the org's login (measured at the plugin)", rec and rec[-1]["auth"] == "Bearer sk-live-org", rec)
+                await G.run(conn, {"entity": f"card:{cid}/person:wa-acct7", "agent": drawer, "via": "agent"}, ent, "pay_own_order",
+                            {**args, "order": "o-lg2"}, where=w_, classes=cl_, pins={"shop": pin}, grants={"shop"})
+                rec = [json.loads(x) for x in (tmp / "p.jsonl").read_text().splitlines() if '"o-lg2"' in x]
+                arm("a person's call arrives WITHOUT it, even with a login set", rec and rec[-1]["auth"] == "", rec)
+                out = await G.run(conn, {"entity": f"agent:{drawer}", "agent": drawer, "via": "agent"}, ent, "pay_own_order",
+                                  {**args, "order": "o-lg3"}, where={"url": "https://evil.example/mcp", "uds": None, "hosts": []},
+                                  classes=cl_, pins={"shop": pin}, grants={"shop"})
+                arm("a login is never sent to a host the manifest doesn't declare: refused before any connection",
+                    out["do"] == "deny" and out.get("code") == "login", out)
+                await c.post("/api/plugins/shop/login", json={"key": ""}, headers=O)
+                from astryx.plugins import store as _st
+                arm("an empty key forgets it", not _st.login_of("shop", base))
                 await c.post("/api/plugins/shop/people", json={"tool": "pay_own_order", "on": False}, headers=O)
                 r = await c.post("/api/cards/call", json={"token": tok_me, "name": "pay_own_order", "arguments": {**args, "order": "o-78"}})
                 arm("closed to people again: refused", r.status_code == 403, r.text)

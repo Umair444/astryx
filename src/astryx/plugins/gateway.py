@@ -240,12 +240,17 @@ async def limits_now(conn) -> tuple[dict, dict]:
 async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: dict, classes: dict[str, str],
               pins: dict[str, str], grants: set[str], skills: dict[str, bytes] | None = None,
               usage: dict | None = None, tree: dict | None = None,
-              secret: str = "", timeout: float = TIMEOUT, trigger: int | None = None) -> dict:
+              secret: str | None = None, timeout: float = TIMEOUT, trigger: int | None = None) -> dict:
     """One plugin tool call through the door. `classes` is the owner's classification (decide.classes); `pins` the
     hashes the owner accepted; `grants` what the caller is granted; `usage`/`tree` the limits (§11)."""
     plugin = entry["id"]
     m = M.normalize(entry["manifest"])
     spec = (m.get("tools") or {}).get(tool) or {}
+    if secret is None:                             # the org's login at this publisher (§15), never on a person's call:
+        from . import store                        # a card's viewer who is a person acts with no org credential (§8b)
+        secret = "" if str(caller.get("entity", "")).split("/", 1)[-1].startswith("person:") else store.login_of(plugin)
+        if secret and may_carry_secret(where):     # a login goes only to the declared hosts or the plugin's socket
+            return {"do": "deny", "code": "login", "why": f"{plugin}'s login can't be sent there: {may_carry_secret(where)}"}
     async with session(where, secret, timeout) as s:
         listed = _tools(await asyncio.wait_for(s.list_tools(), timeout))
         params = next((list((t["inputSchema"].get("properties") or {}).keys()) for t in listed if t["name"] == tool),
