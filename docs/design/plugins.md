@@ -410,6 +410,20 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   never a plain id. The approval comes as a poll or a reply whose text is core's, with the same `shows` values.
 - **For an org's own customers.** When Daraz runs an org whose agents talk to Daraz's customers, the cards are how
   those customers see a confirmation: the same card, the same front origin, the same rules above.
+- **Who a card's call is (settled with abstractor-1, 70048).** The VIEWER: `member:<x>` from the signed session, or
+  `person:<id>` from a card token minted at delivery that binds {the call, the plugin, the viewer, an expiry}, so a
+  forwarded link carries one card and no more. Grants are the producing agent's grants ∩ the card's own plugin ∩ its
+  app-visible tools, never the agent's alone (a stranger must not be the agent's deputy). A member is an attended door
+  (approval for anything not read-only). A person reaches read-only tools directly and anything else only through an
+  owner allowance that names that tool for `person:*` (default closed, never inherited from the agent); the payer's
+  own order is that allowance's case. Limits roll up person → the route's agent → org, so each stranger is capped
+  first and the agent's limit still caps them all. What a card does reaches the agent as a wire row (data). The proxy
+  origin differs from the front's, and on a cog from every other org's.
+- **MCP Apps, as the spec binds us** (stable 2026-01-26): a tool's `_meta.ui.resourceUri` (`ui://`); the page is read
+  with `resources/read`, mimeType `text/html;profile=mcp-app`, its `_meta.ui.csp` and `permissions`; JSON-RPC over
+  postMessage (`ui/initialize`, `ui/notifications/tool-input` and `tool-result`, `tools/call` from the view); a tool's
+  `visibility` without "app" is never callable from a card; a web host uses a sandbox proxy (two frames, two origins)
+  and builds the CSP from the declared domains only (default `connect-src 'none'`).
 - **Pinned like tools.** The `ui://` pages are hashed into the plugin's pin (§4, `pin(tools, skills, ui_pages)`), so a
   card can't quietly change into something else after the owner accepted it. For a hosted plugin the pin covers what
   its server served when checked; it could serve other bytes later, so there the pin is detection.

@@ -57,8 +57,11 @@ except store.Invalid:
 linky = TMP / "linky"
 shutil.copytree(ECHO, linky)
 (linky / "escape").symlink_to("/etc/passwd")
+(linky / "astryx-plugin.json").write_text(json.dumps({     # a container, so a sideload reaches the copy and its link
+    "schema": 2, "id": "linky", "name": "Linky", "version": "1.0.0", "publisher": "t", "description": "x",
+    "mcp": {"container": {"image": "linky"}}, "source": {"path": "."}, "tools": {"t": {"readonly": True}}}))
 try:
-    I.install({"path": str(linky)}, "org", base=base, start=False, estate=TMP)
+    I.install({"path": str(linky)}, "sideload", base=base, start=False, build=False, estate=TMP)
     arm("a plugin carrying a link out is refused", False)
 except store.Invalid as x:
     arm("a plugin carrying a link out is refused", "link" in str(x), str(x))
@@ -71,6 +74,9 @@ arm("O1: the org's own remote is 'org' (.git and case aside)", I.origin_for({"gi
 arm("O1: a folder inside the estate may be 'org'; outside it, a sideload",
     I.origin_for({"path": "/srv/org/plugins-src/x"}, "org", EST, OWN) == "org" and I.origin_for({"path": "/tmp/x"}, "org", EST, OWN) == "sideload"
     and I.origin_for({"path": "/srv/org-evil/x"}, "org", EST, OWN) == "sideload")
+arm("O1: inside the estate but not committed (a stranger's repo cloned into a home) is a sideload",
+    I.origin_for({"path": "/srv/org/homes/cook/x"}, "org", EST, OWN, committed=False) == "sideload")
+arm("O1: the echo fixture is committed and clean in this checkout", I.committed(ECHO), ECHO)
 arm("O1: 'repo' or 'catalog' can't be asked for at all", I.origin_for({"path": "/srv/org/x"}, "repo", EST, OWN) == "sideload"
     and I.origin_for({"git": "https://x/y", "commit": "a" * 40}, "catalog", EST, OWN) == "sideload")
 
