@@ -39,6 +39,14 @@ def slow_order(payee: str, amount: int, order: str) -> str:
 
 
 @mcp.tool()
+async def hang() -> str:
+    """Never answers in time (a slow platform)."""
+    import asyncio
+    await asyncio.sleep(60)
+    return "late"
+
+
+@mcp.tool()
 def broken() -> str:
     """Always fails."""
     raise RuntimeError("upstream 500")

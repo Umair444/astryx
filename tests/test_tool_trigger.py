@@ -79,10 +79,12 @@ try:
             return D.pin(G._tools(await s.list_tools()), {})
     MAN = {"schema": 2, "id": "shop", "name": "Shop", "version": "1.0.0", "publisher": "test", "description": "x",
            "mcp": {"command": ["python3", "server.py"]}, "source": {"path": "."},
-           "tools": {"get_menu": {"readonly": True}, "place_order": {"effect": "spend"}, "broken": {"readonly": True}}}
+           "tools": {"get_menu": {"readonly": True}, "place_order": {"effect": "spend"}, "broken": {"readonly": True},
+                     "hang": {"readonly": True}}}
     entry = {"id": "shop", "version": "1.0.0", "enabled": True, "manifest": MAN,
              "accepted": {"pin": asyncio.run(_pin()),
-                          "classes": {"get_menu": "readonly", "broken": "readonly", "place_order": "spend"}}}
+                          "classes": {"get_menu": "readonly", "broken": "readonly", "place_order": "spend",
+                                      "hang": "readonly"}}}
     (plugins / "installed.json").write_text(json.dumps({"plugins": [entry]}))
     tool_trigger.grants = lambda agent, agents_dir=None: {"shop"} if agent == "cook" else set()   # the charter's Grants:
 
@@ -163,13 +165,45 @@ try:
                  "VALUES ('cook','pay','* * * * *','tool','shop.place_order', now())")
     before = reached("place_order")
     fire, state, wakes = ev("pay")
-    arm("a spend bound by hand is denied for pulse and reaches nothing",
-        not wakes and reached("place_order") == before and "read-only" in state.get("last_error", ""), state)
+    arm("a spend bound by hand is denied for pulse, reaches nothing, and its agent is told once why",
+        reached("place_order") == before and "read-only" in state.get("last_error", "")
+        and len(wakes) == 1 and "can't run" in wakes[0]["body"], (state, wakes))
     conn.execute("INSERT INTO plugin_calls (caller, via, plugin, tool, call_hash, trigger) "
                  "VALUES ('agent:cook','pulse','shop','get_menu','h',%s)", (row("menu")["id"],))
     before = reached("get_menu")
     ev("menu")
     arm("an open call (running) skips the tick", reached("get_menu") == before)
+
+    print("T7 SLOW AND SILENT (abstractor-2 K1, K2)")
+    tset(name="slow", tool="shop.hang")
+    conn.execute("INSERT INTO triggers (agent, name, schedule, kind, check_src, next_fire) "
+                 "VALUES ('cook','w2','* * * * *','sql','SELECT 2 AS two', now())")
+    t0 = time.monotonic()
+    fire_s, st_s, wk_s = ev("slow")
+    fire_w, _, _ = ev("w2")
+    took = time.monotonic() - t0
+    arm("a hanging plugin holds the tick for its short timeout, not 30 s, and a sql watch on the same tick still fires",
+        took < 12 and bool(fire_w) and not wk_s, round(took, 1))
+    tool_trigger._spent[0] = tool_trigger.TICK_BUDGET
+    before = reached("get_menu")
+    until = time.monotonic() + 30
+    while not D.due({"schedule": None}, time.time(), tool_trigger.stats(conn, row("menu"), "shop", "get_menu"))[0]:
+        if time.monotonic() > until:
+            break
+        time.sleep(0.05)
+    conn.execute("DELETE FROM plugin_calls WHERE trigger=%s AND ms IS NULL", (row("menu")["id"],))
+    ev("menu")
+    arm("a tick whose tool budget is spent calls no more tools", reached("get_menu") == before)
+    tool_trigger._spent[0] = 0.0
+    moved = dict(entry, accepted=dict(entry["accepted"], pin="a-pin-the-owner-accepted-before"))
+    (plugins / "installed.json").write_text(json.dumps({"plugins": [moved]}))
+    fire, st, wk = ev("menu")
+    arm("a tool list that moved: one wake to the agent naming it, and one to seed for the owner's queue",
+        len(wk) == 2 and "can't run" in wk[0]["body"] and wk[1]["to_agent"] == "seed", wk)
+    conn.execute("UPDATE triggers SET state=%s WHERE agent='cook' AND name='menu'", (json.dumps(st),))
+    fire, st, wk = ev("menu")
+    arm("the same reason next tick is silent", not wk, wk)
+    (plugins / "installed.json").write_text(json.dumps({"plugins": [entry]}))
 
     print("T6 CORE")
     conn.execute("INSERT INTO triggers (agent, name, schedule, kind, check_src, next_fire) "

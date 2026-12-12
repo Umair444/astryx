@@ -251,7 +251,15 @@ already satisfies it): `kind IN (heartbeat, sql, python) ⇒ tool IS NULL AND ar
 `kind = 'tool' ⇒ tool IS NOT NULL, a <plugin>.<tool> name, never core.*, args an object`. The set of core trigger
 tools is therefore closed by construction: no row can reach a core tool through `tool`. `schedule` stays NOT NULL;
 a tool trigger with no schedule given is written as `* * * * *`, which is continuous at pulse's one-minute tick and
-still never faster than the latency bound.
+still never faster than the latency bound. One ordering still holds: pulse code from before this land raises `unknown kind` on a tool
+row, so no tool row may exist before this pulse runs. It holds because only the trigger tool and the `trigger` MCP
+schema, landing in the same commit, can write one. When goal 12238 adds `triggers_kind_known`, its list includes
+`tool`.
+
+A tool trigger's call has its own short timeout (5 s), and one tick spends at most 20 s on tool calls in all; past
+that, the rest wait for the next tick, so a hanging plugin can't make the org's guards late. A trigger that can't run
+(its plugin gone, a deny, a tool list that moved) wakes its agent once per new reason, in core's text; a moved tool
+list also reaches seed for the owner's queue.
 
 ## 7. Senses and channel inbound, `ingress`
 

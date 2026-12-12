@@ -20,6 +20,9 @@ from astryx.pulse import watch
 
 TOOL = re.compile(r"([a-z][a-z0-9-]{1,30}[a-z0-9])\.([a-z][a-z0-9_]{0,63})")
 CEILING = 8                       # the org's trigger calls in flight at once
+TIMEOUT = 5.0                     # a pulse call's own timeout, like the sql watch's: a slow plugin can't hold the tick
+TICK_BUDGET = 20.0                # seconds ALL tool calls of one tick may take; past it the rest wait for the next tick
+_spent = [0.0]                    # this tick's tool time (pulse is one process per tick, so it starts at zero)
 AVG_OF = 20                       # the latency average is over this many of the tool's last good calls
 
 
@@ -62,7 +65,7 @@ def stats(conn, t: dict, plugin: str, tool: str) -> dict:
             "running": running, "fails": fails, "in_flight": in_flight, "ceiling": CEILING}
 
 
-async def _call(dsn: str, t: dict, entry: dict, tool: str, args: dict, granted: set[str], sock) -> dict:
+async def _call(dsn: str, t: dict, entry: dict, tool: str, args: dict, granted: set[str], sock, timeout: float) -> dict:
     import asyncpg
     acc = entry.get("accepted") or {}
     conn = await asyncpg.connect(dsn)
@@ -70,24 +73,46 @@ async def _call(dsn: str, t: dict, entry: dict, tool: str, args: dict, granted: 
         return await G.run(conn, {"entity": f"agent:{t['agent']}", "agent": t["agent"], "via": "pulse"}, entry, tool,
                            args, where=G.transport(entry, sock), classes=acc.get("classes") or {},
                            pins={entry["id"]: acc.get("pin")} if acc.get("pin") else {}, grants=granted,
-                           trigger=t["id"])
+                           trigger=t["id"], timeout=timeout)
     finally:
         await conn.close()
 
 
+def _cant(t: dict, state: dict, why: str) -> tuple:
+    """A trigger that can't run says so ONCE per new reason (abstractor-2 K2): a dead trigger must not go quiet. A tool
+    list that moved since the owner accepted it is the owner's to accept, so seed (who keeps the owner's queue) hears
+    it too. The same reason next tick is silent."""
+    if state.get("last_error") == why:
+        return None, state, []
+    wakes = [{"from_agent": "pulse", "to_agent": t["agent"], "intent": "trigger", "thread": None,
+              "body": f"[trigger {t['name']}] can't run: {why}"}]
+    if "changed since the owner accepted" in why and t["agent"] != "seed":
+        wakes.append({"from_agent": "pulse", "to_agent": "seed", "intent": "trigger", "thread": None,
+                      "body": f"[trigger {t['agent']}/{t['name']}] waits on the owner: {why}. Put the plugin's diff in "
+                              "the owner's queue."})
+    return None, {**state, "last_error": why}, wakes
+
+
 def evaluate(t: dict, conn, *, dsn: str, entry: dict | None, granted: set[str], sock=None, now: datetime) -> tuple:
     """(fire, state, wakes) for a kind='tool' trigger. Never raises for the plugin's sake: a missing plugin, a deny,
-    an error are failures (no wake; the ledger and the backoff carry them)."""
+    an error are failures (the ledger and the backoff carry them); a NEW reason it can't run wakes its agent once."""
     state = dict(t.get("state") or {})
     plugin, tool = split(t["tool"])
     if entry is None or not entry.get("enabled", True):
-        return None, {**state, "last_error": f"plugin {plugin} isn't installed and on"}, []
+        return _cant(t, state, f"plugin {plugin} isn't installed and on")
+    left = TICK_BUDGET - _spent[0]
+    if left <= 0.5:
+        return None, state, []                       # this tick's tool time is spent: next tick (K1)
     ok, why = D.due({"schedule": None}, time.time(), stats(conn, t, plugin, tool))
     if not ok:
         return None, state, []
-    out = asyncio.run(_call(dsn, t, entry, tool, dict(t.get("args") or {}), granted, sock))
+    started = time.monotonic()
+    try:
+        out = asyncio.run(_call(dsn, t, entry, tool, dict(t.get("args") or {}), granted, sock, min(TIMEOUT, left)))
+    finally:
+        _spent[0] += time.monotonic() - started
     if out.get("do") != "call":
-        return None, {**state, "last_error": out.get("why", "")}, []
+        return _cant(t, state, out.get("why", "refused"))
     rows = D.rows_of(out.get("result"))
     if rows is None:
         return None, {**state, "last_error": "the tool answered with an error"}, []
