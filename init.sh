@@ -350,6 +350,23 @@ Environment=ASTRYX_HOME=$ORGH
 WantedBy=multi-user.target
 EOF
 
+  # the channel plugins' one host (bridges/channels.py): written once a channel plugin is installed and on
+  [ -n "$(ASTRYX_HOME=$ORGH venv/bin/python -m astryx.core.channels plugins 2>/dev/null)" ] && _uw astryx-channels service && cat > "$_UF" <<EOF
+[Unit]
+Description=astryx channels host — every channel plugin on the wire
+After=network.target docker.service
+[Service]
+WorkingDirectory=$PWD
+ExecStart=${UEXEC}$PWD/venv/bin/python -m bridges.channels
+Restart=always
+RestartSec=5
+User=$USER
+Environment=ASTRYX_HOME=$ORGH
+Environment=ASTRYX_CHANNELS_PORT=${_UP:-8486}
+[Install]
+WantedBy=multi-user.target
+EOF
+
   # the agents runtime (bridges/arun.py): written once the org holds a client token for an arun hub
   grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && _uw astryx-arun service && cat > "$_UF" <<EOF
 [Unit]

@@ -187,14 +187,14 @@ def wired(env: dict) -> list[str]:
     return [c.name for c in CHANNELS if (c.token_key or c.secret_key) and env.get(c.token_key or c.secret_key)]
 
 
-if __name__ == "__main__":       # shell's door to the table: `python -m astryx.core.channels wired [--env FILE]`
+if __name__ == "__main__":       # shell's door to the table: `python -m astryx.core.channels wired|plugins [--env FILE]`
     import argparse
     import sys
 
     from astryx import config, paths
     ap = argparse.ArgumentParser(prog="astryx.core.channels")
-    ap.add_argument("cmd", choices=["wired"])
+    ap.add_argument("cmd", choices=["wired", "plugins"])
     ap.add_argument("--env", default=str(paths.estate(__file__) / ".env"))
     a = ap.parse_args()
-    print("\n".join(wired(config.read_env(a.env))))
+    print("\n".join(wired(config.read_env(a.env)) if a.cmd == "wired" else [c.name for c in plugins()]))
     sys.exit(0)

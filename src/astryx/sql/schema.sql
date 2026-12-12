@@ -1728,7 +1728,7 @@ CREATE TABLE IF NOT EXISTS plugin_calls (
   id         bigserial,
   ts         timestamptz NOT NULL DEFAULT now(),
   caller     text NOT NULL,                       -- the entity: agent:x, member:y, person:z
-  via        text NOT NULL,                       -- the door: agent, card, pulse, sense
+  via        text NOT NULL,                       -- the door: agent, card, pulse, sense, channel
   plugin     text NOT NULL,
   tool       text NOT NULL,
   call_hash  text NOT NULL,                       -- decide.call_hash: the tool and its arguments, canonical

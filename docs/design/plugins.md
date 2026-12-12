@@ -304,6 +304,26 @@ progress bubbles, polls, file embeds. A channel plugin adds the `channel` block.
 `egress(row, routes, caps)` turns a pending wire row into those calls: the door check, the sender's signature, files
 and polls split out, a bubble edit when the channel can edit.
 
+**As built (step 6).** `astryx.plugins.channel` is the pure half: `parse` (a plugin's event: its kind, the chat, the
+account that wrote; a plugin never names a sender), `ingress`, `tally` (a vote), `chat_of`, `egress`, `result_of`.
+`bridges/channels.py` (unit `astryx-channels`, written by init once a channel plugin is installed) is the one host for
+every channel plugin; it moves bytes between those and the effects every chat bridge already shares (`common.py`: the
+route book, `identity_of`, `link_reply`, the doors, `wire_chat`, the receipt, `progress.py`'s bubble).
+
+- **The calls and their arguments**, the same on every channel: `send(chat, text)`, `send(chat, file={name, data})`,
+  `edit(chat, message_id, text)`, `unsend(chat, message_id)`, `typing(chat)`, `react(chat, message_id, emoji)`,
+  `poll(chat, question, options, multi)`; each answers `{"message_id"}` (`poll` also `{"poll_id"}`).
+- **Core's channel door.** The host calls through the gateway as `{entity: "core:channel", via: "channel",
+  channel_of: <plugin>}`. `admit` lets that door reach only its own channel's fixed calls, without an approval (the
+  wire's door already decided the reply may go); the pin, the declared-arguments check and the ledger still apply,
+  so a channel whose tools moved stops delivering and every send is a `plugin_calls` row.
+- **Inbound** is a POST of `/in` on `<the plugin's data folder>/inbound.sock` (a container sees `/data/inbound.sock`)
+  with the install's token. The socket names the plugin; the same token over the host's loopback port is refused.
+- Not yet: a hosted channel's inbound (it can't reach the socket; it will come through its sense, §7), and the home
+  channel's un-threaded doorbell (`installed.json`'s `home`), which lands with WhatsApp in step 7, the one channel that
+  carries it today. The host is about 230 lines against a target of 150: the receipt and the poll's loud failure are
+  kept whole rather than split out.
+
 **The observatory does not change.** The channel screen and the channels on the floor read the channel table, built
 from the built-in channels plus every installed channel plugin. A person sees the same screen whether WhatsApp is the
 old bridge or the plugin.

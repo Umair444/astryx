@@ -131,8 +131,9 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
           tree: dict) -> dict:
     """May this call happen now?
 
-    caller  {"entity": "agent:x" | "member:y" | "person:z", "agent": "x", "via": "agent" | "pulse" | "sense" | "card",
-             "card_of": the plugin whose card asked (the host knows the frame)}   from the transport, never an argument
+    caller  {"entity": "agent:x" | "member:y" | "person:z", "agent": "x", "via": "agent" | "pulse" | "sense" | "card" | "channel",
+             "card_of": the plugin whose card asked (the host knows the frame), "channel_of": the channel plugin
+             core's host is delivering for}   from the transport, never an argument
     tool    {"plugin", "name", "class", "hash", "args", "params", "money"?}  class from classes(); hash = pin() of
             what the server lists now; params = the argument names its pinned inputSchema declares; money = the
             tool's manifest `money` block (§8b)
@@ -150,10 +151,12 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
     if pins.get(p) is None or tool.get("hash") != pins[p]:
         return {"do": "deny", "code": "pin", "why": f"{p}'s tools changed since the owner accepted them: waiting on the owner"}
     via = caller.get("via")
-    if via not in ATTENDED + UNATTENDED:
+    if via not in ATTENDED + UNATTENDED + CORE:
         return {"do": "deny", "why": f"an unknown door ({via!r}) is denied"}
     if via == "card" and (not caller.get("card_of") or caller["card_of"] != p):
         return {"do": "deny", "why": "a card reaches only its own plugin's tools"}
+    if via == "channel" and (caller.get("channel_of") != p or name not in M.CHANNEL_TOOLS):
+        return {"do": "deny", "why": "core's channel host reaches only its own channel's fixed calls"}
     if via in UNATTENDED and cls != "readonly":
         return {"do": "deny", "why": f"no human is behind a {via} call, so it reaches only read-only tools; "
                                     f"{p}.{name} is {cls}"}
@@ -163,7 +166,7 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
     over = _over(caller.get("entity"), usage, tree)
     if over:
         return {"do": "deny", "why": over}
-    if cls == "readonly":
+    if cls == "readonly" or via == "channel":     # a channel's reply already passed the wire's door (§8)
         return {"do": "call", "why": ""}
     amt = money(tool.get("money"), tool.get("args") or {})
     if cls == "spend" and not tool.get("money"):
@@ -230,6 +233,7 @@ def covered(entity, covers, tree: dict) -> bool:
 
 ATTENDED = ("agent", "card")        # approvals reach a human: an agent's turn, a card's page (its own plugin only, §8b)
 UNATTENDED = ("pulse", "sense")     # no human is: read-only tools only; any other door is denied (fails closed)
+CORE = ("channel",)                 # core's channel host: its own channel's fixed calls only (§8), no approval asked
 
 
 def _ancestors(entity, tree: dict) -> list:

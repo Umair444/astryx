@@ -1239,6 +1239,7 @@ run "plugins: the pure decisions (manifest, plan, pin, admit, render, due, the c
 run "plugins: the gateway on a real MCP server and Postgres (single-use approvals, concurrent redeem, core's card, the ledger)" "$PY" tests/test_plugin_gateway.py
 run "plugins: tool triggers through pulse (the closed core set, wakes from plugin:<id>, failures back off, walls)" "$PY" tests/test_tool_trigger.py
 run "plugins: senses at the org's door (who answers in full, the ack fixtures, wakes from plugin:<id>, the rate) and a loopback-only senses server" "$PY" tests/test_plugin_sense.py
+run "plugins: channel plugins (inbound only over the plugin's own socket, a plugin never names the sender, core's channel door, replies signed and on the ledger, polls, a moved pin stops delivery)" "$PY" tests/test_plugin_channel.py
 if "$PY" -c 'import av' 2>/dev/null; then
   run "media in-process decode"        "$PY" src/astryx/core/media_probe.py
 else
