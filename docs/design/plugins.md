@@ -70,6 +70,7 @@ A design change that breaks a row is wrong. "Grade" says whether the wall is pre
 | U13 | **The public site** | one plugin, 10,000 orgs | one manifest, per-org install and secrets; hosted MCP, or arun's pooled sandbox per call; a connection plugin (WhatsApp) is one container per linked org, metered against that org |
 | U14 | **A member / an agent with a limit** | spends within its share | every call charged to the entity that caused it; refused past the limit, fails closed (§11) |
 | U15 | **This org on upgrade** | keeps working | today's servers, triggers, sensors and bridges keep running; nothing is removed until its plugin passes the old path's tests on a live org |
+| U17 | **Daraz / a wallet** | a branded payment confirmation for its customers | a card (§8b): their page, core's Approve; text and a link on WhatsApp |
 | U16 | **A hostile or careless plugin** | rug pull, flood, leak, injection | pinned hash; owner-classified effects; latency bound; plugin text never under a trusted name; secrets only in the gateway; the tier gate (§5) |
 
 ## 4. The manifest, and `plan`
@@ -116,7 +117,8 @@ server): binding such a tool to an unattended trigger is trust in the publisher,
 **triggers** and **senses** are templates the plugin offers; the org turns each on, and an agent can make its own from
 the plugin's read-only tools. `$setting.<key>` may be a whole argument value, nothing else.
 
-**skills** are markdown files in the plugin, loaded by agents granted it.
+**skills** are markdown files in the plugin, loaded by agents granted it. **cards** (`ui://` pages, §8b) are listed by
+the server like tools and pinned with them.
 
 **login**: `oauth`, `qr` (a pairing code, like WhatsApp), `key`, or `none`. The secret goes into the org's Keys vault.
 
@@ -235,6 +237,28 @@ and polls split out, a bubble edit when the channel can edit.
 **The observatory does not change.** The channel screen and the channels on the floor read the channel table, built
 from the built-in channels plus every installed channel plugin. A person sees the same screen whether WhatsApp is the
 old bridge or the plugin.
+
+## 8b. Cards: a plugin's own UI in the chat
+
+A tool can answer with a card as well as text: a payment confirmation, an order with the rider on a map, a receipt.
+This is MCP's own extension for UI (MCP Apps): the tool's result names a `ui://` resource, an HTML page the plugin
+serves, plus the data to draw. Nothing new is invented, and any MCP host that speaks MCP Apps draws the same card.
+
+- **Where it is drawn.** In the chat, beside the run that produced it, from the org's separate front origin
+  (public-astryx wall 4): a sandboxed frame under a content security policy. It can never read the session or call
+  the API as the person viewing it.
+- **What it may do.** Show. A card can ask for a tool call (a "Track order" button) through the host, and that call
+  goes through `admit` like any other. Calling a read-only tool needs no more than the button press.
+- **What it may never do.** Approve. When a card is about an effect (Daraz's "Pay Rs 4,500"), the Approve and
+  Decline buttons are core's, drawn outside the frame, and they write the approval row. The plugin's page can look
+  however Daraz wants, but it can't press its own Approve.
+- **On a channel.** WhatsApp and Telegram can't draw HTML. The card arrives as its text fallback (every card carries
+  one) plus a link to the same card on the org's front, and the approval comes as a poll or a reply.
+- **For an org's own customers.** When Daraz runs an org whose agents talk to Daraz's customers, the cards are how
+  those customers see a confirmation. It is the same card on the same front origin; the customer is a person on a
+  channel or the web chat, and core's approval is theirs to give for their own order.
+- **Pinned like tools.** The `ui://` pages are hashed into the plugin's pin (§4), so a card can't quietly change into
+  something else after the owner accepted it.
 
 ## 9. Logins and `light`
 
