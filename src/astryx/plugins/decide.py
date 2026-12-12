@@ -131,8 +131,8 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
           tree: dict) -> dict:
     """May this call happen now?
 
-    caller  {"entity": "agent:x" | "member:y" | "person:z", "agent": "x", "via": "agent" | "pulse" | "sense" | "card"}
-            from the transport, never an argument
+    caller  {"entity": "agent:x" | "member:y" | "person:z", "agent": "x", "via": "agent" | "pulse" | "sense" | "card",
+             "card_of": the plugin whose card asked (the host knows the frame)}   from the transport, never an argument
     tool    {"plugin", "name", "class", "hash", "args", "params", "money"?}  class from classes(); hash = pin() of
             what the server lists now; params = the argument names its pinned inputSchema declares; money = the
             tool's manifest `money` block (§8b)
@@ -152,6 +152,8 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
     via = caller.get("via")
     if via not in ATTENDED + UNATTENDED:
         return {"do": "deny", "why": f"an unknown door ({via!r}) is denied"}
+    if via == "card" and (not caller.get("card_of") or caller["card_of"] != p):
+        return {"do": "deny", "why": "a card reaches only its own plugin's tools"}
     if via in UNATTENDED and cls != "readonly":
         return {"do": "deny", "why": f"no human is behind a {via} call, so it reaches only read-only tools; "
                                     f"{p}.{name} is {cls}"}
@@ -223,7 +225,7 @@ def cover(covers) -> set:
     return set(covers or ()) - NEVER_COVER
 
 
-ATTENDED = ("agent", "card")        # a human is behind the call: the agent's turn, a person pressing a card's button
+ATTENDED = ("agent", "card")        # approvals reach a human: an agent's turn, a card's page (its own plugin only, §8b)
 UNATTENDED = ("pulse", "sense")     # no human is: read-only tools only; any other door is denied (fails closed)
 
 

@@ -156,7 +156,7 @@ org's services; on the public cog it is arun's gateway, with the same `admit`.
 
 - **the caller**, known from the transport and never from an argument (an agent's harness session, pulse acting for a
   trigger's agent, a sense acting for its agent, a person pressing a card's button);
-- **the door**: `agent` and `card` are attended (a human is behind the call); `pulse` and `sense` are unattended and
+- **the door**: `agent` and `card` are attended (their approvals reach a human); `pulse` and `sense` are unattended and
   reach only read-only tools; any other door is denied, so a new one fails closed until it is placed;
 - **grants**: the agent's `Grants:`, extended to plugins;
 - **pins**: the server's current tool list must hash to the pinned one, or nothing is called until the owner accepts
@@ -184,7 +184,10 @@ directly, or a hosted server with the login it can read. Such a call writes no l
 even detection. Detection needs a source the gateway doesn't feed: a container plugin's own call log (outside the
 agent's reach), or a hosted publisher's own history (its orders, its payments) read by a read-only tool. Steward
 reconciles both against the ledger, and a plugin call with no ledger row is a flag. The reconciler ships with the
-gateway. On the cog, agents can reach plugins only through the gateway, so there it is the wall.
+gateway. Its source must be one the agent can't edit: the publisher's history, or a log shipped off the container as it
+is written to a sink the org's uid can't write. A container's own log is not: an org user in the `docker` group can
+`docker exec` into it, which is root-equivalent. Where neither exists, local detection is best-effort, and the install
+screen says so. On the cog, agents can reach plugins only through the gateway, so there it is the wall.
 
 **How strong the rows are.** Approval and allowance rows are prevention on the cog, where agents hold no database
 connection. On a local org an agent at the org's uid with the DSN could insert either: detection there, like the
@@ -283,7 +286,10 @@ serves, plus the data to draw. Nothing new is invented, and any MCP host that sp
   the API as the person viewing it.
 - **What it may do.** Show. A card can ask for a tool call (a "Track order" button) through the host. That call is
   admitted as the **person viewing the card** (the front's signed session, with that person's role, grants and
-  limits), never as the agent that produced it. A viewer with no grant is denied, whatever the card asks for.
+  limits), never as the agent that produced it. A viewer with no grant is denied, whatever the card asks for. A card
+  asks only for **its own plugin's** tools: the host knows which frame asked and stamps it, so Daraz's card can't read
+  the person's bank balance and pass it to Daraz. A card's script can ask on load, with no gesture, so its reads are
+  the page's, not the person's; only its approvals reach the human.
 - **What it may never do.** Approve, or say what is being approved. When a card is about an effect (Daraz's "Pay
   Rs 4,500"), the Approve and Decline buttons are core's, drawn outside the frame, and their text is core's too. An
   effect tool names the arguments a human must see before approving (`shows` in its manifest entry: payee, amount,

@@ -177,12 +177,15 @@ arm("H1: a sense calling an effect is denied, even within an allowance",
     and do(caller=dict(AG, via="sense"), tool=dict(TL, **{"class": "send"}), law={"approved": [OK]})["do"] == "deny")
 arm("H1: a sense calling a read-only tool: called", do(caller=dict(AG, via="sense"), tool=RO)["do"] == "call")
 arm("H1: an unknown door is denied, even for a read-only tool", do(caller=dict(AG, via="federation"), tool=RO)["do"] == "deny")
-CUST = {"entity": "person:cust", "via": "card"}
+CUST = {"entity": "person:cust", "via": "card", "card_of": "foodpanda"}
 arm("H2: a card viewer outside the allowance's cover gets approve, not the owner's money",
     do(caller=CUST, grants=G, law={"allowance": {"left_minor": 10**9, "currency": "PKR", "covers": ["agents"]}},
        tree=dict(TREE, **{"person:cust": {"parent": None}}))["do"] == "approve")
 J = lambda covers, who: do(caller=who, law={"allowance": {"left_minor": 10**9, "currency": "PKR", "covers": covers}})["do"]  # noqa: E731
 MEM = {"entity": "member:m", "via": "agent"}
+arm("K1: a card asking for another plugin's tool is denied", do(caller=dict(CUST, card_of="daraz"), tool=RO)["do"] == "deny")
+arm("K1: a card asking for its own plugin's read: called", do(caller=CUST, tool=RO)["do"] == "call")
+arm("K1: a card call with no card_of is denied", do(caller={"entity": "person:cust", "via": "card"}, tool=RO)["do"] == "deny")
 arm("J1: covers ['agents']: an agent spends it; a member and a card customer get approve",
     J(["agents"], AG) == "call" and J(["agents"], MEM) == "approve" and J(["agents"], CUST) == "approve")
 arm("J1: covers ['org'] or ['members'] covers no one, so no member or customer reaches the owner's money",
