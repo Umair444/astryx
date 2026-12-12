@@ -574,6 +574,50 @@ def reach(caps_raw, status: str, req_to: str, req_intent: str):
     return to_agent, intent, rate, intent_ok
 
 
+# ------------------------------------------------------------------ senses (docs/design/plugins.md §7)
+# A plugin's sense: the world calls the org's door at /s/<install id>/<sense>; the plugin's tool answers through the
+# plugin gateway (admit as via=sense: read-only tools only), and a wake is one wire row from plugin:<id>. The org's own
+# sensors/<agent>/*.py hold the DSN and are never served here: they stay on the loopback senses server.
+SENSE_BODY_MAX = 64 * 1024
+
+
+async def sense_call(ctx: Ctx, install: str, sense: str, request: Request) -> Response:
+    from astryx.plugins import sense as S
+    from astryx.pulse import tool_trigger
+    ok, ctx.rates[("sense", install)] = S.rate(ctx.rates.get(("sense", install)), time.monotonic())
+    if not ok:
+        return Response(status_code=429)
+    raw = await request.body()
+    if len(raw) > SENSE_BODY_MAX:
+        return Response(status_code=413)
+    plugins, agents = ctx.home / "plugins", ctx.home / "agents"
+
+    def tier_of(agent: str) -> bool:
+        try:
+            from astryx.security import release
+            return bool(release.label_of(agent, agents))
+        except Exception:  # noqa: BLE001 — unreadable label: treat as tier (fail closed: acknowledge only)
+            return True
+    async with ctx.pool.acquire() as conn:
+        status, body = await S.handle(conn, install, sense, request.method, dict(request.query_params),
+                                      raw.decode("utf-8", "replace"), store_base=plugins,
+                                      granted_of=lambda a: tool_trigger.grants(a, agents), tier_of=tier_of,
+                                      sock_of=lambda pid: plugins / pid / "run" / "plugin.sock")
+    return Response(json.dumps(body), status, media_type="application/json")
+
+
+@app.api_route("/s/{install}/{sense}", methods=["GET", "POST"])
+async def sense_door(install: str, sense: str, request: Request):
+    ctx = root()
+    return await sense_call(ctx, install, sense, request) if ctx and ctx.pool else Response(status_code=404)
+
+
+@app.api_route("/o/{name}/s/{install}/{sense}", methods=["GET", "POST"])
+async def sense_at(name: str, install: str, sense: str, request: Request):
+    ctx = at(name)
+    return await sense_call(ctx, install, sense, request) if ctx and ctx.pool else Response(status_code=404)
+
+
 @app.post("/astryx/inbox")
 async def inbox_door(request: Request):
     try:

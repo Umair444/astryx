@@ -39,6 +39,14 @@ def slow_order(payee: str, amount: int, order: str) -> str:
 
 
 @mcp.tool()
+def rider_near(method: str, query: dict, body: str) -> dict:
+    """A sense: the platform says how far the rider is; it wakes the order's agent only under 1 km."""
+    km = float(query.get("km", 9))
+    _log("rider_near", km=km)
+    return {"answer": {"km": km, "eta_min": round(km * 3)}, "wake": f"rider {km} km away" if km < 1 else None}
+
+
+@mcp.tool()
 async def hang() -> str:
     """Never answers in time (a slow platform)."""
     import asyncio

@@ -1789,6 +1789,21 @@ CREATE TABLE IF NOT EXISTS plugin_allowances (
   CONSTRAINT plugin_allowances_covers CHECK (NOT covers && ARRAY['org', 'members'])
 );
 
+-- a sense the org turned on (docs/design/plugins.md §7): its URL is <door>/s/<install>/<sense>, the install id random and
+-- unguessable, never a name. `answers`: the owner let a channel or tier-granted plugin's sense answer in full.
+CREATE TABLE IF NOT EXISTS plugin_senses (
+  tenant   text NOT NULL DEFAULT 'astryx',
+  install  text NOT NULL CHECK (length(install) >= 20),
+  sense    text NOT NULL,
+  plugin   text NOT NULL,
+  tool     text NOT NULL,
+  agent    text NOT NULL,                         -- who wakes when the plugin says a threshold crossed
+  answers  boolean NOT NULL DEFAULT false,
+  set_by   text NOT NULL,
+  created  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT plugin_senses_pkey PRIMARY KEY (tenant, install, sense)
+);
+
 -- ── ROW-LEVEL SECURITY (cog-rls slice 3, RLS.md §2). LAST-but-one: it covers every table above. ─────────────────────
 -- Every table with a `tenant` column in the core schemas (partitions included: a partition queried directly does not
 -- inherit its parent's policies, so ear_day secures each new day too) is ENABLEd and FORCEd (the owner obeys it as
