@@ -188,6 +188,10 @@ arm("a money block with minor_units 9 is refused",
 arm("a valid money block passes", M.validate(with_(FP, tools=dict(FP["tools"], place_order={
     "effect": "spend", "shows": ["amount"], "money": MONEY}))) == [])
 
+arm("a spend with no money block carries core's own warning line first",
+    D.render({k: v for k, v in TL.items() if k != "money"})[0][0] == "unverified")
+arm("a money spend carries no warning", "unverified" not in dict(D.render(TL)))
+
 print("D6 LIGHT")
 arm("never used: unknown", D.light([]) == "unknown")
 arm("last call ok: ok", D.light([{"ok": True}, {"ok": False, "status": 401}]) == "ok")
@@ -213,6 +217,37 @@ rows, why = C.table(C.BUILTIN, [ent(with_(M.normalize(ECHO), id="other", channel
 arm("a plugin on a built-in's prefix adds nothing, and says so", len(rows) == len(C.BUILTIN) and "canvas" in why[0])
 rows, why = C.table(C.BUILTIN, [ent(with_(ECHO, id="X"))])
 arm("an invalid manifest adds nothing, and says so", len(rows) == len(C.BUILTIN) and why)
+
+print("D8 DUE")
+NOW = 1_000_000.0
+arm("a scheduled trigger before its time: not due", not D.due({"schedule": "0 9 * * *", "next_fire": NOW + 5}, NOW, {})[0])
+arm("a scheduled trigger at its time: due", D.due({"schedule": "0 9 * * *", "next_fire": NOW}, NOW, {})[0])
+arm("no schedule: continuous", D.due({}, NOW, {})[0])
+arm("no overlap: a running call skips the tick", not D.due({}, NOW, {"running": True})[0])
+arm("the latency bound: a 20 s tool, 60 s after its last start, waits (4 × 20 = 80 s)",
+    not D.due({}, NOW, {"avg_ms": 20000, "last_start": NOW - 60})[0])
+arm("... and 81 s after, it's due", D.due({}, NOW, {"avg_ms": 20000, "last_start": NOW - 81})[0])
+arm("the bound beats a tight cron", not D.due({"schedule": "* * * * *", "next_fire": NOW - 1}, NOW,
+                                              {"avg_ms": 30000, "last_start": NOW - 61})[0])
+arm("the org's ceiling holds the tick", not D.due({}, NOW, {"in_flight": 8, "ceiling": 8})[0])
+arm("backoff: 3 failures wait 4 min", not D.due({}, NOW, {"fails": 3, "last_start": NOW - 200})[0]
+    and D.due({}, NOW, {"fails": 3, "last_start": NOW - 241})[0])
+arm("backoff tops out at an hour", D.due({}, NOW, {"fails": 40, "last_start": NOW - 3601})[0])
+
+print("D9 ROWS")
+arm("nothing is no rows", D.rows_of(None) == [] and D.rows_of("  ") == [] and D.rows_of([]) == [] and D.rows_of({}) == [])
+arm("MCP text content: one row per non-empty text",
+    D.rows_of({"content": [{"type": "text", "text": "rider 2 min away"}, {"type": "text", "text": " "}]}) == ["rider 2 min away"])
+arm("structured content wins", D.rows_of({"structuredContent": [{"id": 1}], "content": [{"type": "text", "text": "x"}]})
+    == [{"id": 1}])
+arm("rows as they are", D.rows_of({"rows": [[1, "a"]]}) == [[1, "a"]])
+from astryx.pulse import watch as W  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+s1 = W.step(D.rows_of({"content": [{"type": "text", "text": "price 999"}]}), False, "new", {}, now=datetime.now(timezone.utc))
+s2 = W.step(D.rows_of({"content": [{"type": "text", "text": "price 999"}]}), False, "new", s1.accepted,
+            now=datetime.now(timezone.utc))
+arm("a tool's result folds through pulse's own watch: new news wakes once, the same news doesn't",
+    s1.body and not s2.body)
 
 print(f"{'FAIL' if FAILS else 'PASS'}: {len(FAILS)} failed")
 sys.exit(1 if FAILS else 0)

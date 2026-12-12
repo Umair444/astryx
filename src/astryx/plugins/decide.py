@@ -5,6 +5,9 @@
     classes(manifest, owner, origin)           -> {tool: readonly | send | spend | delete | ask}            §4
     admit(caller, tool, grants, pins, law, usage, tree)  -> {"do": call | approve | deny, "why": …}         §5
     light(recent_calls)                        -> ok | relogin | limited | unknown                          §9
+    due(trigger, now, stats)                   -> (bool, why)                                               §6
+    rows_of(result)                            -> [rows] a tool's result as the rows pulse's watch folds     §6
+                                                  (wake = astryx.pulse.watch.step over them: one fold for SQL and tools)
 
 No I/O, no clock, no globals: the caller reads the rows, these decide, the caller acts. Dicts in, dicts out, so a
 test is a literal and a log line is the decision itself."""
@@ -176,7 +179,8 @@ def render(tool: dict) -> list[tuple[str, str]]:
     lead = [a for a in (spec.get("amount"), spec.get("payee")) if amt and a in args]
     first = [a for a in (tool.get("shows") or []) if a in args and a not in lead]
     rest = sorted(a for a in args if a not in lead and a not in first)
-    out = []
+    out = [] if amt or tool.get("class") != "spend" else [
+        ("unverified", "this plugin declares no amount: core can't verify what this spends")]
     for a in lead + first + rest:
         if amt and a == spec.get("amount"):
             mu = int(spec.get("minor_units", 0))
@@ -222,3 +226,52 @@ def light(recent_calls: list[dict]) -> str:
         if c.get("status") == 429 or c.get("state") == "limited":
             return "limited"
     return "unknown"
+
+
+# ------------------------------------------------------------------------------------------------------------- due
+K = 4                     # a trigger never fires faster than K × its tool's measured average latency (the owner's rule)
+BACKOFF_MAX = 3600        # seconds: repeated failures double the wait, up to an hour; a trigger is never deleted
+
+
+def due(trigger: dict, now: float, stats: dict) -> tuple[bool, str]:
+    """Should pulse call this trigger's tool now? (§6) Times are epoch seconds.
+
+    trigger  {"schedule": cron | None, "next_fire": epoch | None}   a schedule's due time is pulse's cron claim
+    stats    {"avg_ms": the gateway's moving average | None, "last_start": epoch | None, "running": bool,
+              "fails": consecutive failures, "in_flight": the org's trigger calls running, "ceiling": the org's cap}"""
+    if stats.get("running"):
+        return False, "its last call is still running"
+    if int(stats.get("in_flight", 0)) >= int(stats.get("ceiling", 1 << 30)):
+        return False, "the org's trigger calls in flight are at its ceiling"
+    last = stats.get("last_start")
+    fails = int(stats.get("fails", 0))
+    if fails and last is not None and now < last + min(60 * 2 ** (fails - 1), BACKOFF_MAX):
+        return False, f"backing off after {fails} failures"
+    avg = stats.get("avg_ms")
+    if avg and last is not None and now < last + K * avg / 1000:
+        return False, f"its tool takes {avg / 1000:.1f}s; it fires at most every {K * avg / 1000:.0f}s"
+    if trigger.get("schedule"):
+        nf = trigger.get("next_fire")
+        return (nf is not None and now >= nf), "" if nf is not None and now >= nf else "not yet"
+    return True, ""
+
+
+def rows_of(result) -> list:
+    """A tool's result as the rows a watch folds: structured rows as they are; a dict with "rows"; MCP text content as
+    one row per non-empty text; nothing for an empty result. Empty = no wake, as for an empty SQL result."""
+    if result is None:
+        return []
+    if isinstance(result, dict):
+        if isinstance(result.get("structuredContent"), (list, dict)):
+            return rows_of(result["structuredContent"])
+        if isinstance(result.get("rows"), list):
+            return list(result["rows"])
+        if isinstance(result.get("content"), list):
+            return [c["text"] for c in result["content"]
+                    if isinstance(c, dict) and c.get("type") == "text" and str(c.get("text", "")).strip()]
+        return [result] if result else []
+    if isinstance(result, list):
+        return [r for r in result if r not in (None, "", [], {})]
+    if isinstance(result, str):
+        return [result] if result.strip() else []
+    return [result]
