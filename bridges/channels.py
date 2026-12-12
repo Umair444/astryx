@@ -46,15 +46,19 @@ class Lane:
         self.entry, self.ch, self.name, self.book = entry, ch, ch.name, Book(ch.name)
         self.token = store.token_of(ch.name, base)
         self.where = G.transport(entry, runtime.sock_of(entry, base))
-        self.inbound_sock = None if self.where.get("uds") is None else runtime.data_dir(entry["id"], base) / "inbound.sock"
+        self.inbound_sock = None if self.where.get("uds") is None else Path(runtime.inbound_of(entry, base))
+        self.down = ""                             # why its inbound isn't served ("" = it is)
         self.classes, self.pins = acc.get("classes") or {}, ({entry["id"]: acc["pin"]} if acc.get("pin") else {})
         self.bold = M.MARKUPS.get(ch.markup, "")
         self.progress = (Progress(lambda: pool, post=self._post, edit=self._edit, finish=self._finish,
-                                  typing=(lambda chat: self.call("typing", {"chat": chat})) if "typing" in ch.caps else None)
+                                  typing=self.typing if "typing" in ch.caps else None,
+                                  edit_window=ch.edit_window or None, finish_keeps=ch.tombstones)
                          if "edit" in ch.caps else None)
+        self.home, self.skipped = store.home(base) == entry["id"], set()
         self.claim = (f"((to_agent='owner' OR to_agent LIKE '{ch.person}-%') AND (thread LIKE '{ch.thread}:%' OR to_agent "
                       f"LIKE '{ch.person}-%')) OR {address.reaches_sql(ch.name)} OR (to_agent='owner' AND thread LIKE "
-                      f"'tier-%' AND delivery->'release'->>'channel' = '{ch.name}')")
+                      f"'tier-%' AND delivery->'release'->>'channel' = '{ch.name}')"
+                      + (" OR (to_agent='owner' AND (thread IS NULL OR thread LIKE 't-%'))" if self.home else ""))
 
     def sign(self, agent: str, text: str, chat: str) -> str:
         return signed(agent, text, self.book.routes().chat(chat), self.bold)
@@ -76,8 +80,16 @@ class Lane:
         await self.call("edit", {"chat": chat, "message_id": ph, "text": self.sign(agent, line, chat)})
 
     async def _finish(self, agent, chat, ph, steps):
-        if "unsend" in self.ch.caps:
+        if self.ch.tombstones:                     # an unsend would leave "this message was deleted": one true line
+            await self._edit(agent, chat, ph, f"✓ finished · {steps} step{'s' if steps != 1 else ''}")
+        elif "unsend" in self.ch.caps:
             await self.call("unsend", {"chat": chat, "message_id": ph})
+
+    async def typing(self, chat):
+        try:
+            await self.call("typing", {"chat": chat})
+        except PluginError:
+            pass                                   # cosmetic: never fails a message
 
     async def note(self, chat: str, line: str) -> None:
         try:
@@ -92,9 +104,24 @@ class Lane:
             if (stamped := await door_open(pool, row, self.name, self.book.routes())) is None:
                 return
             chat = str(stamped[0]["chat"])
-        elif (chat := C.chat_of(dict(row), self.ch)) is None or not await door_org_ok(pool, row, self.name,
-                                                                                    self.book.routes(), chat):
-            return
+        else:
+            kind, chat = C.target(dict(row), self.ch, self.home)
+            if kind == "doorbell":                 # the owner's own: the sender's home route, else seed's; never a guess
+                rt = self.book.routes()
+                chat = (route := rt.doorbell(row["from_agent"]) or rt.doorbell("seed")) and str(route["chat"])
+                kind = "chat" if chat else "skip"
+            if kind == "refuse":
+                await pool.execute("UPDATE messages SET status='dead', delivered_at=now(), delivery=$2 WHERE id=$1",
+                                   row["id"], json.dumps({"ok": False, "handle": f"{self.name}:?", "message_id": None,
+                                                          "rendered": None, "error": chat}))
+                return
+            if kind == "skip":                     # left pending for its own consumer; said once
+                if row["id"] not in self.skipped:
+                    self.skipped.add(row["id"])
+                    print(f"{self.name}: msg {row['id']} names no {self.name} chat: left for its surface", flush=True)
+                return
+            if not await door_org_ok(pool, row, self.name, self.book.routes(), chat):
+                return
         agent, route, out = row["from_agent"], self.book.routes().chat(chat), Outcome()
         text, files = split_files(stamped[1] if stamped else row["body"])
         text, polls = split_polls(text, max_options=12)
@@ -163,7 +190,9 @@ class Lane:
             return {"ok": True, "dropped": d["why"]}
         if d["do"] == "reaction":
             agent, snippet = await reacted_message(pool, d["thread"], d["message_id"])
-            await reaction_signal(pool, self.name, d["thread"], who, d["emoji"], agent or route["agent"], snippet)
+            if agent is None:
+                return {"ok": True, "dropped": "not on an agent's message"}
+            await reaction_signal(pool, self.name, d["thread"], who, d["emoji"], agent, snippet)
             return {"ok": True}
         await renew(pool, route)
         if await link_reply(pool, self.name, route, ev["uid"], d["said"]):
@@ -179,6 +208,8 @@ class Lane:
         if live_steps_ok(route) and self.progress is not None:   # never on a tiered route (its second egress)
             for agent in agents:
                 self.progress.open(agent, ev["chat"], d["thread"])
+            if "typing" in self.ch.caps:
+                asyncio.get_running_loop().create_task(self.typing(ev["chat"]))
         return {"ok": True, "agents": agents}
 
     async def media(self, m: dict) -> str:
@@ -204,7 +235,8 @@ app = FastAPI()
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "channels": sorted(ln.name for ln in ALL)}
+    down = {ln.name: ln.down for ln in ALL if ln.down}
+    return {"ok": not down, "channels": sorted(ln.name for ln in ALL), "down": down}
 
 
 @app.post("/in")
@@ -236,13 +268,33 @@ async def main() -> None:
         await ln.book.refresh(pool)
         asyncio.create_task(ln.book.follow(pool))
         asyncio.create_task(listen(DSN, ln.claim, ln.deliver, ln.progress.on_step if ln.progress else _no_step))
-        if ln.inbound_sock is not None:
-            ln.inbound_sock.unlink(missing_ok=True)
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            s.bind(str(ln.inbound_sock))
-            socks.append(s)
-            LANES[str(ln.inbound_sock)] = ln
+    socks += inbound_sockets(ALL)
     await uvicorn.Server(uvicorn.Config(app, log_level="warning")).serve(sockets=socks)
+
+
+def inbound_sockets(lanes_: list[Lane]) -> list[socket.socket]:
+    """Each lane's inbound socket, bound in its own try: one lane's broken path is that lane down, loudly, and never
+    the host down for every channel (abstractor-1 Y2)."""
+    out = []
+    for ln in lanes_:
+        if ln.inbound_sock is None:
+            continue
+        try:
+            out.append(bind(ln.inbound_sock))
+            LANES[str(ln.inbound_sock)] = ln
+        except OSError as e:
+            ln.down = f"its inbound socket didn't bind ({type(e).__name__}: {e})"
+            print(f"channels: ALARM {ln.name}: {ln.down}; its replies still go out", flush=True)
+    return out
+
+
+def bind(path: Path) -> socket.socket:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_socket() or path.is_symlink():
+        path.unlink()
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.bind(str(path))
+    return s
 
 
 async def _no_step(ev) -> None:

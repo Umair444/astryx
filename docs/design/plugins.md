@@ -317,12 +317,28 @@ route book, `identity_of`, `link_reply`, the doors, `wire_chat`, the receipt, `p
   channel_of: <plugin>}`. `admit` lets that door reach only its own channel's fixed calls, without an approval (the
   wire's door already decided the reply may go); the pin, the declared-arguments check and the ledger still apply,
   so a channel whose tools moved stops delivering and every send is a `plugin_calls` row.
-- **Inbound** is a POST of `/in` on `<the plugin's data folder>/inbound.sock` (a container sees `/data/inbound.sock`)
-  with the install's token. The socket names the plugin; the same token over the host's loopback port is refused.
-- Not yet: a hosted channel's inbound (it can't reach the socket; it will come through its sense, §7), and the home
-  channel's un-threaded doorbell (`installed.json`'s `home`), which lands with WhatsApp in step 7, the one channel that
-  carries it today. The host is about 230 lines against a target of 150: the receipt and the poll's loud failure are
-  kept whole rather than split out.
+- **Inbound** is a POST of `/in` on `<plugins>/<id>/core/inbound.sock`, core's own folder (a container sees it
+  read-only at `/astryx/inbound.sock`: it can connect, never replace the socket), with the install's token. The socket
+  names the plugin; the same token over the host's loopback port is refused. Each lane binds its socket in its own try:
+  a broken path is that lane down, loudly, on `/health`, never the host down for every channel. The socket-to-plugin
+  binding is prevention for a container; a process plugin runs at the org's uid and can reach any lane's socket and
+  token, so for it this is detection-grade, as §5 grades it.
+- **Prefixes.** A channel plugin takes no prefix a channel row holds and none of the wire's own (`manifest.WIRE_OWN`:
+  obs, chat, room, arun, tier, plan, each with the module that mints it). The oracle checks each minter still mints
+  its prefix, and that every 2-4 letter prefix on the live wire is a channel's or the wire's own.
+- **Where a row goes** (`target`): its thread's chat, else its person's (un-threaded or an auto-minted `t-`); a chat id
+  that fits neither of the channel's shapes is refused, the row dead with the reason (2026-07-25: a name reached a
+  stranger); a named thread of another surface is left pending; the HOME channel alone rings the owner's doorbell
+  (un-threaded or `t-` rows to the owner: the sender's home route, else seed's, never a guess).
+- **Inbound rules** beyond §7: a mention-only route (`"wake": "tagged"`) takes only what the plugin marks `addressed`
+  (it tags our account or replies to ours), decided before any media is fetched; a reaction is the owner's signal only,
+  on a message an agent sent. As in the built-in bridges, a vote has no closed-chat check, and a stranger writing on a
+  closed connection still renews it.
+- **Channel fields** for the platform's quirks: `edit_window` (seconds a message stays editable: the bubble is posted
+  anew before it ages out) and `tombstones` (an unsend leaves a trace, so a finished bubble is closed with one line).
+- Not yet: a hosted channel's inbound (it can't reach the socket; it will come through its sense, §7). The host is
+  about 290 lines against a target of 150: the receipt, the doorbell and the poll's loud failure are kept whole rather
+  than split out.
 
 **The observatory does not change.** The channel screen and the channels on the floor read the channel table, built
 from the built-in channels plus every installed channel plugin. A person sees the same screen whether WhatsApp is the

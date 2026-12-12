@@ -3,6 +3,7 @@
     <plugins>/<id>/code/          its code: a git clone at a pinned commit, an unpacked package, or a sideloaded folder
     <plugins>/<id>/data/          its own storage (a container's only writable mount)
     <plugins>/<id>/run/plugin.sock   where a process plugin serves MCP;  <plugins>/<id>/data/plugin.sock for a container
+    <plugins>/<id>/core/inbound.sock where core takes the plugin's inbound (a container: /astryx, read-only)
 
 A hosted plugin (mcp.url) has none of these: nothing of its publisher's runs here.
 
@@ -31,6 +32,16 @@ def code_dir(pid: str, base: Path | None = None) -> Path:
 
 def data_dir(pid: str, base: Path | None = None) -> Path:
     return (base or store.root()) / pid / "data"
+
+
+def core_dir(pid: str, base: Path | None = None) -> Path:
+    """Core's own folder for a plugin: where core serves its inbound socket. A container sees it read-only at /astryx
+    (it can connect, never replace the socket), so a plugin can't break the host for every channel (abstractor-1 Y2)."""
+    return (base or store.root()) / pid / "core"
+
+
+def inbound_of(entry: dict, base: Path | None = None, container: bool = False) -> str:
+    return "/astryx/inbound.sock" if container else str(core_dir(entry["id"], base) / "inbound.sock")
 
 
 def sock_of(entry: dict, base: Path | None = None) -> Path | None:
@@ -84,7 +95,7 @@ def run_argv(org: str, entry: dict, base: Path | None = None, uid: str = "", env
             "--user", uid or f"{os.getuid()}:{os.getgid()}",
             "--read-only", "--tmpfs", "/tmp:rw,size=64m", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--memory", c.get("memory") or CONTAINER_MEMORY, "--cpus", str(c.get("cpus") or CONTAINER_CPUS),
-            "--pids-limit", str(PIDS), "-v", f"{data_dir(pid, base)}:/data",
+            "--pids-limit", str(PIDS), "-v", f"{data_dir(pid, base)}:/data", "-v", f"{core_dir(pid, base)}:/astryx:ro",
             "--env-file", env_file, image_tag(entry)]
 
 
@@ -94,10 +105,11 @@ def env_of(entry: dict, base: Path | None = None, container: bool = False) -> di
     b, pid = base or store.root(), entry["id"]
     if container:
         return {"ASTRYX_PLUGIN_ID": pid, "ASTRYX_PLUGIN_TOKEN": store.token_of(pid, b), "ASTRYX_PLUGIN_DATA": "/data",
-                "ASTRYX_PLUGIN_SOCKET": "/data/plugin.sock"}
+                "ASTRYX_PLUGIN_SOCKET": "/data/plugin.sock", "ASTRYX_PLUGIN_INBOUND": inbound_of(entry, b, True)}
     return {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": str(data_dir(pid, b)),
             "ASTRYX_PLUGIN_ID": pid, "ASTRYX_PLUGIN_TOKEN": store.token_of(pid, b),
-            "ASTRYX_PLUGIN_DATA": str(data_dir(pid, b)), "ASTRYX_PLUGIN_SOCKET": str(sock_of(entry, b))}
+            "ASTRYX_PLUGIN_DATA": str(data_dir(pid, b)), "ASTRYX_PLUGIN_SOCKET": str(sock_of(entry, b)),
+            "ASTRYX_PLUGIN_INBOUND": inbound_of(entry, b)}
 
 
 # ------------------------------------------------------------------------------------------------------------ effects
@@ -112,6 +124,7 @@ def container_up(org: str, entry: dict, base: Path | None = None) -> str:
     import tempfile
     b = base or store.root()
     data_dir(entry["id"], b).mkdir(parents=True, exist_ok=True)
+    core_dir(entry["id"], b).mkdir(parents=True, exist_ok=True)
     if _run(["docker", "network", "inspect", network_name(org)]).returncode != 0:
         _run(["docker", "network", "create", "--label", f"astryx.org={org}", network_name(org)], check=True)
     _run(["docker", "rm", "-f", container_name(org, entry["id"])])

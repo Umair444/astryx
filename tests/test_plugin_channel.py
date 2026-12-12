@@ -66,7 +66,11 @@ d = C.ingress(ev, ECHO, {"agent": "cook", "open": False}, "owner")
 arm("the owner is never closed and never labelled", not d["closed"] and d["label"] == "", d)
 arm("an open chat lets a stranger in", not C.ingress(ev, ECHO, {"agent": "cook", "open": True}, "ec-ann1")["closed"])
 re_ = ok({"event": "reaction", "chat": "u-ann", "sender": {"id": "ann1"}, "emoji": "👍", "message_id": "m1"})
-arm("a reaction on a closed chat drops", C.ingress(re_, ECHO, {"agent": "cook"}, "ec-ann1")["do"] == "drop")
+arm("a stranger's reaction drops, even on an open chat", C.ingress(re_, ECHO, {"agent": "cook", "open": True}, "ec-ann1")["do"] == "drop")
+q = {**ev, "chat": "g-team"}
+arm("a mention-only route drops what isn't addressed to us", C.ingress(q, ECHO, {"agent": "cook", "open": True, "wake": "tagged"}, "owner")["do"] == "drop")
+arm("... and lets in what is", C.ingress({**q, "addressed": True}, ECHO, {"agent": "cook", "open": True, "wake": "tagged"}, "owner")["do"] == "message")
+arm("only a literal true is addressed", ok({"event": "message", "chat": "g", "sender": {"id": "a"}, "text": "x", "addressed": "yes"})["addressed"] is False)
 arm("a reaction from the owner passes", C.ingress(re_, ECHO, {"agent": "cook"}, "owner")["do"] == "reaction")
 arm("a cleared reaction drops", C.ingress({**re_, "emoji": ""}, ECHO, {"agent": "cook"}, "owner")["do"] == "drop")
 arm("an empty message drops", C.ingress({**ev, "text": ""}, ECHO, {"agent": "cook"}, "owner")["do"] == "drop")
@@ -83,10 +87,18 @@ arm("an empty selection retracts", C.tally(POLL, ECHO, "bob", "Bob", [], "now")[
 arm("another channel's poll drops", C.tally({**POLL, "chat": "wa:1@g.us"}, ECHO, "a", "A", [0], "now")["do"] == "drop")
 
 print("C4 EGRESS")
-arm("chat_of: its thread, then its person, else not this channel's",
-    C.chat_of({"thread": "ec:g-1", "to_agent": "owner"}, ECHO) == "g-1"
-    and C.chat_of({"thread": None, "to_agent": "ec-u-ann"}, ECHO) == "u-ann"
-    and C.chat_of({"thread": "wa:1@g.us", "to_agent": "wa-1"}, ECHO) is None)
+T = lambda row, home=False: C.target(row, ECHO, home)  # noqa: E731
+arm("target: its thread's chat", T({"thread": "ec:g-1", "to_agent": "owner"}) == ("chat", "g-1"))
+arm("target: its person's chat, un-threaded or on an auto-minted t- thread",
+    T({"thread": None, "to_agent": "ec-u-ann"}) == ("chat", "u-ann") and T({"thread": "t-9", "to_agent": "ec-u-ann"}) == ("chat", "u-ann"))
+arm("target: a person of ours on another surface's thread is that surface's", T({"thread": "wa:1@g.us", "to_agent": "ec-u-ann"})[0] == "skip")
+arm("target: a chat id of neither shape is refused, never handed to the platform",
+    T({"thread": "ec:owner", "to_agent": "owner"})[0] == "refuse" and T({"thread": "ec:u-ann; x", "to_agent": "owner"})[0] == "refuse")
+arm("target: the owner's un-threaded row rings the HOME channel's doorbell only",
+    T({"thread": None, "to_agent": "owner"}, True) == ("doorbell", None) and T({"thread": "t-1", "to_agent": "owner"}, True)[0] == "doorbell"
+    and T({"thread": None, "to_agent": "owner"})[0] == "skip")
+arm("target: a named internal thread is never guessed onto a chat, home or not",
+    T({"thread": "memory-proposals", "to_agent": "owner"}, True)[0] == "skip" and T({"thread": "obs:estate-1", "to_agent": "owner"}, True)[0] == "skip")
 sign = lambda line: "~cook\n" + line  # noqa: E731
 st = C.egress("hello", [], [], ECHO, "u-ann", "m5", sign)
 arm("a reply edits the bubble, falling back to a send", st[0]["call"] == "edit" and st[0]["args"]["message_id"] == "m5"
@@ -105,6 +117,22 @@ arm("result_of reads structured and text answers", C.result_of({"structuredConte
     and C.result_of({"content": [{"type": "text", "text": '{"poll_id": "p"}'}]}) == {"poll_id": "p"}
     and C.result_of({"content": [{"type": "text", "text": "ok"}]}) == {})
 
+good = {**man0} if (man0 := json.loads((REPO / "tests/fixtures/plugins/echo/astryx-plugin.json").read_text())) else {}
+bad = lambda **kw: M.validate({**good, "channel": {**good["channel"], **kw}})  # noqa: E731
+arm("edit_window: whole seconds from a minute to a week", not bad(edit_window=900) and bad(edit_window=5) and bad(edit_window="900")
+    and bad(edit_window=True))
+arm("tombstones: a bool, carried to the channel table", bad(tombstones="yes") and not bad(tombstones=True)
+    and M.channel_fields({**good, "channel": {**good["channel"], "tombstones": True, "edit_window": 900}})["edit_window"] == 900)
+
+arm("Y1: the wire's own prefixes are refused, as person or thread", all(bad(person=p) and bad(thread=p) for p in M.WIRE_OWN))
+arm("Y1: each reserved prefix's minter still mints it",
+    all(f'{p}:' in (REPO / f).read_text() or f'{p}-' in (REPO / f).read_text() for p, f in M.WIRE_OWN.items()),
+    [p for p, f in M.WIRE_OWN.items() if f'{p}:' not in (REPO / f).read_text() and f'{p}-' not in (REPO / f).read_text()])
+arm("Y1: a container sees core's folder read-only, never writable", any(
+    a.endswith(":/astryx:ro") for a in __import__("astryx.plugins.runtime", fromlist=["x"]).run_argv(
+        "o", {"id": "echo", "manifest": {**good, "schema": 2, "mcp": {"container": {"image": "x/y", "digest": "sha256:" + "a" * 64}}}},
+        Path("/p"))))
+
 print("C5 DOOR")
 core = {"entity": "core:channel", "agent": "core", "via": "channel", "channel_of": "echo"}
 tool = {"plugin": "echo", "name": "send", "class": "send", "hash": "h", "args": {"chat": "u", "text": "x"},
@@ -119,6 +147,22 @@ arm("a moved pin still stops it", D.admit(core, tool, {"echo"}, {"echo": "other"
 arm("an undeclared argument is still denied",
     D.admit(core, {**tool, "args": {"chat": "u", "evil": 1}}, {"echo"}, {"echo": "h"}, {}, {}, {})["do"] == "deny")
 arm("the channel calls are the manifest's fixed set", set(M.CHANNEL_TOOLS) == {"send", "edit", "unsend", "typing", "react", "poll"})
+
+print("C7 LIVE CENSUS")
+live = os.environ.get("ASTRYX_FIXTURE_ADMIN_DSN", "")
+if live:
+    import psycopg
+    from astryx.core.channels import BUILTIN
+    with psycopg.connect(live) as cx:
+        seen = {r[0] for r in cx.execute(
+            "SELECT substring(thread from '^([a-z]{2,4}):') FROM messages WHERE thread ~ '^[a-z]{2,4}:' AND status <> 'abandoned' "
+            "UNION SELECT substring(to_agent from '^([a-z]{2,4})-') FROM messages WHERE to_agent ~ '^[a-z]{2,4}-' "
+            "AND coalesce(to_org, 'local') = 'local' AND status <> 'abandoned'").fetchall()}
+    held = {c.person for c in BUILTIN} | {c.thread for c in BUILTIN} | set(M.WIRE_OWN)
+    arm("Y1: every 2-4 letter prefix on the live wire is a channel's or the wire's own (so validate refuses it)",
+        seen <= held, sorted(seen - held))
+else:
+    print("  NOT RUN: no live DSN")
 
 print("C6 WIRE")
 try:
@@ -182,9 +226,15 @@ try:
         await lane.book.refresh(pool)
         import socket as so
         tcp = so.create_server(("127.0.0.1", 0))
-        u = so.socket(so.AF_UNIX, so.SOCK_STREAM)
-        u.bind(str(lane.inbound_sock))
-        H.LANES[str(lane.inbound_sock)] = lane
+        import types
+        broken = types.SimpleNamespace(name="broken", inbound_sock=tmp / "brk" / "inbound.sock", down="")
+        broken.inbound_sock.mkdir(parents=True)        # what a plugin could leave at its socket path
+        got = H.inbound_sockets([broken, lane])
+        arm("Y2: a lane whose socket path is a directory is down, loudly; the next lane still binds",
+            len(got) == 1 and broken.down and str(lane.inbound_sock) in H.LANES, (len(got), broken.down))
+        u = got[0]
+        arm("Y2: the inbound socket is in core's folder, not the plugin's data", lane.inbound_sock.parent.name == "core"
+            and runtime.data_dir("echo", base) not in lane.inbound_sock.parents)
         server = uvicorn.Server(uvicorn.Config(H.app, log_level="warning"))
         task = asyncio.create_task(server.serve(sockets=[tcp, u]))
         while not server.started:
@@ -240,6 +290,38 @@ try:
             dict(v or {}))
         st = await reply("hello", chat="u-broken")
         arm("a platform that is down marks the row dead", st["status"] == "dead", dict(st))
+        rid = await pool.fetchval("INSERT INTO messages (from_agent, to_agent, thread, intent, body) VALUES "
+                                  "('cook', 'owner', 'ec:owner', 'chat', 'x') RETURNING id")
+        await lane.deliver(await pool.fetchrow("SELECT * FROM messages WHERE id = $1", rid))
+        st = await pool.fetchrow("SELECT status, delivery FROM messages WHERE id = $1", rid)
+        arm("a chat id of neither shape: the row is dead with the reason, nothing sent", st["status"] == "dead"
+            and "isn't one of echo's chat ids" in st["delivery"], dict(st))
+        bell = "SELECT * FROM messages WHERE id = $1 AND ({})"
+        rid = await pool.fetchval("INSERT INTO messages (from_agent, to_agent, thread, intent, body) VALUES "
+                                  "('pulse-witness', 'owner', NULL, 'chat', 'the org is dark') RETURNING id")
+        arm("a lane that isn't home doesn't claim the owner's doorbell", await pool.fetchrow(bell.format(lane.claim), rid) is None)
+        store.set_home("echo", base)
+        await routes.put(pool, "echo", [*(await routes.standing(pool, "echo")),
+                                        {"chat": "u-own", "agent": "seed", "enabled": True, "home": True}],
+                         await routes.version(pool, "echo"))
+        home = H.lanes(base)[0]
+        await home.book.refresh(pool)
+        row = await pool.fetchrow(bell.format(home.claim), rid)
+        await home.deliver(row)
+        st = await pool.fetchrow("SELECT status FROM messages WHERE id = $1", rid)
+        arm("the home lane rings the doorbell on seed's home route", row is not None and st["status"] == "delivered"
+            and calls()[-1]["chat"] == "u-own" and "the org is dark" in calls()[-1]["text"], (dict(st), calls()[-1:]))
+        sent_id = calls()[-1]
+        await pool.execute("UPDATE messages SET delivery = jsonb_build_object('message_id', 'mx1') WHERE thread = 'ec:u-ann' "
+                           "AND from_agent = 'cook' AND body LIKE 'on its way%'")
+        before = await pool.fetchval("SELECT count(*) FROM messages WHERE intent = 'reaction'")
+        r = await post({"event": "reaction", "chat": "u-ann", "sender": {"id": "ann1"}, "emoji": "👍", "message_id": "mx1"})
+        r2 = await post({"event": "reaction", "chat": "u-ann", "sender": {"id": "own1"}, "emoji": "👍", "message_id": "nope"})
+        r3 = await post({"event": "reaction", "chat": "u-ann", "sender": {"id": "own1"}, "emoji": "👍", "message_id": "mx1"})
+        after = await pool.fetchval("SELECT count(*) FROM messages WHERE intent = 'reaction'")
+        arm("a reaction: a stranger's drops, the owner's on no agent's message drops, the owner's on cook's lands once",
+            "dropped" in r.json() and "dropped" in r2.json() and "dropped" not in r3.json() and after - before == 1,
+            (r.text, r2.text, r3.text, after - before, sent_id))
         n = len(calls())
         lane.pins = {"echo": "0" * 64}
         st = await reply("after a rug pull")

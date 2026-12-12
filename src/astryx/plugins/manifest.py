@@ -21,7 +21,8 @@ Pure and dependency-free: the channel table imports it, and hooks import the tab
       "settings": [{"key": "…", "type": "string" | "secret" | "bool" | "number" | "choice" | "url", "label": "…"}],
       "hosts":    ["api.example.com", "*.example.com"],
       "inbound":  "none" | "webhook" | "connection",
-      "channel":  {"title", "person", "thread", "group", "dm", "capabilities", "markup", "link", "numbers"},
+      "channel":  {"title", "person", "thread", "group", "dm", "capabilities", "markup", "link", "numbers",
+                   "edit_window": <seconds a message stays editable>, "tombstones": <an unsend leaves a trace>},
       "notice":   "what the owner must know before turning it on"
     }
 
@@ -63,6 +64,12 @@ CORE_NAMES = frozenset({"local", "owner", "frontend", "canvas", "sms", "email", 
 # the channels astryx carries itself today (bridges/): a plugin of that exact name may hold its wire prefix, and only
 # that one (old threads keep working, and no other plugin can read or pose as them)
 HISTORIC = {"whatsapp": "wa", "telegram": "tg", "discord": "dc"}
+# the wire's own prefixes that no channel row holds, each with the module that mints it: a channel plugin takes none of
+# them, or its lane would claim (and its door refuse) rows that are the web chat's, the room's or arun's (abstractor-1
+# Y1). tests/test_plugin_channel.py checks each minter still mints its prefix, and that every 2-4 letter prefix on the
+# live wire (a thread's "<p>:", a name's "<p>-") is a channel's or one of these
+WIRE_OWN = {"obs": "observatory/api/workspace.py", "chat": "observatory/api/main.py", "room": "src/astryx/hearing/room.py",
+            "arun": "bridges/arun.py", "tier": "src/astryx/security/release.py", "plan": "src/astryx/workflow.py"}
 # the tools every channel plugin answers, with the arguments core sends (§8); a channel lists the ones its
 # capabilities need, under these names
 CHANNEL_TOOLS = {"send": "always", "edit": "edit", "unsend": "unsend", "typing": "typing", "react": "react",
@@ -352,6 +359,8 @@ def validate(m) -> list[str]:
                     err(f"channel: {pid} keeps its historical prefix {HISTORIC[pid]!r}")
             elif ch.get("person") in HISTORIC.values() or ch.get("thread") in HISTORIC.values():
                 err("channel: the prefixes wa, tg and dc belong to whatsapp, telegram and discord")
+            if {ch.get("person"), ch.get("thread")} & set(WIRE_OWN):
+                err(f"channel: the prefixes {', '.join(sorted(WIRE_OWN))} are the wire's own")
             if not ch.get("group") and not ch.get("dm"):
                 err("channel: a group or a dm pattern (which chat ids are groups, which are one person)")
             for k in ("group", "dm"):
@@ -367,6 +376,11 @@ def validate(m) -> list[str]:
                 err(f"channel.markup: one of {', '.join(MARKUPS)}")
             if not isinstance(ch.get("numbers", False), bool):
                 err("channel.numbers: true when its people are phone numbers")
+            ew = ch.get("edit_window", 0)
+            if not isinstance(ew, int) or isinstance(ew, bool) or not (ew == 0 or 60 <= ew <= 7 * 86400):
+                err("channel.edit_window: seconds a message stays editable, 60 to a week (0: forever)")
+            if not isinstance(ch.get("tombstones", False), bool):
+                err("channel.tombstones: true when an unsent message leaves a trace (it is closed with a line instead)")
             if ch.get("link", "") not in LINKS:
                 err("channel.link: reply, code or empty")
             for t, cap in CHANNEL_TOOLS.items():
@@ -394,7 +408,8 @@ def channel_fields(m: dict) -> dict:
     return {"name": m["id"], "title": ch["title"], "person": ch["person"], "thread": ch["thread"],
             "group": ch.get("group", ""), "dm": ch.get("dm", ""), "connect": False, "link": ch.get("link", ""),
             "numbers": bool(ch.get("numbers", False)), "plugin": m["id"], "caps": tuple(ch.get("capabilities", ())),
-            "markup": ch.get("markup", "plain")}
+            "markup": ch.get("markup", "plain"), "edit_window": ch.get("edit_window", 0),
+            "tombstones": ch.get("tombstones", False)}
 
 
 def secret_keys(m: dict) -> set[str]:

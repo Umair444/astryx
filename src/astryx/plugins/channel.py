@@ -3,7 +3,8 @@
     parse(ev)                                  -> (event, "") | (None, why)    what a plugin posted, checked
     ingress(ev, ch, route, who)                -> {"do": "drop", "why"} | {"do": "message" | "reaction", …}
     tally(poll, voter, name, selected, now)    -> {"do": "drop", "why"} | {"do": "vote", …}
-    chat_of(row, ch)                           -> the chat an unstamped wire row is for on this channel, or None
+    target(row, ch, home)                      -> where an unstamped wire row goes: ("chat", id) | ("doorbell", None)
+                                                  | ("skip", why) | ("refuse", why)
     egress(text, files, polls, ch, chat, ph, sign)  -> [step]    what to call on the plugin for one reply, in order
     result_of(result)                          -> the dict a channel tool answered ({"message_id"}, {"poll_id"})
 
@@ -42,7 +43,8 @@ def parse(ev) -> tuple[dict | None, str]:
             "username": str(s.get("username") or "")[:120], "text": str(ev.get("text") or "").strip()[:TEXT_MAX],
             "media": media, "reply_id": str(rep.get("id") or ""), "reply_text": str(rep.get("text") or "").strip(),
             "message_id": str(ev.get("message_id") or ""), "emoji": str(ev.get("emoji") or "").strip()[:40],
-            "poll_id": str(ev.get("poll_id") or ""), "selected": ev.get("selected") if isinstance(ev.get("selected"), list) else []}, ""
+            "poll_id": str(ev.get("poll_id") or ""), "selected": ev.get("selected") if isinstance(ev.get("selected"), list) else [],
+            "addressed": ev.get("addressed") is True}, ""
 
 
 def fallback(ch, uid: str) -> str:
@@ -56,19 +58,24 @@ def ingress(ev: dict, ch, route: dict | None, who: str) -> dict:
     sender's wire name as identity_of minted it ("owner" only for the owner's own linked accounts).
 
     A message from anyone but the owner on a closed chat is `closed`: the host still lets it answer a link request
-    ("YES" from an account being linked), and drops it otherwise, before any media is fetched."""
+    ("YES" from an account being linked), and drops it otherwise, before any media is fetched. On a mention-only route
+    (rule "wake": "tagged") a message reaches its agent only when the plugin says it is `addressed` to us (it tags our
+    account or replies to our message). A reaction is a signal from the owner only (a stranger's thumbs-up on an open
+    group is not addressed to an agent), and the host delivers it only on a message an agent sent."""
     if route is None:
         return {"do": "drop", "why": "no route"}
     thread = f"{ch.thread}:{ev['chat']}"
     closed = who != "owner" and not route.get("open")
     if ev["event"] == "reaction":
-        if closed:
-            return {"do": "drop", "why": "closed chat"}
+        if who != "owner":
+            return {"do": "drop", "why": "a reaction is the owner's signal"}
         if not ev["emoji"]:
             return {"do": "drop", "why": "cleared"}
         return {"do": "reaction", "who": who, "thread": thread, "emoji": ev["emoji"], "message_id": ev["message_id"]}
     if not ev["text"] and not ev["media"]:
         return {"do": "drop", "why": "empty"}
+    if route.get("wake") == "tagged" and not ev["addressed"]:
+        return {"do": "drop", "why": "not addressed to us (a mention-only route)"}
     meta = {"sender_id": ev["uid"], "username": ev["username"], "display_name": ev["name"]}
     if ev["reply_id"]:
         meta.update(reply_to_id=ev["reply_id"], reply_to_body=ev["reply_text"])
@@ -93,13 +100,23 @@ def tally(poll: dict | None, ch, voter: str, name: str, selected: list, now: str
             "change": f'{name or voter} → {", ".join(picked) if picked else "(retracted)"}'}
 
 
-def chat_of(row: dict, ch) -> str | None:
-    """The chat an UNSTAMPED wire row is for on this channel: its thread's (<thread>:<chat>), else its addressee's
-    (<person>-<chat>). None: not this channel's row."""
+def target(row: dict, ch, home: bool = False) -> tuple[str, str | None]:
+    """Where an UNSTAMPED wire row goes on this channel. ("chat", id): its thread's (<thread>:<chat>), else its
+    addressee's (<person>-<chat>). ("doorbell", None): the home channel's own, for the owner's rows with no thread or an
+    auto-minted t- one (the host finds the sender's home route, else seed's, and never guesses past them). ("skip", why):
+    another surface's row, left pending for its consumer. ("refuse", why): a chat id that fits neither of the channel's
+    shapes, never handed to a platform that may resolve a name fuzzily (2026-07-25: wa:owner reached a stranger)."""
+    import re
     thread, to = row.get("thread") or "", row.get("to_agent") or ""
     t, p = ch.thread + ":", ch.person + "-"
-    chat = thread[len(t):] if thread.startswith(t) else (to[len(p):] if to.startswith(p) else "")
-    return chat or None
+    chat = thread[len(t):] if thread.startswith(t) else (to[len(p):] if to.startswith(p) and (not thread or thread.startswith("t-")) else "")
+    if chat:
+        if not any(rx and re.fullmatch(rx, chat) for rx in (ch.group, ch.dm)):
+            return "refuse", f"{chat!r} isn't one of {ch.name}'s chat ids"
+        return "chat", chat
+    if home and to == "owner" and (not thread or thread.startswith("t-")):
+        return "doorbell", None
+    return "skip", "not this channel's row"
 
 
 def egress(text: str, files: list[str], polls: list[tuple], ch, chat: str, ph, sign) -> list[dict]:

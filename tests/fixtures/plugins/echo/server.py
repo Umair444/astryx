@@ -11,7 +11,7 @@ import uvicorn
 from mcp.server.fastmcp import FastMCP
 
 DATA = os.environ["ASTRYX_PLUGIN_DATA"]
-mcp = FastMCP("echo", stateless_http=True)
+mcp = FastMCP("echo", stateless_http=True, log_level="WARNING")
 ids = itertools.count(100)
 
 

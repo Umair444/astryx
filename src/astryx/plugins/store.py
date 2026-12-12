@@ -78,7 +78,7 @@ def set_home(pid: str, base: Path | None = None) -> None:
     """Make `pid` the owner's home channel ("" = back to the web chat). It must be an installed channel plugin."""
     if pid:
         e = get(pid, base)
-        if e is None or e["manifest"].get("kind") != "channel":
+        if e is None or not M.is_channel(e["manifest"]):
             raise Invalid(f"{pid}: not an installed channel plugin")
     _save(read(base), base, home=pid)
 

@@ -41,6 +41,8 @@ class Channel:
     plugin: str = ""          # the installed plugin that carries it ("" = astryx's own bridge, unit astryx-<name>)
     caps: tuple[str, ...] = ()    # a plugin's capabilities (astryx.plugins.manifest.CAPABILITIES)
     markup: str = "plain"     # how a plugin's platform bolds the sender's name (manifest.MARKUPS)
+    edit_window: int = 0      # seconds a plugin's message stays editable (0: forever); its bubble is re-posted before
+    tombstones: bool = False  # a plugin's unsent message leaves a trace: a finished bubble is closed with a line
 
     @property
     def stamp(self) -> str:
