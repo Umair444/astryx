@@ -325,6 +325,27 @@ def w2_a_handoff_resets_stuck(ctx):
 
 
 @case
+def w3_stuck_doubles(ctx):
+    """STUCK at N, 2N, 4N… never every N: k=6 tells seed, k=9 doesn't, k=12 does (a long hold stays rare)."""
+    for k, want in ((6, True), (9, False), (12, True)):
+        gid, thread = seed_plan(ctx, [("abstractor-1", "chat", "20 hours")], goal_age="21 hours")
+        _read_pings(ctx, thread, "abstractor-2", k)
+        fire = MOD["plan_climb_due"](ctx) or ""
+        assert (f"STUCK: abstractor-2 on {thread}, {k} pings" in fire) == want, (k, fire)
+
+
+@case
+def w4_a_revise_resets_stuck(ctx):
+    """3 pings read before a revise, then rank 2 is next again: the count starts at the cut, so no STUCK."""
+    gid, thread = seed_plan(ctx, [("abstractor-1", "chat", "70 minutes")], revise_ago="80 minutes",
+                            goal_age="9 hours")
+    _read_pings(ctx, thread, "abstractor-2", 3)
+    fire = MOD["plan_climb_due"](ctx)
+    assert pings(ctx, thread).count("abstractor-2") == 4, pings(ctx, thread)
+    assert fire is None or "STUCK" not in fire, fire
+
+
+@case
 def g_cooldown_and_pending(ctx):
     """a delivered ping 10m ago -> hold; an unread ping -> never stack."""
     gid, thread = seed_plan(ctx, [("abstractor-1", "chat", "3 hours")], goal_age="4 hours")
