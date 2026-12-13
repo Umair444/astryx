@@ -59,7 +59,7 @@ CH = charter.AGENTS / f"{AGENT}.md"
 srv = subprocess.Popen([sys.executable, str(REPO / "tests/fixtures/plugins/shop/server.py"), str(sock), str(log)])
 try:
     CH.parent.mkdir(parents=True, exist_ok=True)
-    CH.write_text(f"# {AGENT}\nGrants: shop\n\nAn oracle's agent.\n")
+    CH.write_text(f"# {AGENT}\nType: stationed\nGrants: shop\n\nAn oracle's agent.\n")
     deadline = time.monotonic() + 30
     while not sock.exists():
         if time.monotonic() > deadline or srv.poll() is not None:

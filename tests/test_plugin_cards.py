@@ -295,7 +295,7 @@ try:
             drawer = f"zzcard{os.getpid()}"
             ch = charter.AGENTS / f"{drawer}.md"
             ch.parent.mkdir(parents=True, exist_ok=True)
-            ch.write_text(f"# {drawer}\nGrants: shop\n\nAn oracle's agent.\n")
+            ch.write_text(f"# {drawer}\nType: stationed\nGrants: shop\n\nAn oracle's agent.\n")
             try:
                 cls2 = {**cls, "get_menu": "readonly", "place_order": "send", "refund_all": "readonly"}
                 (base / "installed.json").write_text(json.dumps({"plugins": [{**installed, "accepted": {"pin": pin, "classes": cls2}}]}))
@@ -345,7 +345,7 @@ try:
                 r = await c.post(f"/api/plugins/cards/{key}/call", json={"name": "get_menu", "arguments": {}}, headers={"x-role": "member", "x-me": "cv-z.9"})
                 arm("a member who sees no message embedding it can't call through it", r.status_code == 403)
                 print("K9 A PERSON'S LINK (served)")
-                ch.write_text(f"# {drawer}\nGrants: shop\n\nAn oracle's agent.\n")
+                ch.write_text(f"# {drawer}\nType: stationed\nGrants: shop\n\nAn oracle's agent.\n")
                 os.environ["ASTRYX_RELEASE_KEY"] = "r" * 40
                 os.environ["ASTRYX_FRONT_URL"] = "https://org.example/o/acme"
                 from astryx.security import release
