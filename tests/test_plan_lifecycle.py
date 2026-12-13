@@ -212,7 +212,7 @@ def a_baton_dropped(ctx):
     """rank 1 posted 3h ago, rank 2 silent -> ping rank 2, directly."""
     gid, thread = seed_plan(ctx, [("abstractor-1", "chat", "3 hours")], goal_age="4 hours")
     fire = MOD["plan_climb_due"](ctx)
-    assert fire and "abstractor-2" in fire, fire
+    assert fire is None, f"a ping-only tick wakes no one but the climber: {fire}"
     assert pings(ctx, thread) == ["abstractor-2"], pings(ctx, thread)
     assert "quiet 180m" in ctx.sql(
         "SELECT body FROM messages WHERE from_agent='pulse' AND body LIKE %s",
@@ -290,8 +290,59 @@ def f_virgin_thread_entry_hop(ctx):
     """seed routed, no abstractor posted, no revise -> ping rank 1."""
     gid, thread = seed_plan(ctx, [], goal_age="3 hours")
     fire = MOD["plan_climb_due"](ctx)
-    assert fire and "abstractor-1" in fire, fire
+    assert fire is None, f"a ping-only tick wakes no one but the climber: {fire}"
     assert pings(ctx, thread) == ["abstractor-1"]
+
+
+def _read_pings(ctx, thread, to, n):
+    for i in range(n):   # consumed pings, each past the cooldown
+        ctx.sql("INSERT INTO messages (from_agent,to_agent,thread,intent,body,ts,status) VALUES "
+                "('pulse',%s,%s,'trigger',%s, now() - make_interval(mins => %s),'read')",
+                (to, thread, f"[trigger plan_climb_due {thread}] earlier {i}", 90 + 60 * i))
+
+
+@case
+def w_stuck_climber_tells_seed(ctx):
+    """3 pings read, no handoff -> seed hears STUCK (abstractor-1 #70316); 2 read -> still silent."""
+    gid, thread = seed_plan(ctx, [("abstractor-1", "chat", "8 hours")], goal_age="9 hours")
+    _read_pings(ctx, thread, "abstractor-2", 2)
+    assert MOD["plan_climb_due"](ctx) is None, "under N pings, seed isn't woken"
+    ctx.sql("UPDATE messages SET ts = now() - interval '300 minutes', status = 'read' WHERE body LIKE %s "
+            "AND body NOT LIKE '%%earlier%%'", (f"[trigger plan_climb_due {thread}]%",))
+    fire = MOD["plan_climb_due"](ctx)
+    assert fire and f"STUCK: abstractor-2 on {thread}, 3 pings" in fire, fire
+
+
+@case
+def w2_a_handoff_resets_stuck(ctx):
+    """3 pings read, but the climber handed off -> the next rank starts at 0: no STUCK."""
+    gid, thread = seed_plan(ctx, [("abstractor-1", "chat", "8 hours"), ("abstractor-2", "chat", "60 minutes")],
+                            goal_age="9 hours")
+    _read_pings(ctx, thread, "abstractor-2", 3)
+    fire = MOD["plan_climb_due"](ctx)
+    assert pings(ctx, thread).count("abstractor-3") == 1, pings(ctx, thread)
+    assert fire is None or "STUCK" not in fire, fire
+
+
+@case
+def w3_stuck_doubles(ctx):
+    """STUCK at N, 2N, 4N…, never every N nor every ping in a band: k=4 and k=9 stay silent, k=6 and k=12 tell seed (a long hold stays rare)."""
+    for k, want in ((4, False), (6, True), (9, False), (12, True)):
+        gid, thread = seed_plan(ctx, [("abstractor-1", "chat", "20 hours")], goal_age="21 hours")
+        _read_pings(ctx, thread, "abstractor-2", k)
+        fire = MOD["plan_climb_due"](ctx) or ""
+        assert (f"STUCK: abstractor-2 on {thread}, {k} pings" in fire) == want, (k, fire)
+
+
+@case
+def w4_a_revise_resets_stuck(ctx):
+    """3 pings read before a revise, then rank 2 is next again: the count starts at the cut, so no STUCK."""
+    gid, thread = seed_plan(ctx, [("abstractor-1", "chat", "70 minutes")], revise_ago="80 minutes",
+                            goal_age="9 hours")
+    _read_pings(ctx, thread, "abstractor-2", 3)
+    fire = MOD["plan_climb_due"](ctx)
+    assert pings(ctx, thread).count("abstractor-2") == 4, pings(ctx, thread)
+    assert fire is None or "STUCK" not in fire, fire
 
 
 @case
