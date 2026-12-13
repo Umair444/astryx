@@ -326,8 +326,8 @@ def w2_a_handoff_resets_stuck(ctx):
 
 @case
 def w3_stuck_doubles(ctx):
-    """STUCK at N, 2N, 4N… never every N: k=6 tells seed, k=9 doesn't, k=12 does (a long hold stays rare)."""
-    for k, want in ((6, True), (9, False), (12, True)):
+    """STUCK at N, 2N, 4N…, never every N nor every ping in a band: k=4 and k=9 stay silent, k=6 and k=12 tell seed (a long hold stays rare)."""
+    for k, want in ((4, False), (6, True), (9, False), (12, True)):
         gid, thread = seed_plan(ctx, [("abstractor-1", "chat", "20 hours")], goal_age="21 hours")
         _read_pings(ctx, thread, "abstractor-2", k)
         fire = MOD["plan_climb_due"](ctx) or ""
