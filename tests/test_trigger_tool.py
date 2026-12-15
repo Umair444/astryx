@@ -304,6 +304,9 @@ def patch(c):
     r2 = refused(c, "can't be set here", name="w", schedule="0 9 * * *", code="from astryx import trigger\n")
     check("P11 code beside a schedule on a sql name is refused", r == "" or r2 == "", (r, r2))
     set_ok(c, name="hb", schedule="0 9 * * *", note="n")
+    hb = tool._row(c, "a", "hb")["next_fire"]
+    check("P12a a new time wake waits for its first slot, the one the reply names (never due at once)",
+          hb > tool._now() and hb.astimezone().strftime("%H:%M") == "09:00", hb)
     r = refused(c, "kind doesn't change", name="hb", sql="SELECT 1")
     check("P12 kind doesn't change", r == "", r)
     c.execute("UPDATE triggers SET next_fire=now()+interval '9 hours' WHERE name='hb'")
