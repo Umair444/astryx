@@ -339,7 +339,12 @@ def _set(conn, agent: str, a: dict) -> str:
             or (reason == "bad_schedule" and a.get("schedule")):
         reason = None
     state = {} if state_reset else (row["state"] if row else {})
-    next_fire = at or (_now() if check_changed or clock_changed else row["next_fire"])
+    if at or not (check_changed or clock_changed):
+        next_fire = at or row["next_fire"]
+    elif kind == "heartbeat":        # a time wake waits for its first slot, as the reply's "next" says: due now, a new
+        next_fire = croniter(schedule, _now()).get_next(datetime)   # 9am wake set at 23:47 fired at once (owner 75494)
+    else:                            # a watch is read at once
+        next_fire = _now()
     conn.execute(
         """INSERT INTO triggers (agent, name, schedule, kind, check_src, note, next_fire, state, off_reason, enabled,
                                  watch, renag, after_for, once)
