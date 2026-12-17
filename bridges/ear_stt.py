@@ -1,8 +1,8 @@
 """bridges/ear_stt.py — hearing's speech-to-text seam (plan-8674 S1): a PLUGGABLE backend behind a bounded queue.
 
 THE SEAM. The host is CPU-only today and gets GPUs later (owner, 2026-10-10), so the backend is a choice of config,
-not of code: EAR_STT_BACKEND=cpu (faster-whisper, int8 on CPU; the default) or cuda (faster-whisper, float16 on
-the GPU). A new backend is one class with `name`, `load()` and `transcribe(pcm) -> str`, registered in BACKENDS.
+not of code: EAR_STT_BACKEND=cpu (faster-whisper, int8 on CPU; the default), cuda (faster-whisper, float16 on
+the GPU), or openai (OpenAI's API on the owner's own key: OpenAIBackend, the one whose audio leaves the host). A new backend is one class with `name`, `load()` and `transcribe(pcm) -> str`, registered in BACKENDS.
 Models load from the local cache only (local_files_only): nothing is ever downloaded, and nothing leaves the host.
 
 THE GATE (seed #46317). The browser's energy VAD lets room noise through, and whisper spends a full real-time slot
@@ -69,6 +69,65 @@ class WhisperBackend:
         segs, _ = self._m.transcribe(pcm, beam_size=self.beam, language=None if lang == "auto" else lang, vad_filter=True,
                                      condition_on_previous_text=False)
         return " ".join(s.text.strip() for s in segs).strip()
+
+
+class OpenAIBackend:
+    """OpenAI's transcription API (gpt-4o-mini-transcribe), on the OWNER'S OWN key. The one backend whose audio leaves
+    the host, so it is never a default: it runs only where the owner pasted their key and turned the ear on (a cog
+    company's "Voice" box; astryx-org voice). Nothing loads, so the ear holds no model in memory and costs this host
+    almost nothing. `key` is a callable read per clip, so a replaced key takes effect at once; a missing one fails
+    the clip (counted by type, as every failure here), never the ear. The key and the words are never logged: an
+    HTTP error is named by its status alone."""
+
+    URL = "https://api.openai.com/v1/audio/transcriptions"
+
+    def __init__(self, key, model: str = "gpt-4o-mini-transcribe", lang: str = "en", timeout: float = 30):
+        self.key, self.model, self.lang, self.timeout = key, model, lang, timeout
+        self.name = f"openai:{model}"
+
+    def load(self) -> None:
+        if not self.key():
+            raise LookupError("no OpenAI key")
+
+    def transcribe(self, pcm: np.ndarray) -> str:
+        import json
+        import urllib.error
+        import urllib.request
+        import uuid
+        import wave
+        from io import BytesIO
+        key = self.key()
+        if not key:
+            raise LookupError("no OpenAI key")
+        buf = BytesIO()
+        with wave.open(buf, "wb") as w:                      # in memory only: the audio never touches the disk
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            w.writeframes((np.clip(pcm, -1, 1) * 32767).astype("<i2").tobytes())
+        b = uuid.uuid4().hex
+        fields = {"model": self.model, "response_format": "json"}
+        if self.lang != "auto":
+            fields["language"] = self.lang
+        body = b"".join(f"--{b}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
+                        for k, v in fields.items())
+        body += (f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"clip.wav\"\r\n"
+                 "Content-Type: audio/wav\r\n\r\n").encode() + buf.getvalue() + f"\r\n--{b}--\r\n".encode()
+        req = urllib.request.Request(self.URL, data=body, method="POST", headers={
+            "authorization": f"Bearer {key}", "content-type": f"multipart/form-data; boundary={b}"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return str(json.loads(r.read()).get("text") or "").strip()
+        except urllib.error.HTTPError as e:
+            raise OpenAIRefused(e.code) from None              # the status only: the body is never read or kept
+
+
+class OpenAIRefused(RuntimeError):
+    """OpenAI answered with an error status (401 a bad key, 429 out of credit or rate-limited)."""
+
+    def __init__(self, status: int):
+        super().__init__(f"openai {status}")
+        self.status = status
 
 
 def speech_ms(pcm: np.ndarray) -> int:

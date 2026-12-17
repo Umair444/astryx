@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { company, readMethods } from '../auth'
 import type { Company, Me } from '../auth'
 import { chooseOrg, chosenOrg } from '../cog'
+import { VoiceKeyForm, VOICE_TERMS } from './VoiceKey'
 
 /* YOUR COMPANY (playground mode: src/astryx/cog_life.py, front.py /auth/org/*). Two screens:
      CompanyGate     after sign-in, on a playground site: into your company. Being set up: a progress bar; paused or
@@ -187,6 +188,16 @@ export default function CompanyScreen() {
             <p className="mt-2 text-[13px] text-ink-mute">{fmt(used)} of {cap ? fmt(cap) : 'unlimited'} free tokens used.
               {c.tokens_out && <span className="text-bad"> Used up: add your own Claude login to keep going.</span>}</p>
           </>)}
+        </section>
+
+        <section className="mt-10">
+          <h2 className="text-[12px] font-semibold uppercase tracking-[0.14em] text-ink-dim">Voice and the ear</h2>
+          <p className="mt-2 text-[13.5px] text-ink-dim">
+            {c.voice ? 'On, with your own OpenAI key.' : <>Off. Calls, dictation and the ear (the room mic) need your own OpenAI API key
+              (<a className="underline hover:text-ink" href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">make one here</a>).</>}
+          </p>
+          <p className="mt-1.5 text-[12.5px] text-ink-mute">{VOICE_TERMS}</p>
+          <div className="mt-3"><VoiceKeyForm on={c.voice} onSaved={setC} /></div>
         </section>
 
         <section className="mt-10">
