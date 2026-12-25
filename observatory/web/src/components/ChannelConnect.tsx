@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, apiPost } from '../api'
-import PairQr from './PairQr'
+import LinkPhone from './LinkPhone'
 import { BRAND } from '../ui/brands'
 
 /* Connect a channel from the floor (plan-11860 S3). The states are the server's, read from whoever owns the effect
@@ -111,10 +111,14 @@ function TokenForm({ s, onDone }: { s: ChannelState; onDone: () => void }) {
 }
 
 function WhatsAppPair({ s, onDone }: { s: ChannelState; onDone: () => void }) {
+  const [open, setOpen] = useState(false)
   if (s.state === 'connected' || s.state === 'activation-needed') return null
   return (
     <div className="mt-2">
-      {s.state === 'not-linked' && <PairQr path="/channels/whatsapp/pair" onDone={onDone} />}
+      {s.state === 'not-linked' && (
+        <button onClick={() => setOpen(true)} className="ax-action rounded-lg px-3 py-1.5 text-[12.5px]">Link your phone</button>
+      )}
+      <LinkPhone app="WhatsApp" path="/channels/whatsapp/pair" open={open} onClose={() => { setOpen(false); onDone() }} />
       {s.state === 'unknown' && (
         <div className="text-[12px] text-ink-dim">Is the wacli-sync container running? Nothing is started while the link state can't be read.</div>
       )}

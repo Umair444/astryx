@@ -194,7 +194,7 @@ case "$(cat {mode})" in ok) exit 0;; bad) exit 3;; *) exec sleep 60;; esac
             codes == [403, 403] and off.status_code == 409 and not did(), (codes, off.text, did()))
         arm("a plugin with another sign-in has no code", (await c.post("/api/plugins/echo/pair", headers=H("owner"))).status_code == 400)
         store.set_enabled("phone", True, base)
-        for how, words in (("ok", "Linked."), ("bad", "Not linked.")):
+        for how, words, now in (("bad", "That code expired.", False), ("ok", "Linked.", True)):
             mode.write_text(how)
             dlog.unlink(missing_ok=True)
             r = await c.post("/api/plugins/phone/pair", headers=H("owner"))
@@ -203,6 +203,10 @@ case "$(cat {mode})" in ok) exit 0;; bad) exit 3;; *) exec sleep 60;; esac
                 and r.text.strip().split("\n\n")[-1].startswith(words), r.text)
             arm(f"{how}: the plugin stops first, and runs again on its network after", did() == ["rm both", "login", "rm both", "run"]
                 and "--network none" not in dlog.read_text().splitlines()[-1], did())
+            arm(f"{how}: the page says it is linked only once a phone was", store.linked("phone", base) is now, store.secrets("phone", base).keys())
+        listed = {p["id"]: p["signed_in"] for p in (await c.get("/api/plugins", headers=H("owner"))).json()["plugins"]}
+        arm("a linked phone is not a key: signed in on the page, and no bearer for a call", listed["phone"] and not listed["echo"]
+            and store.login_of("phone", base) == "", listed)
         mode.write_text("hang")
         dlog.unlink()
 

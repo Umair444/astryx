@@ -32,6 +32,7 @@ import { DESK_SHELL } from './ui/shell'
 const NetworkView = lazy(() => import('./components/NetworkView'))
 const FloorView = lazy(() => import('./components/FloorView'))
 const PeopleView = lazy(() => import('./components/PeopleView'))
+const Plugins = lazy(() => import('./components/Plugins'))
 const WireView = lazy(() => import('./components/WireView'))
 const GoalsView = lazy(() => import('./components/GoalsView'))
 const EconomyView = lazy(() => import('./components/EconomyView'))
@@ -72,6 +73,7 @@ export type Route =
   | { tab: 'goals' }
   | { tab: 'economy' }
   | { tab: 'tools' }
+  | { tab: 'plugins' }
   | { tab: 'monitor' }
   | { tab: 'theatre' }
   | { tab: 'memory' }
@@ -88,6 +90,7 @@ function parseHash(): Route {
   if (tab === 'goals') return { tab: 'goals' }
   if (tab === 'economy') return { tab: 'economy' }
   if (tab === 'tools') return { tab: 'tools' }
+  if (tab === 'plugins') return { tab: 'plugins' }
   if (tab === 'monitor') return { tab: 'monitor' }
   if (tab === 'theatre') return { tab: 'theatre' }
   if (tab === 'mind') return { tab: 'economy' }
@@ -115,6 +118,7 @@ const TABS: { key: Route['tab']; label: string; icon: string }[] = [
   { key: 'goals', label: 'Goals', icon: '◎' },
   { key: 'economy', label: 'Economy', icon: '⬡' },
   { key: 'tools', label: 'Tools', icon: 'ƒ' },
+  { key: 'plugins', label: 'Plugins', icon: '⧉' },
   { key: 'theatre', label: 'Theatre', icon: '❝' },
   { key: 'memory', label: 'Memory', icon: '⬢' },
   { key: 'monitor', label: 'System', icon: '❐' },
@@ -371,6 +375,7 @@ function Shell() {
               {route.tab === 'goals' && <GoalsView />}
               {route.tab === 'economy' && <EconomyView />}
               {route.tab === 'tools' && <ToolsView />}
+              {route.tab === 'plugins' && <Plugins />}
               {route.tab === 'monitor' && <SystemView />}
               {route.tab === 'theatre' && <TheatreView />}
               {route.tab === 'memory' && <MemoryView />}

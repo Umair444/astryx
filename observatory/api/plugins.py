@@ -77,7 +77,7 @@ async def plugins(request: Request):
         out.append({"id": e["id"], "name": m.get("name"), "version": e.get("version"), "enabled": bool(e.get("enabled")),
                     "runtime": M.runtime(m), "channel": M.is_channel(m), "home": store.home() == e["id"],
                     "accepted": bool(acc.get("pin")), "classes": acc.get("classes") or {},
-                    "login": (m.get("login") or {}).get("kind", "none"), "signed_in": bool(store.login_of(e["id"])),
+                    "login": (m.get("login") or {}).get("kind", "none"), "signed_in": bool(store.login_of(e["id"]) or store.linked(e["id"])),
                     "light": D.light(lights.get(e["id"], [])), "notice": m.get("notice", "")})
     return {"plugins": out}
 
@@ -536,7 +536,7 @@ async def pair(request: Request, pid: str):
 
     _pairing[pid] = time.monotonic() + pairing.LIMIT_S + 60
     return pairing.stream(request, runtime.command(runtime.login_argv(org, e)), before, after,
-                          lambda rc: "Linked." if rc == 0 else "Not linked. Show a new code to try again.")
+                          lambda: store.set_linked(pid))
 
 
 class People(BaseModel):

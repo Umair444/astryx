@@ -110,6 +110,16 @@ def set_login(pid: str, value: str, base: Path | None = None) -> None:
     _write(b / pid / "secrets.json", sec, 0o600)
 
 
+def linked(pid: str, base: Path | None = None) -> bool:
+    """Has a `login: qr` plugin's sign-in ended with a phone linked (it may have been unlinked on the phone since)."""
+    return bool(secrets(pid, base).get("linked"))
+
+
+def set_linked(pid: str, base: Path | None = None) -> None:
+    b = base or root()
+    _write(b / pid / "secrets.json", {**secrets(pid, b), "linked": True}, 0o600)
+
+
 class Invalid(ValueError):
     pass
 

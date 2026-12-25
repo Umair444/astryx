@@ -21,6 +21,7 @@ export const LINKS: { tab: Route['tab']; label: string; icon: string; hint: stri
   { tab: 'goals', label: 'Goals', icon: '◎', hint: 'what the org is pursuing' },
   { tab: 'economy', label: 'Economy', icon: '⬡', hint: 'what the org wants, understands, spends' },
   { tab: 'tools', label: 'Tools', icon: 'ƒ', hint: 'what the org has built' },
+  { tab: 'plugins', label: 'Plugins', icon: '⧉', hint: 'apps your org can reach' },
   { tab: 'theatre', label: 'Theatre', icon: '❝', hint: 'the org, narrated' },
   { tab: 'memory', label: 'Memory', icon: '⬢', hint: 'what the org knows' },
   { tab: 'monitor', label: 'System', icon: '❐', hint: 'host, services, database' },

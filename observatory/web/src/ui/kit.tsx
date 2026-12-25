@@ -34,7 +34,7 @@ export function ViewHeader({ title, kicker, live, faces, actions }: {
     <div className="flex flex-wrap items-end gap-x-4 gap-y-3 mb-6">
       <div className="min-w-0">
         {kicker && <div className="text-[11px] uppercase tracking-[0.18em] text-ink-mute mb-1.5">{kicker}</div>}
-        <h1 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-ink leading-none ax-title">{title}</h1>
+        <h1 className="text-[26px] sm:text-[30px] font-semibold tracking-[-0.02em] text-ink leading-none ax-title pb-1">{title}</h1>
         {live && <div className="mt-2 text-[13px] text-ink-dim flex flex-wrap items-center gap-x-2 gap-y-1">{live}</div>}
       </div>
       <div className="ml-auto flex items-center gap-3">
@@ -248,6 +248,12 @@ export function Action({ children, onClick, disabled, className = '' }: { childr
     </button>
   )
 }
+
+/** A focused moment over the page: <Modal {...sheet} opened title onClose>. One serif line, one thing to do. */
+export const sheet = {
+  centered: true, size: 420, radius: 28, padding: 28, overlayProps: { backgroundOpacity: 0.55, blur: 3 },
+  classNames: { title: 'chat-display !text-[30px] !leading-[1.1] text-ink', content: 'ax-controls border border-line', header: '!items-start !pb-0' },
+} as const
 
 /** Re-render on a cadence so relative times ("2m ago") and moods stay true. */
 export function useNow(ms = 5000) {

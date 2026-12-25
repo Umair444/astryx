@@ -9,13 +9,14 @@ import time
 from fastapi import Request
 from fastapi.responses import StreamingResponse
 
-LIMIT_S = 180
+LIMIT_S = 300
+WORDS = {0: "Linked.", None: "Time ran out. If your phone says it's linked, you're done."}      # by returncode; None: we stopped it
 _closing: set[asyncio.Task] = set()                 # a loop holds its tasks weakly
 
 
-def stream(request: Request, argv, before=None, after=None, said=None) -> StreamingResponse:
-    """Run `argv` and stream its lines until it ends, the viewer leaves, or LIMIT_S. `before()` and `after()` are
-    blocking and bracket the run; `said(returncode)` is a last line in our own words (returncode None: we stopped it)."""
+def stream(request: Request, argv, before=None, after=None, linked=None) -> StreamingResponse:
+    """Run `argv` and stream its lines until it ends, the viewer leaves, or LIMIT_S, then one line of our own. `before()`
+    and `after()` are blocking and bracket the run; `linked()` is called when it exits 0."""
     async def lines():
         p = rc = opening = None
         loop = asyncio.get_running_loop()
@@ -39,8 +40,9 @@ def stream(request: Request, argv, before=None, after=None, said=None) -> Stream
                     rc = await p.wait()
                     break
                 yield ln
-            if said:
-                yield f"\n\n{said(rc)}\n".encode()
+            if rc == 0 and linked:
+                await asyncio.to_thread(linked)
+            yield f"\n\n{WORDS.get(rc, 'That code expired.')}\n".encode()
         finally:
             if p is not None and p.returncode is None:
                 p.kill()
