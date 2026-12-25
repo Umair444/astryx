@@ -78,17 +78,13 @@ def candidates(env: dict) -> dict[str, str]:
 
 def channel_jids(msgs: int) -> set[str] | None:
     """Every jid the sweep could have hashed: each chat, and each sender in each group's last `msgs` messages."""
-    chats = people._wa("chats", "list", "--limit", "100000")
-    if chats is None:
+    found = people.chats()
+    if found is None:
         return None
-    if isinstance(chats, dict):
-        chats = chats.get("chats") or chats.get("items") or []
-    out = {str(c.get("jid")) for c in chats if c.get("jid")}
-    for gj in [j for j in out if j.endswith("@g.us")]:
-        ms = people._wa("messages", "list", "--chat", gj, "--limit", str(msgs))
-        if isinstance(ms, dict):
-            ms = ms.get("messages") or ms.get("items") or []
-        out |= {m["SenderJID"] for m in ms or [] if m.get("SenderJID")}
+    out = {c["id"] for c in found}
+    for c in found:
+        if c["kind"] == "group":
+            out |= {m["sender"] for m in people.history(c, msgs) or [] if m["sender"]}
     return out
 
 
@@ -260,7 +256,7 @@ def main(argv=None) -> int:
     dsn = people._dsn()
     jids = channel_jids(a.msgs)
     if not dsn or jids is None:
-        print("UNVERIFIED: " + ("no database DSN" if not dsn else "whatsapp channel unreachable") + "; nothing changed")
+        print("UNVERIFIED: " + ("no database DSN" if not dsn else "contacts unreachable") + "; nothing changed")
         return 77
     import psycopg
     org = people._org()

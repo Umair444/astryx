@@ -4,9 +4,9 @@
 WHY, AND WHY IT IS NOT relations.md. `src/astryx/memory/world.py` reads the owner's HAND-WRITTEN
 instruments, which for a new joiner are empty — so the People lens would open blank and
 read as broken. This module derives the same shape from the channels the org is already
-connected to. For this org that is WhatsApp; the CHANNELS map below is the extension
-point, so a joiner who connects a different channel gets a populated graph on day one
-without editing code.
+connected to: every channel plugin that shares its contacts (astryx.plugins.reads), so a
+joiner who connects a different channel gets a populated graph on day one without editing
+code.
 
 WHAT IT BUILDS
     person  — one per human, identified by a SALTED HASH of their channel id
@@ -15,7 +15,7 @@ WHAT IT BUILDS
 
 Co-membership is the load-bearing edge: two people in the same group is a real relation,
 and it is what makes a degrees-of-separation question answerable at all. Group ROSTERS are
-not exposed by `wacli chats show`, so membership is derived from message SENDERS — which
+not something a channel tells us, so membership is derived from message SENDERS — which
 means the graph shows people who have SPOKEN, not everyone present. That is a real
 limitation and it is reported in the output rather than papered over: a lurker is invisible
 here, and a graph that silently omits people would be worse than one that says so.
@@ -43,12 +43,14 @@ if not __package__:  # run by path: the checkout root goes first on sys.path so 
     _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.realpath(__file__))))))
 from astryx.paths import repo_root  # noqa: E402
 from astryx import config, paths  # noqa: E402
+from astryx.plugins import reads  # noqa: E402
+from astryx.plugins.gateway import Unanswered  # noqa: E402
 
+import asyncio
 import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import time as _time
 from datetime import datetime as _dt
@@ -71,7 +73,7 @@ MSGS_PER_GROUP = 120
 # and silently never does. So the scan bounds ITSELF by time and returns what it has,
 # saying what it did not reach, rather than being killed mid-flight.
 BUDGET_S = 18
-_JID_RE = re.compile(r"^(\d+)@(s\.whatsapp\.net|g\.us)$")
+_JID_RE = re.compile(r"^\d+@\S+$")
 
 
 def _salt() -> str:
@@ -97,23 +99,27 @@ def pid(jid: str) -> str:
     return "p" + hashlib.sha256((_salt() + "|" + jid).encode()).hexdigest()[:14]
 
 
-def _wa(*args: str, timeout: int = 90):
-    """One wacli call, JSON out. Returns None on any failure — a channel being down must
-    degrade the sweep, never raise into the pulse."""
-    cli = config.org_env("WA_CLI", "docker exec wacli-sync wacli").split()
+def gid(chat: str) -> str:
+    return "g" + hashlib.sha256((_salt() + "|" + chat).encode()).hexdigest()[:12]
+
+
+def chats() -> list[dict] | None:
+    """Every chat with a person or a group on the org's channels, each with its `source`, or None when it can't be read
+    whole: the nightly rebuild deletes before it writes, so a channel left out would lose its people."""
+    sources = reads.sources()
     try:
-        r = subprocess.run([*cli, *args, "--json"], capture_output=True,
-                           text=True, timeout=timeout)
-        if r.returncode != 0:
-            return None
-        d = json.loads(r.stdout)
-    except Exception:
+        return [{**c, "source": src} for src in sources for c in asyncio.run(reads.chats(src))
+                if c["kind"] != "other"] if sources else None
+    except Unanswered:
         return None
-    if isinstance(d, dict):
-        if d.get("success") is False:
-            return None
-        return d.get("data", d)
-    return d
+
+
+def history(chat: dict, limit: int) -> list[dict] | None:
+    """The newest `limit` messages of one of chats(), the newest first, or None when its channel doesn't answer."""
+    try:
+        return asyncio.run(reads.history(chat["source"], chat["id"], limit))
+    except Unanswered:
+        return None
 
 
 def _display(name: str | None, jid: str) -> str:
@@ -150,17 +156,15 @@ def scan(limit_groups: int = MAX_GROUPS, msgs: int = MSGS_PER_GROUP,
         notes.append("NO SALT: set PEOPLE_SALT in .env — an unsalted hash of a phone "
                      "number is brute-forceable and offers no real pseudonymity")
 
-    chats = _wa("chats", "list", "--limit", "500")
-    if chats is None:
+    found = chats()
+    if found is None:
         return {"people": {}, "groups": {}, "edges": [],
-                "notes": ["whatsapp channel unreachable — nothing scanned (this is NOT "
-                          "an empty social graph, it is an unread one)"]}
-    if isinstance(chats, dict):
-        chats = chats.get("chats") or chats.get("items") or []
+                "notes": ["contacts unreachable — no channel that shares them is on, accepted and answering, so "
+                          "nothing was scanned (this is NOT an empty social graph, it is an unread one)"]}
 
-    groups = [c for c in chats if str(c.get("jid", "")).endswith("@g.us")]
-    dms = [c for c in chats if str(c.get("jid", "")).endswith("@s.whatsapp.net")]
-    groups.sort(key=lambda c: str(c.get("last_message_ts") or ""), reverse=True)
+    groups = [c for c in found if c["kind"] == "group"]
+    dms = [c for c in found if c["kind"] == "person"]
+    groups.sort(key=lambda c: str(c["last"] or ""), reverse=True)
     scanned = groups[:limit_groups]
     if len(groups) > len(scanned):
         notes.append(f"scanned the {len(scanned)} most recently active of {len(groups)} "
@@ -171,10 +175,9 @@ def scan(limit_groups: int = MAX_GROUPS, msgs: int = MSGS_PER_GROUP,
     edges: list[dict] = []
 
     for c in dms:                                  # a direct conversation is a relation
-        jid = c["jid"]
-        i = pid(jid)
-        people.setdefault(i, {"id": i, "label": _display(c.get("name"), jid),
-                              "channel": "whatsapp", "direct": True, "groups": 0})
+        i = pid(c["id"])
+        people.setdefault(i, {"id": i, "label": _display(c["name"], c["id"]),
+                              "channel": c["source"].channel, "direct": True, "groups": 0})
         people[i]["direct"] = True
 
     silent = 0
@@ -187,34 +190,31 @@ def scan(limit_groups: int = MAX_GROUPS, msgs: int = MSGS_PER_GROUP,
                          f"being killed mid-run; the unreached groups are unread, not empty")
             break
         reached += 1
-        gj = c["jid"]
-        gi = "g" + hashlib.sha256((_salt() + "|" + gj).encode()).hexdigest()[:12]
-        gnodes[gi] = {"id": gi, "label": _display(c.get("name"), gj), "channel": "whatsapp"}
-        ms = _wa("messages", "list", "--chat", gj, "--limit", str(msgs))
+        gi, channel = gid(c["id"]), c["source"].channel
+        gnodes[gi] = {"id": gi, "label": _display(c["name"], c["id"]), "channel": channel}
+        ms = history(c, msgs)
         if ms is None:
             silent += 1
             continue
-        if isinstance(ms, dict):
-            ms = ms.get("messages") or ms.get("items") or []
         seen = set()
-        for m in ms or []:
-            sj = m.get("SenderJID") or ""
-            if not sj or m.get("FromMe"):
+        for m in ms:
+            sj = m["sender"]
+            if not sj:                             # ours, or nobody the channel can name
                 continue
             i = pid(sj)
             if i not in seen:
                 seen.add(i)
                 edges.append({"src": i, "dst": gi, "rel": "member-of"})
-            p = people.setdefault(i, {"id": i, "label": _display(m.get("SenderName"), sj),
-                                      "channel": "whatsapp", "direct": False, "groups": 0})
+            p = people.setdefault(i, {"id": i, "label": _display(m["sender_name"], sj),
+                                      "channel": channel, "direct": False, "groups": 0})
             if p["label"] == "unknown":
-                p["label"] = _display(m.get("SenderName"), sj)
+                p["label"] = _display(m["sender_name"], sj)
             p["groups"] += 1 if i in seen else 0
     if silent:
         notes.append(f"{silent} group(s) returned no messages — their members are absent "
                      f"from this graph, not proven absent from the group")
     notes.append("membership is derived from message SENDERS: people who never posted are "
-                 "invisible here (wacli does not expose group rosters)")
+                 "invisible here (a channel does not share group rosters)")
     return {"people": people, "groups": gnodes, "edges": edges, "notes": notes}
 
 
@@ -303,20 +303,19 @@ def write_pg(g: dict, personas: dict | None = None) -> dict:
 
 # ------------------------------------------------------------------ direct-message evidence
 # How OFTEN and how RECENTLY the owner talks to each direct contact, and who carries it — the
-# evidence relation guesses need (memory, 10-09: 138 of 270 direct contacts had none). Read through
-# the CLI one chat at a time; only counts and timestamps are kept, never a message's text.
+# evidence relation guesses need (memory, 10-09: 138 of 270 direct contacts had none). Read
+# one chat at a time; only counts and timestamps are kept, never a message's text.
 DM_CAP = 2000                 # messages read per chat; a count at the cap is reported as capped
 DM_NIGHTLY_S = 8.0            # the nightly trigger's remaining budget (pulse gives a check 30s)
 
 
-def dm_stats(jid: str, cap: int = DM_CAP) -> dict | None:
-    """{n, mine, first, last, capped} for one direct chat, or None if unreadable."""
-    d = _wa("messages", "list", "--chat", jid, "--limit", str(cap), "--asc", timeout=60)
-    if d is None:
+def dm_stats(chat: dict, cap: int = DM_CAP) -> dict | None:
+    """{n, mine, first, last, capped} for one direct chat's newest `cap` messages, or None if unreadable."""
+    ms = history(chat, cap)
+    if ms is None:
         return None
-    ms = (d.get("messages") or []) if isinstance(d, dict) else (d or [])   # an empty chat answers null
-    ts = [m.get("Timestamp") for m in ms if m.get("Timestamp")]
-    return {"n": len(ms), "mine": sum(1 for m in ms if m.get("FromMe")),
+    ts = [m["at"] for m in ms if m["at"]]
+    return {"n": len(ms), "mine": sum(m["from_me"] for m in ms),
             "first": min(ts) if ts else None, "last": max(ts) if ts else None, "capped": len(ms) >= cap}
 
 
@@ -327,12 +326,10 @@ def dm_refresh(budget_s: float = DM_NIGHTLY_S, limit: int | None = None) -> dict
     dsn = _dsn()
     if not dsn:
         raise RuntimeError("no ASTRYX_DSN")
-    chats = _wa("chats", "list", "--limit", "500")
-    if chats is None:
-        return {"refreshed": 0, "note": "whatsapp channel unreachable"}
-    if isinstance(chats, dict):
-        chats = chats.get("chats") or chats.get("items") or []
-    dms = [c for c in chats if str(c.get("jid", "")).endswith("@s.whatsapp.net")]
+    found = chats()
+    if found is None:
+        return {"refreshed": 0, "note": "contacts unreachable"}
+    dms = [c for c in found if c["kind"] == "person"]
     org = _org()
     started, done, capped, unreadable = _time.monotonic(), 0, 0, 0
     with psycopg.connect(dsn) as conn:
@@ -341,7 +338,7 @@ def dm_refresh(budget_s: float = DM_NIGHTLY_S, limit: int | None = None) -> dict
 
         def chat_last(c):
             try:
-                return _dt.fromisoformat(str(c.get("last_message_ts")).replace("Z", "+00:00"))
+                return _dt.fromisoformat(str(c["last"]).replace("Z", "+00:00"))
             except (TypeError, ValueError):
                 return None
 
@@ -349,7 +346,7 @@ def dm_refresh(budget_s: float = DM_NIGHTLY_S, limit: int | None = None) -> dict
         # (parsed datetimes, never string order across 'Z'/'+00:00'); never-read first, then the most
         # recently active, so a bounded night spends its seconds where things moved
         def is_stale(c):
-            p_ = pid(c["jid"])
+            p_ = pid(c["id"])
             if p_ not in known:
                 return True                            # never read
             cl = chat_last(c)
@@ -357,29 +354,31 @@ def dm_refresh(budget_s: float = DM_NIGHTLY_S, limit: int | None = None) -> dict
                 return False                           # an empty chat stays read until a message lands
             return known[p_] is None or cl > known[p_]
         todo = [c for c in dms if is_stale(c)]
-        todo.sort(key=lambda c: str(c.get("last_message_ts") or ""), reverse=True)
-        todo.sort(key=lambda c: pid(c["jid"]) in known)            # stable: never-read first
+        todo.sort(key=lambda c: str(c["last"] or ""), reverse=True)
+        todo.sort(key=lambda c: pid(c["id"]) in known)            # stable: never-read first
         for c in todo[: limit or len(todo)]:
             if _time.monotonic() - started > budget_s:
                 break
             try:
-                st = dm_stats(c["jid"])
+                st = dm_stats(c)
             except Exception:                      # one odd chat is unreadable, never the whole sweep
                 st = None
             if st is None:
                 unreadable += 1
                 continue
             capped += st["capped"]
-            # recency = the later of what we read and what the chat list says (a capped read can't
-            # see the newest messages, and must not leave the chat looking stale forever)
+            # recency = the later of what we read and what the chat list says (a last message we can't
+            # read must not leave the chat looking stale forever)
             cand = [x for x in (st["last"] and _dt.fromisoformat(st["last"].replace("Z", "+00:00")), chat_last(c)) if x]
             st["last"] = max(cand) if cand else None
             conn.execute(
                 "INSERT INTO social_edge (org, src, dst, rel, weight, first_ts, last_ts, mine, scanned_at) "
                 "VALUES (%s, 'owner', %s, 'dm', %s, %s, %s, %s, now()) "
-                "ON CONFLICT (tenant, org, src, dst, rel) DO UPDATE SET weight=EXCLUDED.weight, first_ts=EXCLUDED.first_ts, "
+                "ON CONFLICT (tenant, org, src, dst, rel) DO UPDATE SET weight=EXCLUDED.weight, "
+                "first_ts=LEAST(social_edge.first_ts, EXCLUDED.first_ts), "   # a capped read starts late
+                
                 "last_ts=EXCLUDED.last_ts, mine=EXCLUDED.mine, scanned_at=now()",
-                (org, pid(c["jid"]), st["n"], st["first"], st["last"], st["mine"]))
+                (org, pid(c["id"]), st["n"], st["first"], st["last"], st["mine"]))
             done += 1
         conn.commit()
         reach = conn.execute("SELECT min(first_ts), count(*), count(*) FILTER (WHERE weight > 0) "

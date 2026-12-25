@@ -1,0 +1,34 @@
+"""A channel plugin that shares its contacts, for the oracles. Run: python server.py <socket>"""
+import socket
+import sys
+
+import uvicorn
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("book", stateless_http=True, log_level="WARNING")
+PAGE = 2                                            # it may give fewer than asked, with a cursor to the rest
+
+
+@mcp.tool(name="astryx_contacts")
+def contacts(query: str, lookup: bool = False) -> dict:
+    return {"contacts": [{"id": "u-ann", "kind": "person", "number": None, "name": f"{query} {lookup}"}]}
+
+
+@mcp.tool(name="astryx_chats")
+def chats() -> dict:
+    return {"chats": None}                          # garbled: no list
+
+
+@mcp.tool(name="astryx_history")
+def history(chat: str, limit: int = 200, cursor: str = "") -> dict:
+    if chat == "stuck":
+        return {"messages": [{"id": "0"}], "cursor": "same"}
+    start = int(cursor or 0)
+    ids = list(range(5))[start:start + min(limit, PAGE)]
+    end = start + len(ids)
+    return {"messages": [{"id": str(i)} for i in ids], "cursor": str(end) if end < 5 else None}
+
+
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(sys.argv[1])
+uvicorn.Server(uvicorn.Config(mcp.streamable_http_app(), log_level="warning")).run(sockets=[s])

@@ -24,6 +24,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
+from datetime import datetime, timezone  # noqa: E402
+
 from astryx.people import persona  # noqa: E402
 
 T0 = 1_750_000_000          # fixed epoch: no wall clock, no drift between runs
@@ -31,12 +33,16 @@ HOUR = 3600
 SENTINELS = ["SECRETPLANS", "my bank pin is 4321", "meet me at the clinic"]
 
 
+def _msg(ts, mine=True, text="x"):
+    """One message as a channel plugin's history gives it."""
+    return {"id": str(ts), "at": datetime.fromtimestamp(ts, timezone.utc).isoformat(), "from_me": mine, "sender": None if mine else "them",
+            "sender_name": None, "text": text, "media": None}
+
+
 def _msgs(n=20, step=HOUR, alternate=True, text=None):
     out = []
     for i in range(n):
-        out.append({"Timestamp": T0 + i * step,
-                    "FromMe": (i % 2 == 0) if alternate else True,
-                    "Text": text or SENTINELS[i % len(SENTINELS)]})
+        out.append(_msg(T0 + i * step, (i % 2 == 0) if alternate else True, text or SENTINELS[i % len(SENTINELS)]))
     return out
 
 
@@ -59,7 +65,7 @@ def test_signals_are_pure_and_deterministic():
 
 
 def test_balance_detects_a_one_sided_conversation():
-    one = [{"Timestamp": T0 + i * HOUR, "FromMe": True, "Text": "x"} for i in range(20)]
+    one = [_msg(T0 + i * HOUR) for i in range(20)]
     sig = persona.signals(one, now_ts=T0 + 30 * HOUR)
     assert sig["balance"] == 1.0
     assert "you do most of the reaching out" in persona.shape(sig)
@@ -74,7 +80,7 @@ def test_a_mutual_conversation_is_not_called_one_sided():
 def test_latency_is_absent_when_no_one_ever_replies():
     """A monologue has no reply latency. Reporting 0 — or any number — would be inventing a
     responsiveness that was never observed."""
-    one = [{"Timestamp": T0 + i * HOUR, "FromMe": True, "Text": "x"} for i in range(10)]
+    one = [_msg(T0 + i * HOUR) for i in range(10)]
     sig = persona.signals(one, now_ts=T0 + 20 * HOUR)
     assert sig["reply_theirs_min"] is None and sig["reply_mine_min"] is None
 
@@ -86,7 +92,7 @@ def test_two_messages_is_not_a_relationship():
 
 
 def test_one_message_returns_an_honest_nothing():
-    sig = persona.signals([{"Timestamp": T0, "FromMe": True, "Text": "x"}])
+    sig = persona.signals([_msg(T0)])
     assert sig.get("insufficient") and sig["messages"] <= 1
 
 
@@ -100,27 +106,27 @@ def test_dormancy_is_reported_rather_than_hidden():
 
 def test_an_unreachable_channel_is_UNREAD_not_CHARACTERLESS():
     from astryx.people import people
-    real = people._wa
+    real = people.chats
     try:
-        people._wa = lambda *a, **k: None
+        people.chats = lambda: None
         g = persona.build(limit=2)
         assert g["personas"] == {}
         assert any("UNREAD" in n or "unreachable" in n for n in g["notes"]), g["notes"]
     finally:
-        people._wa = real
+        people.chats = real
 
 
 def test_the_no_content_promise_is_stated_in_the_output():
     """The note is part of the contract: a reader of this artifact must be told what it is
     NOT, or they will assume the personas were read from what people said."""
     from astryx.people import people
-    real = people._wa
+    real = people.chats
     try:
-        people._wa = lambda *a, **k: ([] if a[0] == "chats" else None)
+        people.chats = lambda: []
         g = persona.build(limit=1)
         assert any("No message text" in n for n in g["notes"]), g["notes"]
     finally:
-        people._wa = real
+        people.chats = real
 
 
 if __name__ == "__main__":

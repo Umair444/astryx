@@ -33,6 +33,7 @@ class _Skip(Exception):
     """An arm whose estate is absent on this tree (estate.absent → 77): reported as NOT SEARCHED."""
 
 from astryx.people import people  # noqa: E402
+from astryx.plugins import reads  # noqa: E402
 
 # Built by CONCATENATION on purpose: the runtime value must be JID-shaped to exercise
 # the real parsers, but the pre-push privacy gate rightly refuses any JID-shaped
@@ -117,37 +118,75 @@ def test_an_absent_name_is_unknown_not_the_jid():
     assert out == "unknown" and "1234567890" not in out
 
 
+class _channel:
+    """The org's channels, stubbed: `chats` (None = unreachable) and `history(chat, limit)`."""
+    source = reads.Source("fixture", {})
+
+    def __init__(self, chats, history=lambda c, n: []):
+        self.chats, self.history = chats, history
+
+    def __enter__(self):
+        self.real = people.chats, people.history
+        people.chats = lambda: None if self.chats is None else [{**c, "source": self.source} for c in self.chats]
+        people.history = self.history
+
+    def __exit__(self, *a):
+        people.chats, people.history = self.real
+
+
+def _chat(i, kind="person", name="", last="2026-01-01T00:00:00Z"):
+    return {"id": i, "kind": kind, "name": name, "last": last}
+
+
+def _msg(at="2026-01-01T00:00:00Z", mine=False, text="", sender=FAKE_JID, name="Ada Lovelace"):
+    return {"id": "m", "at": at, "from_me": mine, "sender": None if mine else sender, "sender_name": None if mine else name,
+            "text": text, "media": None}
+
+
+GROUP = _chat(FAKE_GROUP, "group", "Fixture Group")
+
+
 def test_an_unreachable_channel_is_UNREAD_not_EMPTY():
     """A channel that is down must not render as 'this person knows nobody'. Silence from a
     broken instrument is not a negative result — the same law that nearly had me report
     'no such person found' from a usage message."""
-    real = people._wa
-    try:
-        people._wa = lambda *a, **k: None
+    with _channel(None):
         g = people.scan(limit_groups=2)
-        assert g["people"] == {} and g["groups"] == {}
-        assert any("unreachable" in n and "NOT" in n for n in g["notes"]), g["notes"]
+    assert g["people"] == {} and g["groups"] == {}
+    assert any("unreachable" in n and "NOT" in n for n in g["notes"]), g["notes"]
+
+
+def test_one_channel_that_does_not_answer_leaves_the_whole_read_unread():
+    """The nightly rebuild deletes this org's people before it writes them back, so two channels with one down must
+    not read as one channel: its people would be erased."""
+    up, down = reads.Source("up", {}), reads.Source("down", {})
+
+    async def answer(src):
+        if src is down:
+            raise people.Unanswered("chats: ConnectError")
+        return [_chat("1"), _chat("2", "other")]
+    real = reads.sources, reads.chats
+    try:
+        reads.chats = answer
+        reads.sources = lambda: [up]
+        assert [(c["id"], c["source"]) for c in people.chats()] == [("1", up)], "a chat that is no person or group is not read"
+        reads.sources = lambda: [up, down]
+        assert people.chats() is None
+        reads.sources = lambda: []
+        assert people.chats() is None, "no channel at all is unread too"
     finally:
-        people._wa = real
+        reads.sources, reads.chats = real
 
 
 def test_the_sender_derivation_limit_is_STATED_not_silent():
     """Membership comes from message senders, so a lurker is invisible. A graph that
     silently omits people is worse than one that says it does."""
-    real = people._wa
-
-    def stub(*a, **k):
-        if a[0] == "chats":
-            return [{"jid": FAKE_GROUP, "name": "Fixture Group", "last_message_ts": "2026-01-01"}]
-        return [{"SenderJID": FAKE_JID, "SenderName": "Ada Lovelace", "FromMe": False}]
-    try:
-        people._wa = stub
+    with _channel([GROUP], lambda c, n: [_msg(), _msg(mine=True)]):
         g = people.scan(limit_groups=1)
-        assert any("SENDERS" in n or "senders" in n for n in g["notes"]), g["notes"]
-        assert len(g["people"]) == 1 and len(g["edges"]) == 1
-        assert list(g["people"].values())[0]["label"] == "Ada Lovelace"
-    finally:
-        people._wa = real
+    assert any("SENDERS" in n or "senders" in n for n in g["notes"]), g["notes"]
+    assert len(g["people"]) == 1 and len(g["edges"]) == 1, "the owner's own message makes nobody a member"
+    assert list(g["people"].values())[0]["label"] == "Ada Lovelace"
+    assert list(g["people"].values())[0]["channel"] == "fixture"
 
 
 def test_the_scan_bounds_ITSELF_by_time():
@@ -159,46 +198,30 @@ def test_the_scan_bounds_ITSELF_by_time():
     So the scan must return a PARTIAL BUT VALID graph within budget, and say what it did
     not reach. Asserting the note matters as much as the timing — a silent truncation reads
     as 'this is the whole graph'."""
-    real = people._wa
-    calls = {"n": 0}
+    import time
+    calls = []
 
-    def slow(*a, **k):
-        if a[0] == "chats":
-            return [{"jid": "1000" + f"000000{i:04d}@" + "g.us", "name": f"G{i}",
-                     "last_message_ts": "2026-01-01"} for i in range(30)]
-        calls["n"] += 1
-        import time
+    def slow(chat, limit):
+        calls.append(chat["id"])
         time.sleep(0.05)
-        return [{"SenderJID": FAKE_JID, "SenderName": "Ada Lovelace", "FromMe": False}]
-    try:
-        people._wa = slow
+        return [_msg()]
+    with _channel([_chat(f"g{i}", "group", f"G{i}") for i in range(30)], slow):
         g = people.scan(limit_groups=30, budget_s=0.2)
-        assert any("TIME BUDGET" in n for n in g["notes"]), \
-            f"scan ran past its budget without saying so: {g['notes']}"
-        assert calls["n"] < 30, "the budget did not actually stop the walk"
-        assert g["people"], "a partial scan must still return a VALID graph, not nothing"
-    finally:
-        people._wa = real
+    assert any("TIME BUDGET" in n for n in g["notes"]), \
+        f"scan ran past its budget without saying so: {g['notes']}"
+    assert len(calls) < 30, "the budget did not actually stop the walk"
+    assert g["people"], "a partial scan must still return a VALID graph, not nothing"
 
 
 def test_no_raw_jid_reaches_any_emitted_field():
     """Belt to the braces: flatten everything scan() emits and assert the input jid is
-    absent from all of it, not just from the fields I remembered to check."""
-    real = people._wa
-
-    def stub(*a, **k):
-        if a[0] == "chats":
-            return [{"jid": FAKE_GROUP, "name": "Fixture Group", "last_message_ts": "2026-01-01"},
-                    {"jid": FAKE_JID, "name": "Ada Lovelace"}]
-        return [{"SenderJID": FAKE_JID, "SenderName": "Ada Lovelace", "FromMe": False}]
-    try:
-        people._wa = stub
-        g = people.scan(limit_groups=1)
-        blob = repr(g)
-        assert "1234567890" not in blob, "a raw jid reached the emitted graph"
-        assert "1111111111111111" not in blob, "a raw group jid reached the emitted graph"
-    finally:
-        people._wa = real
+    absent from all of it, not just from the fields I remembered to check. A name can be an id too, of any kind."""
+    lid = "9876" + "54321098765@" + "lid"
+    with _channel([GROUP, _chat(FAKE_JID, name="Ada Lovelace"), _chat(lid, name=lid)], lambda c, n: [_msg()]):
+        blob = repr(people.scan(limit_groups=1))
+    assert "1234567890" not in blob, "a raw jid reached the emitted graph"
+    assert "1111111111111111" not in blob, "a raw group jid reached the emitted graph"
+    assert "987654321098765" not in blob and "@lid" not in blob, "a raw id used as a name reached the emitted graph"
 
 
 def test_dm_edges_carry_frequency_and_recency_incrementally():
@@ -214,63 +237,49 @@ def test_dm_edges_carry_frequency_and_recency_incrementally():
         raise RuntimeError(got[1])
     import psycopg
     from astryx.security.sqlguard.fixture import fixture_db
-    chats = [{"jid": "111@s.whatsapp.net", "name": "A", "last_message_ts": "2026-10-01T10:00:00Z"},
-             {"jid": "222@s.whatsapp.net", "name": "B", "last_message_ts": "2026-09-01T10:00:00Z"},
-             {"jid": "333@s.whatsapp.net", "name": "C", "last_message_ts": "2026-08-01T10:00:00Z"}]
-    msgs = {"111@s.whatsapp.net": [{"Timestamp": "2026-01-02T00:00:00Z", "FromMe": True, "Text": "secret-1"},
-                                   {"Timestamp": "2026-10-01T10:00:00Z", "FromMe": False, "Text": "secret-2"}],
-            "222@s.whatsapp.net": [{"Timestamp": "2025-05-05T00:00:00Z", "FromMe": False, "Text": "secret-3"}] * 3}
-    chats.append({"jid": "444@s.whatsapp.net", "name": "D", "last_message_ts": None})   # an empty chat: messages null
+    chats = [_chat("111", name="A", last="2026-10-01T10:00:00Z"), _chat("222", name="B", last="2026-09-01T10:00:00Z"),
+             _chat("333", name="C", last="2026-08-01T10:00:00Z"), _chat("444", name="D", last=None)]     # 444: no message yet
+    msgs = {"111": [_msg("2026-10-01T10:00:00Z", text="secret-2"), _msg("2026-01-02T00:00:00Z", True, "secret-1")],
+            "222": [_msg("2025-05-05T00:00:00Z", text="secret-3")] * 3, "333": None, "444": []}
     calls = []
 
-    def stub(*a, **k):
-        calls.append(a[:2])
-        if a[:2] == ("chats", "list"):
-            return {"chats": chats}
-        if a[:2] == ("messages", "list"):
-            jid = a[a.index("--chat") + 1]
-            if jid == "444@s.whatsapp.net":
-                return {"messages": None}
-            return None if jid == "333@s.whatsapp.net" else {"messages": msgs[jid]}
-        return None
-    real, old_dsn = people._wa, _os.environ.get("ASTRYX_DSN")  # org-home: fixture-bound: saved to restore after the test binds its fixture
+    def history(chat, limit):
+        calls.append(chat["id"])
+        return msgs[chat["id"]]
+    old_dsn = _os.environ.get("ASTRYX_DSN")  # org-home: fixture-bound: saved to restore after the test binds its fixture
     try:
-        with fixture_db() as fx:
+        with fixture_db() as fx, _channel(chats, history):
             _os.environ["ASTRYX_DSN"] = fx["url"]
-            people._wa = stub
+
+            def rows(sql):
+                with psycopg.connect(fx["url"]) as c:
+                    return c.execute(sql).fetchall()
             r1 = people.dm_refresh(budget_s=30)
             assert r1["refreshed"] == 3 and r1["unreadable"] == 1, r1   # the empty chat is a 0-message edge
             blob = _json.dumps(r1)
             assert "secret" not in blob and "111" not in blob, "the report must carry counts only"
-            with psycopg.connect(fx["url"]) as c:
-                rows = {r[0]: r[1:] for r in c.execute(
-                    "SELECT dst, weight, mine, first_ts IS NOT NULL, last_ts IS NOT NULL FROM social_edge WHERE rel='dm'")}
-            assert rows[people.pid("111@s.whatsapp.net")] == (2, 1, True, True), rows
-            assert rows[people.pid("222@s.whatsapp.net")][:2] == (3, 0), rows
+            got = {r[0]: r[1:] for r in rows("SELECT dst, weight, mine, first_ts IS NOT NULL, last_ts IS NOT NULL "
+                                             "FROM social_edge WHERE rel='dm'")}
+            assert got[people.pid("111")] == (2, 1, True, True), got
+            assert got[people.pid("222")][:2] == (3, 0), got
             assert r1["store_reaches_back_to"].startswith("2025-05-05"), r1
             calls.clear()
             r2 = people.dm_refresh(budget_s=30)
-            assert r2["refreshed"] == 0 and sum(1 for c_ in calls if c_ == ("messages", "list")) == 1, (r2, calls)
-            chats[1]["last_message_ts"] = "2026-10-09T09:00:00Z"            # B wrote again
+            assert r2["refreshed"] == 0 and calls == ["333"], (r2, calls)
+            chats[1]["last"] = "2026-10-09T09:00:00Z"                       # B wrote again, and the read now starts later
+            msgs["222"] = [_msg("2026-10-09T09:00:00Z")]
             r3 = people.dm_refresh(budget_s=30)
-            assert r3["refreshed"] == 1, r3
-            people._wa = lambda *a, **k: {"chats": []} if a[:2] == ("chats", "list") else None
+            assert r3["refreshed"] == 1 and r3["store_reaches_back_to"].startswith("2025-05-05"), r3
             g1 = {"people": {"p-x": {"id": "p-x", "label": "x"}}, "groups": {"g-1": {"id": "g-1", "label": "grp"}},
                   "edges": [{"src": "p-x", "dst": "g-1", "rel": "member-of"}]}
             people.write_pg(g1)                                             # a night with a group edge
             people.write_pg({"people": {}, "groups": {}, "edges": []})     # the nightly rebuild (drops it)
-            with psycopg.connect(fx["url"]) as c:
-                gone = c.execute("SELECT count(*) FROM social_edge WHERE rel='member-of'").fetchone()[0]
-            assert gone == 0, "the rebuild replaces non-dm edges"
-            with psycopg.connect(fx["url"]) as c:
-                kept = c.execute("SELECT count(*) FROM social_edge WHERE rel='dm'").fetchone()[0]
-            assert kept == 3, f"the rebuild must keep dm edges, kept {kept}"
-            people._wa = lambda *a, **k: {"chats": chats} if a[:2] == ("chats", "list") else {
-                "messages": [{"Timestamp": "2026-10-09T00:00:00Z", "FromMe": True}] * 5}
-            st = people.dm_stats("111@s.whatsapp.net", cap=5)
+            assert rows("SELECT count(*) FROM social_edge WHERE rel='member-of'") == [(0,)], "the rebuild replaces non-dm edges"
+            assert rows("SELECT count(*) FROM social_edge WHERE rel='dm'") == [(3,)], "the rebuild must keep dm edges"
+            msgs["111"] = [_msg()] * 5
+            st = people.dm_stats(_chat("111"), cap=5)
             assert st["capped"] is True and st["n"] == 5, st
     finally:
-        people._wa = real
         if old_dsn is None:
             _os.environ.pop("ASTRYX_DSN", None)
         else:

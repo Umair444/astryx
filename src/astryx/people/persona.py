@@ -45,6 +45,7 @@ import json
 import statistics
 import sys
 import time as _time
+from datetime import datetime
 from pathlib import Path
 
 REPO = repo_root(__file__)
@@ -65,16 +66,10 @@ def signals(msgs: list[dict], now_ts: float | None = None) -> dict:
     so the oracle can drive it with fixtures and get identical answers every run."""
     ts = []
     for m in msgs:
-        t = m.get("Timestamp")
-        if isinstance(t, (int, float)):
-            ts.append((float(t), bool(m.get("FromMe")), m))
-        elif isinstance(t, str) and t:
-            try:
-                from datetime import datetime
-                ts.append((datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp(),
-                           bool(m.get("FromMe")), m))
-            except Exception:
-                continue
+        try:
+            ts.append((datetime.fromisoformat(m["at"].replace("Z", "+00:00")).timestamp(), m["from_me"], m))
+        except (AttributeError, ValueError):       # a message with no readable time
+            continue
     if len(ts) < 2:
         return {"messages": len(ts), "insufficient": True}
     ts.sort(key=lambda x: x[0])
@@ -89,7 +84,7 @@ def signals(msgs: list[dict], now_ts: float | None = None) -> dict:
             lat["mine" if f1 else "theirs"].append((t1 - t0) / 60.0)
 
     hours = [int((t % 86400) // 3600) for t, _, _ in ts]
-    media = sum(1 for _, _, m in ts if m.get("MediaType"))
+    media = sum(1 for _, _, m in ts if m["media"])
     now = now_ts if now_ts is not None else _time.time()
     return {
         "messages": len(ts),
@@ -149,14 +144,12 @@ def build(limit: int = MAX_CONTACTS, budget_s: float = BUDGET_S) -> dict:
     text is never returned, stored, or logged."""
     from astryx.people import people
     notes: list[str] = []
-    chats = people._wa("chats", "list", "--limit", "500")
-    if chats is None:
-        return {"personas": {}, "notes": ["whatsapp unreachable — nothing derived (this is "
+    found = people.chats()
+    if found is None:
+        return {"personas": {}, "notes": ["contacts unreachable — nothing derived (this is "
                                           "an UNREAD channel, not a person with no history)"]}
-    if isinstance(chats, dict):
-        chats = chats.get("chats") or chats.get("items") or []
-    dms = [c for c in chats if str(c.get("jid", "")).endswith("@s.whatsapp.net")]
-    dms.sort(key=lambda c: str(c.get("last_message_ts") or ""), reverse=True)
+    dms = [c for c in found if c["kind"] == "person"]
+    dms.sort(key=lambda c: str(c["last"] or ""), reverse=True)
     todo = dms[:limit]
     if len(dms) > len(todo):
         notes.append(f"derived for the {len(todo)} most recently active of {len(dms)} direct "
@@ -171,16 +164,14 @@ def build(limit: int = MAX_CONTACTS, budget_s: float = BUDGET_S) -> dict:
                          f"partial but valid; the rest are underived, not characterless")
             break
         done += 1
-        res = people._wa("messages", "list", "--chat", c["jid"],
-                         "--limit", str(MSGS_PER_CONTACT))
-        if res is None:
+        msgs = people.history(c, MSGS_PER_CONTACT)
+        if msgs is None:
             continue
-        msgs = res.get("messages") if isinstance(res, dict) else res
-        sig = signals(msgs or [])
+        sig = signals(msgs)
         if sig.get("messages", 0) < 2:
             continue
-        out[people.pid(c["jid"])] = {
-            "label": people._display(c.get("name"), c["jid"]),
+        out[people.pid(c["id"])] = {
+            "label": people._display(c["name"], c["id"]),
             "shape": shape(sig),
             **{k: v for k, v in sig.items() if k not in ("first_ts", "last_ts")},
         }

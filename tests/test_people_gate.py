@@ -388,15 +388,15 @@ try:
         # CUTOVER: the writers, pointed at the fixture.
         os.environ["ASTRYX_DSN"], os.environ["ASTRYX_ORG"] = fx["dsn"], ORG  # org-home: fixture-bound: the test BINDS its fixture DSN here (a write)
         from astryx.people import people, persona
-        real_wa = people._wa
-        people._wa = lambda *a, **k: None                   # main's write_pg ends in dm_refresh: never the live wacli
+        real_chats = people.chats
+        people.chats = lambda: None                   # main's write_pg ends in dm_refresh: never the live channels
         try:
             people.write_pg({"people": {p[0]: {"id": p[0], "label": p[1], "direct": p[2]} for p in PEOPLE},
                          "groups": {"g1": {"id": "g1", "label": "Group"}},
                          "edges": [{"src": "pA", "dst": "g1"}]},
                         personas={"pA": {"relation": "LEAK", "who": "LEAK", "shape": "LEAK", "confidence": "LEAK"}})
         finally:
-            people._wa = real_wa
+            people.chats = real_chats
         with psycopg.connect(fx["dsn"], autocommit=True) as c:
             want("CUTOVER: people.write_pg writes no detail onto social_person",
                  c.execute(M.LEFT_SQL).fetchone()[0] == 0)
@@ -413,15 +413,15 @@ try:
         # and skips a labelled one, and never writes social_person.
         from astryx.people import persona_llm
         jids = {"pA@s.whatsapp.net": "pA", "pD@s.whatsapp.net": "pD"}
-        real = people._wa, people.pid, persona_llm.classify
+        real = people.chats, people.history, people.pid, persona_llm.classify
         people.pid = lambda j: jids[j]
-        people._wa = lambda *a, **k: ([{"jid": j, "last_message_ts": "1"} for j in jids] if a[0] == "chats"
-                                      else {"messages": [{"Text": "a message long enough to be sampled " * 2}]})
+        people.chats = lambda: [{"id": j, "kind": "person", "name": "", "last": "1"} for j in jids]
+        people.history = lambda c, n: [{"text": "a message long enough to be sampled " * 2, "media": None, "from_me": False}]
         persona_llm.classify = lambda text: {"relation": "neighbour", "who": "next door", "confidence": "low"}
         try:
             res = persona_llm.run(limit=5, budget_s=60)
         finally:
-            people._wa, people.pid, persona_llm.classify = real
+            people.chats, people.history, people.pid, persona_llm.classify = real
         with psycopg.connect(fx["dsn"], autocommit=True) as c:
             kd = dict(c.execute("SELECT pid, kind FROM social_relation WHERE org=%s AND pid IN ('pA','pD')",
                                 (ORG,)).fetchall())

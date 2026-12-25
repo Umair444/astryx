@@ -103,17 +103,17 @@ def classify(chat_text: str, model: str = MODEL, timeout: int = PER_CALL_TIMEOUT
 
 
 def _render(msgs: list[dict]) -> str:
-    """The sample shown to the model. Direction is labelled because who says what is most of
+    """The sample shown to the model, the oldest first (`msgs` is the newest first). Direction is labelled because who says what is most of
     the signal; timestamps are dropped as noise for this judgement."""
     out = []
-    for m in msgs[-SAMPLE:]:
-        t = (m.get("Text") or m.get("DisplayText") or "").strip()
+    for m in reversed(msgs):
+        t = m["text"].strip()
         if not t:
-            if m.get("MediaType"):
-                t = f"[{m['MediaType']}]"
+            if m["media"]:
+                t = f"[{m['media']}]"
             else:
                 continue
-        out.append(("owner: " if m.get("FromMe") else "them: ") + t[:220])
+        out.append(("owner: " if m["from_me"] else "them: ") + t[:220])
     return "\n".join(out)
 
 
@@ -126,13 +126,11 @@ def run(limit: int = DEFAULT_LIMIT, budget_s: float = 600) -> dict:
         return {"labelled": 0, "notes": ["no ASTRYX_DSN"]}
     org = people._org()
 
-    chats = people._wa("chats", "list", "--limit", "500")
-    if chats is None:
-        return {"labelled": 0, "notes": ["whatsapp unreachable — nothing labelled"]}
-    if isinstance(chats, dict):
-        chats = chats.get("chats") or chats.get("items") or []
-    dms = [c for c in chats if str(c.get("jid", "")).endswith("@s.whatsapp.net")]
-    dms.sort(key=lambda c: str(c.get("last_message_ts") or ""), reverse=True)
+    found = people.chats()
+    if found is None:
+        return {"labelled": 0, "notes": ["contacts unreachable — nothing labelled"]}
+    dms = [c for c in found if c["kind"] == "person"]
+    dms.sort(key=lambda c: str(c["last"] or ""), reverse=True)
 
     started = _time.monotonic()
     done = skipped = 0
@@ -140,7 +138,7 @@ def run(limit: int = DEFAULT_LIMIT, budget_s: float = 600) -> dict:
         for c in dms[:limit]:
             if _time.monotonic() - started > budget_s:
                 break
-            pid = people.pid(c["jid"])
+            pid = people.pid(c["id"])
             with conn.cursor() as cur:
                 cur.execute("SELECT r.kind FROM social_person p LEFT JOIN social_relation r "
                             "ON r.org=p.org AND r.pid=p.id WHERE p.org=%s AND p.id=%s",
@@ -149,12 +147,10 @@ def run(limit: int = DEFAULT_LIMIT, budget_s: float = 600) -> dict:
             if row is None or row[0]:
                 skipped += 1
                 continue                    # unknown to the graph, or already labelled
-            res = people._wa("messages", "list", "--chat", c["jid"],
-                             "--limit", str(SAMPLE * 2))
-            if res is None:
+            msgs = people.history(c, SAMPLE)
+            if msgs is None:
                 continue
-            msgs = res.get("messages") if isinstance(res, dict) else res
-            text = _render(msgs or [])
+            text = _render(msgs)
             if len(text) < 60:
                 continue
             lab = classify(text)
