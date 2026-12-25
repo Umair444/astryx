@@ -7,9 +7,9 @@ calm one emit the same nothing. `nucleus/pulse_watch.py`, the one guard that liv
 the pulse, was deleted by the one-clock ruling (2f85ec6; seed, thread pulse-watch-orphaned
 msg 15670). The liveness law still binds — the pulse's death must be learnable — so the
 witness moves INTO an always-on service that is already a separate process and a separate
-failure domain: the whatsapp bridge, the owner's lifeline. No second timer is created; the
-witness rides the bridge's existing `listen()` loop (a 60s poll timeout) and, when the
-clock looks dead, rings the owner through the bridge's own send path.
+failure domain: the channel plugins' host, or the whatsapp bridge until a plugin carries
+WhatsApp. No second timer is created; the witness rides its host's existing `listen()` loop
+(a 60s poll timeout, and every reconnect attempt) and rings the owner through it.
 
 THE SIGNAL is `max(triggers.last_eval)` — the freshest moment the pulse found ANY trigger
 due (pulse.py stamps last_eval=now() for every due trigger each tick). If the pulse runs,
@@ -32,6 +32,10 @@ POLARITY, the three ways this must not misfire:
     that pages a human, unknown resolves to quiet, never to a false alarm (feedback:
     fail-safe polarity by cost; matches escalation.py's unknown->silent for an actuator).
     An unknown does NOT clear an existing latch — a DB blip must not read as recovery.
+  * BLIND (the query has failed for STALE_SEC) -> its own ring. The pulse can't run without
+    the database, so an unreadable clock is one of the commonest dead ones; ten minutes of it
+    is an outage, not a blip (abstractor-1 80229). Once it reads again, the pulse gets the
+    same STALE_SEC to catch up before its age counts: it was stopped by the outage.
 
 FAIL-OPEN IS ABSOLUTE. The bridge is the owner's lifeline; a DB hiccup or a bug in this
 witness must never break message delivery. Every DB touch is wrapped, and `tick()` cannot
@@ -40,10 +44,9 @@ witness re-checks and re-alarms — correct, because a restart must not hide a s
 condition, and the condition re-accrues on the next read (feedback: amnesia polarity —
 forgetting is safe only for what re-accrues).
 
-READER-IN-FAILURE-DOMAIN, acknowledged: the witness can only speak while the whatsapp
-bridge itself is up. That is deliberate — the bridge is a different systemd unit from the
-pulse timer, so it survives a pulse stop. If the bridge is down, its own silence (no owner
-messages at all) is the signal, owned by delivery health, not by this file.
+GRADE: detection, while its host process is up and one channel is. A dead database is told
+only from the plugins' host, whose ring needs none (bridges/channels.py), and only if the host
+was already up: started into the outage, it knows neither the routes nor the owner's chat.
 
 A DECLARED PAUSE (a1 #50699, seed #50722). The owner can pause the org on purpose
 (scripts/pause.sh stops the timer and writes var/org_pause.json). On 10-12 an ordered pause
@@ -93,24 +96,28 @@ def timer_unit() -> str:
 # decision verbs returned by classify() — a closed set, so an unknown verb is a bug, loud
 ALARM = "alarm"
 PAUSED = "paused"
+BLIND = "blind"
 RECOVER = "recover"
 SILENT = "silent"
 
 
 def classify(age_sec: Optional[float], alarmed: bool, last_alarm: Optional[float],
              now: float, *, paused: bool = False, last_kind: Optional[str] = None,
+             blind_sec: Optional[float] = None,
              stale_sec: float = STALE_SEC, renag_sec: float = RENAG_SEC,
              pause_renag_sec: float = PAUSE_RENAG_SEC) -> str:
     """Pure. Given the freshness of the clock and our latch, decide what to say NOW.
 
     age_sec: seconds since max(triggers.last_eval), or None for UNKNOWN (no enabled
     triggers / unreadable). now/last_alarm are wall-clock seconds. paused: a VALID pause
-    declaration is in force. last_kind: the verb of the last ring (ALARM or PAUSED; None
-    reads as ALARM, the only kind there was before pauses). Never mutates."""
-    if age_sec is None:
+    declaration is in force. last_kind: the verb of the last ring (ALARM, PAUSED or BLIND; None
+    reads as ALARM, the only kind there was before pauses). blind_sec: how long the clock has
+    been unreadable, None when it was read. Never mutates."""
+    if age_sec is None and (blind_sec or 0) <= stale_sec:
         return SILENT                       # unknown -> quiet, and DO NOT clear the latch
-    if age_sec > stale_sec:
-        kind, every = (PAUSED, pause_renag_sec) if paused else (ALARM, renag_sec)
+    if age_sec is None or age_sec > stale_sec:
+        kind, every = ((BLIND, renag_sec) if age_sec is None else
+                       (PAUSED, pause_renag_sec) if paused else (ALARM, renag_sec))
         if not alarmed:
             return kind                     # first cross
         if (last_kind or ALARM) != kind:
@@ -192,7 +199,7 @@ def _alarm_body(age_sec: float, stop_age: Optional[float] = None) -> str:
             f"is down EVERY scheduled guard is silent (health and death look identical from "
             f"inside).{_since(stop_age)} No pause is declared. Check on the server: "
             f"`systemctl status {timer_unit()}` then "
-            f"`systemctl start {timer_unit()}`. — pulse-witness (whatsapp bridge)")
+            f"`systemctl start {timer_unit()}`. — pulse-witness")
 
 
 def _paused_body(decl: dict, age_sec: float, stop_age: Optional[float] = None) -> str:
@@ -202,7 +209,13 @@ def _paused_body(decl: dict, age_sec: float, stop_age: Optional[float] = None) -
             f"has been evaluated in {age_sec/60:.0f} min, as expected while paused."
             f"{_since(stop_age)} To resume: `scripts/pause.sh off` (or "
             f"`sudo systemctl start {timer_unit()}`). This reminder repeats daily. "
-            f"— pulse-witness (whatsapp bridge)")
+            f"— pulse-witness")
+
+
+def _blind_body(blind_sec: float) -> str:
+    return (f"\U0001F534 ASTRYX can't read its database, for {blind_sec/60:.0f} min now. Until it is back no "
+            f"trigger runs and no message moves. Check on the server that the database's container is up "
+            f"(`docker ps`) and that the disk isn't full (`df -h /`). — pulse-witness")
 
 
 def _recover_body(age_sec: float) -> str:
@@ -241,6 +254,8 @@ class PulseWitness:
         self.last_alarm: Optional[float] = None
         self.last_kind: Optional[str] = None
         self._last_check: Optional[float] = None
+        self._blind: Optional[float] = None      # since when the clock can't be read
+        self._back: Optional[float] = None       # when it could be again
 
     async def tick(self) -> None:
         """One witness beat. Fail-open: any error is swallowed so the caller's delivery
@@ -251,12 +266,16 @@ class PulseWitness:
                 return                       # throttled — cheap no-op on a busy loop
             self._last_check = m
 
+            now, age = self._clock(), None
             try:
                 age = await self._read_age()
-            except Exception:
-                return                       # a DB blip is UNKNOWN, and unknown is silent
-
-            now = self._clock()
+                if self._blind is not None:
+                    self._blind, self._back = None, now
+            except Exception:                # UNKNOWN: silent for a blip, BLIND once it lasts
+                self._blind = now if self._blind is None else self._blind
+            blind = None if self._blind is None else now - self._blind
+            if (age or 0) > self.stale_sec and self._back is not None and now - self._back <= self.stale_sec:
+                return                       # just back: the outage stopped the pulse, let it catch up
             decl, stop_age = None, None
             if age is not None and age > self.stale_sec:   # only a stale clock needs the facts
                 try:
@@ -269,20 +288,22 @@ class PulseWitness:
                     stop_age = None
             paused = covers(decl, stop_age, now)
             verb = classify(age, self.alarmed, self.last_alarm, now,
-                            paused=paused, last_kind=self.last_kind,
+                            paused=paused, last_kind=self.last_kind, blind_sec=blind,
                             stale_sec=self.stale_sec, renag_sec=self.renag_sec,
                             pause_renag_sec=self.pause_renag_sec)
             if verb == SILENT:
                 return
             if verb == RECOVER:
                 body = _recover_body(age)
+            elif verb == BLIND:
+                body = _blind_body(blind)
             else:
                 body = (_paused_body(decl, age, stop_age) if verb == PAUSED
                         else _alarm_body(age, stop_age))
             # Send FIRST; only latch on success, so a failed ring is retried next tick
             # rather than swallowed by a latch that thinks it already spoke.
             await self._send(body)
-            if verb in (ALARM, PAUSED):
+            if verb in (ALARM, PAUSED, BLIND):
                 self.alarmed = True
                 self.last_alarm = self._clock()
                 self.last_kind = verb

@@ -5,6 +5,8 @@ astryx.plugins.channel decides, common.py does what every chat bridge does, and 
             call through the gateway as core's channel door (its own channel's fixed calls, one ledger row each)
   inbound   the plugin POSTs /in on <its data folder>/inbound.sock with its token; the socket says which plugin it is
             (a container sees /data/inbound.sock). channel.parse + ingress decide; identity_of names the sender
+  witness   the org's one clock, or its database, has died (bridges/pulse_witness.py): told from here, without the
+            database if it must
   progress  one bubble per job (bridges/progress.py), for a channel that can edit
 
 Run: python -m bridges.channels   (repo root; ASTRYX_CHANNELS_PORT, default 8486: /health on loopback, never /in)"""
@@ -14,6 +16,7 @@ import hmac
 import json
 import socket
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import asyncpg
@@ -21,13 +24,15 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 
 from .common import (Book, Outcome, cards_for, describe_media, door_open, door_org_ok, env, identity_of, link_reply, listen,
-                     live_steps_ok, media_path, reacted_message, reaction_signal, record_poll, released, renew,
-                     resolve_quoted_body, signed, split_files, split_polls, update_poll_votes, vote_body, wire_chat,
+                     live_steps_ok, media_path, pulse_age, reacted_message, reaction_signal, record_poll, released, renew,
+                     resolve_quoted_body, ring_owner, signed, split_files, split_polls, update_poll_votes, vote_body, wire_chat,
                      wire_insert)
 from .embed_root import Refused, owner_only, read_checked
 from .progress import Progress
+from .pulse_witness import PulseWitness
 from astryx.core import address, channels  # noqa: E402  after .common, which puts src/ on the path
-from astryx.plugins import channel as C, gateway as G, manifest as M, runtime, store  # noqa: E402
+from astryx.plugins import channel as C, decide as D, gateway as G, manifest as M, runtime, store  # noqa: E402
+from astryx.pulse import alarm  # noqa: E402
 
 DSN, PORT = env("ASTRYX_DSN"), int(env("ASTRYX_CHANNELS_PORT", "8486") or 8486)
 INBOUND_MAX = 32 * 1024 * 1024
@@ -37,8 +42,9 @@ pool: asyncpg.Pool | None = None
 class Lane:
     """One channel plugin: its routes, its bubbles, its calls."""
 
-    def __init__(self, entry: dict, ch: channels.Channel, base: Path | None = None):
-        self.entry, self.ch, self.name, self.book = entry, ch, ch.name, Book(ch.name)
+    def __init__(self, ch: channels.Channel, base: Path | None = None):
+        self.ch, self.name, self.base, self.book = ch, ch.name, base, Book(ch.name)
+        entry = self.entry
         self.token = store.token_of(ch.name, base)
         self.where = G.transport(entry, runtime.sock_of(entry, base))
         self.inbound_sock = None if self.where.get("uds") is None else Path(runtime.inbound_of(entry, base))
@@ -53,6 +59,14 @@ class Lane:
                       f"LIKE '{ch.person}-%')) OR {address.reaches_sql(ch.name)} OR (to_agent='owner' AND thread LIKE "
                       f"'tier-%' AND delivery->'release'->>'channel' = '{ch.name}')"
                       + (" OR (to_agent='owner' AND (thread IS NULL OR thread LIKE 't-%'))" if self.home else ""))
+
+    @property
+    def entry(self) -> dict:
+        """The plugin as the owner has it now, read per call: an acceptance that lapses stops the next one."""
+        entry = store.get(self.name, self.base)
+        if entry is None:
+            raise G.CallFailed(f"{self.name} isn't installed")
+        return entry
 
     def sign(self, agent: str, text: str, chat: str) -> str:
         return signed(agent, text, self.book.routes().chat(chat), self.bold)
@@ -215,7 +229,7 @@ LANES: dict[str, Lane] = {}                        # by inbound socket path
 
 
 def lanes(base: Path | None = None) -> list[Lane]:
-    return [Lane(store.get(c.plugin, base), c, base) for c in channels.plugins() if store.get(c.plugin, base)]
+    return [Lane(c, base) for c in channels.plugins() if store.get(c.plugin, base)]
 
 
 app = FastAPI()
@@ -247,15 +261,52 @@ async def inbound(request: Request):
 ALL: list[Lane] = []
 
 
+OWED: list[tuple] = []                             # alarms sent with no database: (when, plugin, call hash), for the ledger
+
+
+async def clock() -> float | None:
+    """The witness's read; the first one that works again writes what the ledger is owed."""
+    age = await pulse_age(pool)
+    while OWED:
+        await pool.execute(G.OWED, *OWED[0])
+        OWED.pop(0)
+    return age
+
+
+async def ring(body: str) -> None:
+    """The witness's ring: the wire, as every alarm; with no database, straight to each plugin where the seed reaches the
+    owner (the chat is the route table's last good read). Raises when nobody was reached, so the witness tries again."""
+    try:
+        return await asyncio.wait_for(ring_owner(pool, "pulse-witness", body), 15)
+    except Exception as e:  # noqa: BLE001 — the database is what may be gone
+        why = [f"wire: {type(e).__name__}"]
+    reached = False
+    for ln in ALL:
+        home = ln.book.routes().doorbell(alarm.AGENT)
+        if home is None:
+            continue
+        try:
+            await G.send_without_ledger(ln.entry, ln.where, str(home["chat"]), body)
+        except Exception as e:  # noqa: BLE001 — the next channel may still work
+            why.append(f"{ln.name}: {type(e).__name__}")
+            continue
+        reached = True
+        OWED.append((datetime.now(timezone.utc), ln.name, D.call_hash(ln.name, "send", {"chat": str(home["chat"]), "text": body})))
+    if not reached:
+        raise G.CallFailed("nobody was reached (" + "; ".join(why) + ")")
+
+
 async def main() -> None:
     global pool
     pool = await asyncpg.create_pool(DSN, min_size=1, max_size=6)
     socks = [socket.create_server(("127.0.0.1", PORT))]
+    witness = PulseWitness(clock, ring)            # it paces itself, so every lane's loop may carry it
     for ln in lanes():
         ALL.append(ln)
         await ln.book.refresh(pool)
         asyncio.create_task(ln.book.follow(pool))
-        asyncio.create_task(listen(DSN, ln.claim, ln.deliver, ln.progress.on_step if ln.progress else _no_step))
+        asyncio.create_task(listen(DSN, ln.claim, ln.deliver, ln.progress.on_step if ln.progress else _no_step,
+                                   on_idle=witness.tick))
     socks += inbound_sockets(ALL)
     await uvicorn.Server(uvicorn.Config(app, log_level="warning")).serve(sockets=socks)
 

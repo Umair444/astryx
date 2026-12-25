@@ -361,6 +361,23 @@ async def channel_call(conn, entry: dict, where: dict, tool: str, args: dict, ag
     return result_of(out["result"])
 
 
+async def send_without_ledger(entry: dict, where: dict, chat: str, text: str) -> None:
+    """The one send that needs no database: core's own word that the database is gone. The owner's acceptance is still
+    asked (the pin, from the store's file); what it can't do is write its ledger row, so its caller does once it can (OWED)."""
+    from . import runtime
+    if not runtime.networked(entry):
+        raise CallFailed(f"{entry['id']} is off or waits for the owner's review")
+    async with session(where) as s:
+        pin, _ = await pin_now(s, _tools(await asyncio.wait_for(s.list_tools(), TIMEOUT)))
+        if pin != entry["accepted"]["pin"]:
+            raise CallFailed(f"{entry['id']}'s tools changed since the owner accepted them")
+        res = await asyncio.wait_for(s.call_tool("send", {"chat": chat, "text": text}), TIMEOUT)
+    if res.isError:
+        raise CallFailed(f"{entry['id']}.send failed")
+
+
+OWED = """INSERT INTO plugin_calls (ts, caller, via, plugin, tool, call_hash, class, basis, ms, ok)
+  VALUES ($1, 'core:alarm', 'channel', $2, 'send', $3, 'send', 'channel', 0, true)"""
 CARD = """INSERT INTO plugin_cards (key, plugin, tool, uri, page_sha, pin, made_by, args, result)
   VALUES ($9, $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb) RETURNING key"""
 RUNNING_SQL = """SELECT EXISTS (SELECT 1 FROM plugin_calls WHERE tenant = cog.tenant() AND trigger = %s AND ms IS NULL

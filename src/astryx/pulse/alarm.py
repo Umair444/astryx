@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from astryx.core import channels, routes
 
+ROUTES = "SELECT id, channel, chat, agent, purpose, rule, person FROM route WHERE purpose = 'standing'"
 AGENT = "seed"                           # whose doorbell an alarm of the org's own rings (bridges: "else seed's")
 
 
@@ -40,7 +41,7 @@ def doorbells(rows: list[dict], down=()) -> list[str]:
 def ring_owner(ctx, body: str, down=()) -> bool:
     """Say it on every channel where AGENT reaches the owner: a channel can be up and still not deliver, so none is trusted
     alone. A doorbell can be a group: a body here never carries anything personal."""
-    threads = doorbells(ctx.sql("SELECT id, channel, chat, agent, purpose, rule, person FROM route WHERE purpose = 'standing'"), down)
+    threads = doorbells(ctx.sql(ROUTES), down)
     for thread in threads:
         ctx.say("owner", body, thread=thread)
     return bool(threads)

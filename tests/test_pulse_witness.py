@@ -165,6 +165,38 @@ check("FAIL-OPEN: nothing is sent on a DB blip", h3.sent == [])
 check("FAIL-OPEN: a DB blip does NOT clear the alarm latch (blip != recovery)",
       w3.alarmed is True)
 
+# BLIND — a clock that can't be read for 10 min: the pulse can't run without its database (abstractor-1 80229)
+hb = Harness(RuntimeError("pg down"))
+wb = hb.witness()
+
+
+def beat(h, w, minutes, age):
+    """The next look, `minutes` later, at a clock that reads `age`."""
+    h.wall += minutes * 60
+    h.mono += minutes * 60
+    h._age = age
+    run(w.tick())
+    return len(h.sent)
+
+
+run(wb.tick())
+check("BLIND: nine unreadable minutes are a blip", beat(hb, wb, 9, RuntimeError("pg down")) == 0)
+check("BLIND: eleven are an outage, said once and naming the database",
+      beat(hb, wb, 2, RuntimeError("pg down")) == 1 and "database" in hb.sent[0] and "11 min" in hb.sent[0], str(hb.sent))
+check("BLIND: held on the re-nag ladder", beat(hb, wb, 60, RuntimeError("pg down")) == 1
+      and beat(hb, wb, 121, RuntimeError("pg down")) == 2)
+check("BLIND: back, the clock is as old as the outage: the pulse gets time to catch up, no false DOWN",
+      beat(hb, wb, 2, 190 * 60) == 2 and wb.alarmed is True)
+check("BLIND: ...and once it ticks, he hears it is back", beat(hb, wb, 2, 30) == 3 and "back" in hb.sent[2], str(hb.sent[2:]))
+hb._age = RuntimeError("pg down")
+beat(hb, wb, 5, RuntimeError("pg down")), beat(hb, wb, 11, RuntimeError("pg down"))
+check("BLIND: a pulse that stays dead after the database is back is DOWN",
+      beat(hb, wb, 2, 20 * 60) == 4 and beat(hb, wb, 11, 31 * 60) == 5 and "DOWN" in hb.sent[4], str(hb.sent[4:]))
+ho = Harness(None)
+wo = ho.witness()
+run(wo.tick())
+check("BLIND: no trigger enabled is an answer, never an outage", beat(ho, wo, 30, None) == 0 and beat(ho, wo, 30, None) == 0)
+
 # THROTTLE — two ticks inside CHECK_SEC read the DB (and thus send) at most once.
 class Counting(Harness):
     def __init__(self, age):

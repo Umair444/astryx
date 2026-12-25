@@ -1667,6 +1667,8 @@ async def service_log(unit: str, lines: int = 40):
 @app.get("/api/services")
 async def services():
     out = [unit_state(u) for u in service_units()]
+    if _channels.BY_NAME["whatsapp"].plugin:       # a plugin carries it: its host is a unit above, the old container is no part of it
+        return out
     try:
         r = subprocess.run(["docker", "inspect", "wacli-sync",
                             "--format", "{{.State.Status}} {{.State.StartedAt}}"],

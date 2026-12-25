@@ -350,11 +350,63 @@ try:
         arm("a reaction: a stranger's drops, the owner's on no agent's message drops, the owner's on cook's lands once",
             "dropped" in r.json() and "dropped" in r2.json() and "dropped" not in r3.json() and after - before == 1,
             (r.text, r2.text, r3.text, after - before, sent_id))
+        H.ALL[:] = [home]
+        await H.ring("the pulse is down")
+        rung = await pool.fetch("SELECT thread, body FROM messages WHERE from_agent = 'pulse-witness' ORDER BY id DESC LIMIT 1")
+        arm("W: the witness rings by the wire, on the chat where the seed reaches the owner", [tuple(r) for r in rung]
+            == [("ec:u-own", "the pulse is down")], [tuple(r) for r in rung])
+
+        class Gone:
+            def __getattr__(self, _):
+                raise ConnectionError("postgres is gone")
+        n, led = len(calls()), await pool.fetchval("SELECT count(*) FROM plugin_calls")
+        H.pool = Gone()
+        try:
+            await H.ring("the database is gone")
+            blind = "read"
+            try:
+                await H.clock()
+            except ConnectionError:
+                blind = "unreadable"
+        finally:
+            H.pool = pool
+        arm("W: with no database it goes straight to the plugin, to the same chat", len(calls()) == n + 1
+            and (calls()[-1]["chat"], calls()[-1]["text"]) == ("u-own", "the database is gone") and blind == "unreadable", calls()[-1:])
+        arm("W: ...and the ledger is owed it until the database is back", len(H.OWED) == 1
+            and await pool.fetchval("SELECT count(*) FROM plugin_calls") == led)
+        await H.clock()
+        row = await pool.fetchrow("SELECT caller, tool, ok FROM plugin_calls ORDER BY id DESC LIMIT 1")
+        arm("W: ...then it is written, once", tuple(row) == ("core:alarm", "send", True) and not H.OWED
+            and await pool.fetchval("SELECT count(*) FROM plugin_calls") == led + 1, dict(row))
         n = len(calls())
-        lane.entry = {**lane.entry, "accepted": {**lane.entry["accepted"], "pin": "0" * 64}}
+        good = lane.entry
+        store.put({**good, "accepted": {**good["accepted"], "pin": "0" * 64}}, base)
         st = await reply("after a rug pull")
         arm("a moved pin stops delivery: nothing reaches the plugin, the row is dead", st["status"] == "dead"
             and len(calls()) == n, (dict(st), len(calls()) - n))
+        H.pool = Gone()
+        try:
+            await H.ring("the database is gone")
+            rang = "reached"
+        except G.CallFailed as e:
+            rang = str(e)
+        finally:
+            H.pool = pool
+        arm("W: a moved pin stops that ring too, and says nobody was reached (so it is tried again)", "nobody was reached" in rang
+            and len(calls()) == n and not H.OWED, rang)
+        store.put(good, base)
+        rode = asyncio.Event()
+
+        async def rider():
+            rode.set()
+        from bridges.common import listen
+        tap = asyncio.create_task(listen("postgresql://nobody@127.0.0.1:1/none", "true", None, None, on_idle=rider))
+        try:
+            await asyncio.wait_for(rode.wait(), 10)
+        except asyncio.TimeoutError:
+            pass
+        tap.cancel()
+        arm("W: a rider rides on while the database can't be reached", rode.is_set())
         from bridges.providers import registry
         registry._providers.clear()
         prov = registry.providers()["echo"]

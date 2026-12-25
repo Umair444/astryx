@@ -820,18 +820,37 @@ def _elsewhere(role: str, n: int, since: int) -> str:
 
 
 # -------------------------------------------------------------------- doorbell
+async def pulse_age(pool) -> float | None:
+    """Seconds since the pulse last evaluated any trigger; None with no trigger on. A database that hangs raises too."""
+    return await asyncio.wait_for(pool.fetchval(
+        "SELECT extract(epoch FROM now() - max(last_eval))::float AS age FROM triggers WHERE enabled"), 10)
+
+
+async def ring_owner(pool, who: str, body: str) -> None:
+    """A bridge's own alarm to the owner: on every channel where the seed reaches him (pulse/alarm.py, the triggers' way),
+    or un-threaded, to his home channel, when no route says where."""
+    from astryx.pulse import alarm
+    for thread in alarm.doorbells([dict(r) for r in await pool.fetch(alarm.ROUTES)]) or [None]:
+        await wire_insert(pool, who, "local", "owner", thread, "chat", body)
+
+
 async def listen(dsn: str, pending_where: str, deliver, on_step, on_idle=None):
     """The reconnecting wire tap every bridge runs: LISTEN astryx_wire +
     astryx_steps; on wire ring, claim this surface's pending rows via
     `pending_where` and hand each to deliver(row); steps go to on_step(ev).
 
     on_idle (optional): an async no-arg callback invoked once per inner-loop pass —
-    at least every 60s (the q.get timeout), more often when the wire is busy. It rides
-    this existing periodic path so a bridge can run a lightweight watcher WITHOUT a
-    second timer or task. It is called inside a try/except that swallows everything: a
-    rider's fault must never break this bridge's message delivery. Only whatsapp passes
-    one today (the pulse-liveness witness, bridges/pulse_witness.py); the other bridges
-    leave it None and are unaffected."""
+    at least every 60s (the q.get timeout), more often when the wire is busy — and on every
+    failed connection: the database being away is what one rider is there to notice (the
+    pulse witness, bridges/pulse_witness.py). It rides this existing periodic path so a
+    bridge can run a lightweight watcher WITHOUT a second timer or task. Everything it raises
+    is swallowed: a rider's fault must never break this bridge's message delivery."""
+    async def ride():
+        if on_idle is not None:
+            try:
+                await on_idle()
+            except Exception:
+                pass                  # the wire tap never breaks for a rider's fault
     while True:
         try:
             conn = await asyncpg.connect(dsn)
@@ -841,11 +860,7 @@ async def listen(dsn: str, pending_where: str, deliver, on_step, on_idle=None):
             await channels.listen(conn, ("wire", "steps"), lambda chan, payload: q.put_nowait((chan, payload)))
             conn.add_termination_listener(lambda c: q.put_nowait(("__dead__", "")))
             while True:
-                if on_idle is not None:
-                    try:
-                        await on_idle()
-                    except Exception:
-                        pass          # the wire tap never breaks for a rider's fault
+                await ride()
                 try:
                     chan, payload = await asyncio.wait_for(q.get(), timeout=60)
                 except asyncio.TimeoutError:
@@ -867,4 +882,5 @@ async def listen(dsn: str, pending_where: str, deliver, on_step, on_idle=None):
                 for row in rows:
                     await deliver(row)
         except Exception:
+            await ride()
             await asyncio.sleep(3)

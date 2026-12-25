@@ -48,7 +48,7 @@ from .common import (cards_for, Outcome, media_path, route_target, wire_chat, de
                      reacted_message, reaction_signal,
                      record_poll, resolve_quoted_body, split_files, split_polls,
                      update_poll_votes, vote_body, vote_changes, wire_insert,
-                     door_open, door_org_ok, live_steps_ok, released)
+                     door_open, door_org_ok, live_steps_ok, pulse_age, released, ring_owner)
 from .progress import Progress
 from .pulse_witness import PulseWitness
 from .providers.whatsapp import WhatsAppProvider, run_wacli
@@ -713,20 +713,9 @@ async def lifespan(app: FastAPI):
     await BOOK.refresh(pool)                       # the routes, before the first message
     _book = asyncio.create_task(BOOK.follow(pool))   # then every few seconds (a rail edit lands with no restart)
 
-    # The pulse-liveness witness rides listen()'s own loop (no second timer). It reads
-    # max(triggers.last_eval) and, if the one clock looks dead, doorbells the owner
-    # UN-THREADED — the designed "reach the owner" path (deliver() refuses a named,
-    # non-wa thread; only a threadless/​t- message routes to his DM). See pulse_witness.py.
-    async def _read_pulse_age():
-        row = await pool.fetchrow(
-            "SELECT extract(epoch FROM now() - max(last_eval))::float AS age "
-            "FROM triggers WHERE enabled")
-        return row["age"] if row else None
-
-    async def _ring_owner(body: str):
-        await wire_insert(pool, "pulse-witness", "local", "owner", None, "chat", body)
-
-    witness = PulseWitness(_read_pulse_age, _ring_owner)
+    # the witness of the org's one clock rides listen()'s own loop (no second timer), until a plugin carries WhatsApp
+    # and its host takes it (bridges/channels.py)
+    witness = PulseWitness(lambda: pulse_age(pool), lambda body: ring_owner(pool, "pulse-witness", body))
     task = asyncio.create_task(listen(
         DSN, CLAIM, deliver, on_step,
         on_idle=witness.tick))
