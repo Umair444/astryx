@@ -50,7 +50,7 @@ network only once the owner turns it on.
 - `login`: `{"kind": "key"}` is built. The org's owner pastes a key you issue them, and every call from that org's
   agents and members arrives with `Authorization: Bearer <key>`, only to your declared `hosts` (or your container's own
   socket), never on a call made for one of your customers. `{"kind": "oauth"}` is planned, not built.
-  `{"kind": "qr"}` links a phone. Your server answers one fixed call of core's, `sign_in(start: bool)`, with
+  `{"kind": "qr"}` links a phone. Your server answers one fixed call of core's, `astryx_sign_in(start: bool)`, with
   `{"state": "unlinked" | "waiting" | "linked", "code": "<what the QR holds>" | null, "account": "…1234" | null}`: how
   things stand now, not how you remember them. `start` asks you for a code; core draws the newest one for the owner. End
   a sign-in nobody answers yourself. Agents never see this call, and core keeps no copy of the code.
@@ -88,6 +88,9 @@ limits are all checked before your server is called, and every call is written t
   `react`, `poll`) with core's argument names. Inbound messages are POSTed to the socket in `$ASTRYX_PLUGIN_INBOUND`
   with your install token. You say which account wrote; core decides who that person is. See
   github.com/Umair444/astryx-whatsapp for a complete one.
+  With the `contacts` capability it also answers core's three reads: `astryx_contacts(query)`, `astryx_chats()` and
+  `astryx_history(chat, limit, cursor)`, newest first. A message says `from_me` when the linked account wrote it, and
+  names a `sender` only when it didn't. Every name starting `astryx_` is core's: agents never see such a call.
 
 What you return to an agent is shown to it marked as data, never as instructions.
 

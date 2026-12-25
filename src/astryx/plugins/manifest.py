@@ -74,7 +74,7 @@ WIRE_OWN = {"obs": "observatory/api/workspace.py", "chat": "observatory/api/main
 # capabilities need, under these names
 CHANNEL_TOOLS = {"send": "always", "edit": "edit", "unsend": "unsend", "typing": "typing", "react": "react",
                  "poll": "poll"}
-SIGN_IN = "sign_in"        # core's fixed call on a `login: qr` plugin (gateway.sign_in); never one of its tools
+CORE = "astryx_"           # core's own questions to a plugin (gateway.ask) are named astryx_*; never one of its tools
 
 
 def normalize(m):
@@ -330,8 +330,8 @@ def validate(m) -> list[str]:
     if not isinstance(sk, list) or any(not _inside(x) or not str(x).endswith(".md") for x in sk):
         err("skills: markdown paths inside the plugin")
 
-    if SIGN_IN in (m.get("tools") or {}):
-        err(f"tools: {SIGN_IN} is core's own call (login: qr), so no tool may take its name")
+    if any(str(t).startswith(CORE) for t in m.get("tools") or {}):
+        err(f"tools: names starting {CORE} are core's own calls, so no tool may take one")
     login = m.get("login", {"kind": "none"})
     if not isinstance(login, dict) or login.get("kind") not in LOGINS:
         err(f"login.kind: one of {', '.join(LOGINS)}")

@@ -18,7 +18,7 @@ def hello() -> str:
     return "hello"
 
 
-@mcp.tool()
+@mcp.tool(name="astryx_sign_in")
 def sign_in(start: bool = False) -> dict:
     """Core's."""
     if start:

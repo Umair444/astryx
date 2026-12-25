@@ -83,11 +83,11 @@ async def session(where: dict, secret: str = "", timeout: float = TIMEOUT):
 
 def _tools(listed) -> list[dict]:
     """The listed tools as the pin reads them; a tool with a card (MCP Apps `_meta.ui.resourceUri`) carries its `ui`
-    uri and `visibility`, a tool without one carries neither (so its pin is what it always was). Core's own sign_in is
-    not a tool: no agent sees it and the owner has nothing to classify."""
+    uri and `visibility`, a tool without one carries neither (so its pin is what it always was). Core's own calls
+    (astryx_*) are not tools: no agent sees them and the owner has nothing to classify."""
     out = []
     for t in listed.tools:
-        if t.name == M.SIGN_IN:
+        if t.name.startswith(M.CORE):
             continue
         d = {"name": t.name, "description": t.description or "", "inputSchema": t.inputSchema or {}}
         ui = ((t.meta or {}).get("ui") or {}) if isinstance(t.meta, dict) else {}
@@ -239,17 +239,32 @@ async def limits_now(conn) -> tuple[dict, dict]:
     return L.rollup(tree, {r["caller"]: {"calls": r["n"]} for r in calls}), tree
 
 
-# --------------------------------------------------------------------------------------------------------- sign in
-async def sign_in(where: dict, start: bool, timeout: float = 10.0) -> dict:
-    """Ask a `login: qr` plugin where its sign-in stands (decide.sign_in's answer); `start` asks it for a code. Not a
-    tool call: it leaves no ledger row, because its code is a credential while it lives. The plugin ends a sign-in
-    nobody answers by itself."""
+# ------------------------------------------------------------------------------------------------------ core's own calls
+class Unanswered(Exception):
+    """The plugin gave core no answer: it is down, slow, too old to know the call, or refused it."""
+
+
+async def ask(where: dict, call: str, timeout: float = 20.0, **args) -> dict:
+    """Core's own question to a plugin (astryx_<call>): its sign-in, and a channel's contacts, chats and history. Not a
+    tool call: no agent asks it, so there is nothing to admit, and no ledger row, because what comes back is a live
+    credential or people's names and words."""
     from .channel import result_of
     try:
         async with session(where, timeout=timeout) as s:
-            res = await asyncio.wait_for(s.call_tool(M.SIGN_IN, {"start": start}), timeout)
-            return D.sign_in(result_of(res.model_dump(mode="json", exclude_none=True)))
-    except Exception:  # noqa: BLE001 — down, slow, or without the call: all of it is "can't be asked"
+            res = await asyncio.wait_for(s.call_tool(M.CORE + call, args), timeout)
+    except Exception as e:  # noqa: BLE001 — a dead socket, a timeout and a protocol error all mean no answer
+        raise Unanswered(f"{call}: {type(e).__name__}") from None
+    if res.isError:
+        raise Unanswered(f"{call}: refused")
+    return result_of(res.model_dump(mode="json", exclude_none=False))
+
+
+async def sign_in(where: dict, start: bool) -> dict:
+    """Where a `login: qr` plugin's sign-in stands (decide.sign_in's answer); `start` asks it for a code. The plugin ends a
+    sign-in nobody answers by itself."""
+    try:
+        return D.sign_in(await ask(where, "sign_in", 10.0, start=start))
+    except Unanswered:
         return D.sign_in(None)
 
 

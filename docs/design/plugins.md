@@ -129,7 +129,7 @@ the plugin's read-only tools. `$setting.<key>` may be a whole argument value, no
 the server like tools and pinned with them.
 
 **login**: `oauth`, `qr`, `key`, or `none`. A key goes into the plugin's secrets. A `qr` plugin owns its sign-in, because
-only it knows its session: core asks (`sign_in`), draws the code, and remembers nothing.
+only it knows its session: core asks (`astryx_sign_in`), draws the code, and remembers nothing.
 
 **settings**: #34's typed fields; a `secret` one goes to the vault.
 

@@ -73,7 +73,7 @@ arm("a heartbeat template needs a schedule", refused(with_(FP, triggers=[{"name"
 noedit = copy.deepcopy(M.normalize(ECHO))
 del noedit["tools"]["edit"]
 arm("a channel missing a fixed tool its capabilities need is refused", any("'edit' tool" in e for e in M.validate(noedit)))
-arm("core's own sign_in is no tool a plugin may declare", refused(with_(FP, tools=dict(FP["tools"], sign_in={"readonly": True})), "core's own call"))
+arm("core's own sign_in is no tool a plugin may declare", refused(with_(FP, tools=dict(FP["tools"], astryx_sign_in={"readonly": True})), "core's own calls"))
 arm("a core name is refused", refused(with_(FP, id="pulse"), "keeps for itself"))
 
 print("D2 PLAN")

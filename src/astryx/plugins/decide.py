@@ -209,8 +209,8 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
         return {"do": "deny", "why": f"{caller.get('agent') or caller.get('entity')} isn't granted {p}"}
     if pins.get(p) is None or tool.get("hash") != pins[p]:
         return {"do": "deny", "code": "pin", "why": f"{p}'s tools changed since the owner accepted them: waiting on the owner"}
-    if name == M.SIGN_IN:
-        return {"do": "deny", "why": f"{name} is core's own call, for the owner's page only"}
+    if str(name).startswith(M.CORE):
+        return {"do": "deny", "why": f"{name} is core's own call, never a tool"}
     via = caller.get("via")
     if via not in ATTENDED + UNATTENDED + CORE:
         return {"do": "deny", "why": f"an unknown door ({via!r}) is denied"}
@@ -314,7 +314,7 @@ def carries_login(entity: str) -> bool:
 
 
 def sign_in(answer) -> dict:
-    """A `login: qr` plugin's answer to core's sign_in, checked: {"state", "code", "account"}. `state` is unlinked |
+    """A `login: qr` plugin's answer to core's astryx_sign_in, checked: {"state", "code", "account"}. `state` is unlinked |
     waiting | linked, or core's own `unreachable` for anything else, so a plugin that is down never reads as unlinked.
     `code` (to draw) only while waiting; `account` is the plugin's words, bounded. Pure."""
     a = answer if isinstance(answer, dict) else {}

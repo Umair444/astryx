@@ -220,7 +220,7 @@ try:
                 await ask()
             held = await pool.fetchval("SELECT count(*) FROM (SELECT to_jsonb(t)::text x FROM plugin_calls t UNION ALL SELECT "
                                        "to_jsonb(t)::text FROM messages t UNION ALL SELECT to_jsonb(t)::text FROM steps t UNION ALL "
-                                       "SELECT to_jsonb(t)::text FROM plugin_approvals t) z WHERE x LIKE '%Zq7Zq7%' OR x LIKE '%sign_in%'")
+                                       "SELECT to_jsonb(t)::text FROM plugin_approvals t) z WHERE x LIKE '%Zq7Zq7%' OR x LIKE '%astryx_sign_in%'")
             arm("30 looks later the code is in no ledger row, message, step or approval", held == 0, held)
             answer(state="linked", code=code, account="\u202e…1234" + "9" * 200)
             r = (await ask()).json()
@@ -230,7 +230,7 @@ try:
             arm("an answer outside the contract is unreachable, never linked", (await ask()).json()["state"] == "unreachable")
             tools, _ = await API._listed(store.get("phone", base))
             arm("sign_in is not a tool: the owner's review and the pin don't see it", [t["name"] for t in tools] == ["hello"], tools)
-            v = D.admit({"entity": "agent:cook", "agent": "cook", "via": "agent"}, {"plugin": "phone", "name": "sign_in", "class":
+            v = D.admit({"entity": "agent:cook", "agent": "cook", "via": "agent"}, {"plugin": "phone", "name": "astryx_sign_in", "class":
                         "readonly", "hash": "h"}, {"phone"}, {"phone": "h"}, {}, {}, {})
             arm("an agent that names it anyway is refused", v["do"] == "deny" and "core's own" in v["why"], v)
         finally:
