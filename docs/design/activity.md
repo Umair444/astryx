@@ -27,8 +27,9 @@ page shows it. That is the whole core. Everything else in §6 is a reader added 
   and nothing has to sweep. The reader computes it in SQL, so every page gives the same answer.
 - **`source` is stamped by the boundary, never passed:** `core`, or `plugin:<the id core verified>`. So a plugin can't
   write another's row. Against core's own uid this is convention, as everywhere.
-- **Old rows go when anything is written:** each start deletes the tenant's rows ended more than 30 days ago, whoever
-  wrote them. No daemon, and a source that stops writing leaves nothing behind.
+- **Old rows go when anything is written:** each start deletes the tenant's rows over for 30 days, whoever wrote them:
+  `coalesce(ended, beat + quiet) < now() - 30 days`, so a lost job goes too. No daemon, and a source that stops writing
+  leaves nothing behind.
 
 ## 3. Writing one
 
@@ -55,7 +56,8 @@ was lost since the bell was last opened (kept in the browser: a convenience, not
    a job.
 2. **A phone's first sync.** The plugin says so: one more inbound event on the channel host's socket, `{"event": "job",
    "name", "title", "line", "done", "total", "state"}`. Core stamps the source, allows no link but the plugin's own card,
-   and shows the words as text. It can't come through `sign_in`: that is asked only while the link window is open, so the
+   and shows the words as text. Its author is outside the org, so core also sets the `quiet` (10 minutes, not the plugin's
+   to say), bounds the lengths, and keeps at most 5 of a source's jobs running; one more is logged, not written. It can't come through `sign_in`: that is asked only while the link window is open, so the
    job would read lost the moment the window closed.
 
 The second needs the channel host running, so **A1 is built after WhatsApp moves to its plugin**. A core with one user is a
@@ -79,5 +81,6 @@ guess.
 
 A writer that is killed reads lost after its own `quiet`, and not before. The same name twice is one row. A job that lost
 its beat and then speaks again is running again. An exception's text is nowhere in the row. A plugin's event lands under
-its own source whatever it claims, and its link is ignored. A member and another org read nothing. Rows ended 31 days ago
-are gone after any start, those of 29 days are not. A write reaches an open page without polling.
+its own source whatever it claims, and its link is ignored. A member and another org read nothing. Rows over for 31
+days, lost ones too, are gone after any start; those of 29 days are not. A plugin's sixth running job makes no row, and
+another source still writes. A write reaches an open page without polling.
