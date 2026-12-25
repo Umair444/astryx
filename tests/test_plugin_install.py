@@ -82,9 +82,12 @@ arm("O1: 'repo' or 'catalog' can't be asked for at all", I.origin_for({"path": "
 
 print("I3 REVIEW")
 C = {"id": "wa", "manifest": {"schema": 2, "id": "wa", "mcp": {"container": {"image": "x/y"}}, "source": {"path": "."}}}
-r, live = runtime.run_argv("o", C, base, review=True), runtime.run_argv("o", C, base)
-arm("review: no network at all", r[r.index("--network") + 1] == "none")
-arm("turned on: the org's own network", live[live.index("--network") + 1] == runtime.network_name("o"))
+net = lambda **e: (a := runtime.run_argv("o", {**C, **e}, base))[a.index("--network") + 1]  # noqa: E731
+OK = {"pin": "p"}
+r, live = runtime.run_argv("o", C, base), runtime.run_argv("o", {**C, "enabled": True, "accepted": OK}, base)
+arm("only on AND accepted has a network: installed, on alone, accepted alone, and updated while on have none",
+    [net(), net(enabled=True), net(accepted=OK), net(enabled=True, accepted={})] == ["none"] * 4
+    and net(enabled=True, accepted=OK) == runtime.network_name("o"))
 arm("either way: read-only, every capability dropped, core's folder read-only",
     all("--read-only" in a and "ALL" in a and any(x.endswith(":/astryx:ro") for x in a) for a in (r, live)))
 

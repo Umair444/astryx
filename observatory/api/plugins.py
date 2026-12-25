@@ -59,6 +59,14 @@ async def _listed(entry: dict) -> tuple[list[dict], str]:
         return tools, (await G.pin_now(s, tools))[0]
 
 
+async def _restart(entry: dict) -> None:
+    """A container plugin's network follows what the owner just decided (runtime.networked)."""
+    if M.runtime(entry["manifest"]) == "container":
+        import asyncio
+        from astryx.plugins import install
+        await asyncio.to_thread(runtime.container_up, install._org(), entry)
+
+
 @router.get("/api/plugins")
 async def plugins(request: Request):
     if (d := _deny(request)):
@@ -118,8 +126,9 @@ async def accept(request: Request, pid: str, body: Accept):
     why = D.acceptable(e["manifest"], listed, body.pin, body.classes, now)
     if why:
         return _err(why, 409)
-    store.set_accepted(pid, {"pin": body.pin, "classes": dict(body.classes),
+    e = store.set_accepted(pid, {"pin": body.pin, "classes": dict(body.classes),
                              "tools": {t["name"]: D.tool_hash(t) for t in listed}})   # what each tool was (U1)
+    await _restart(e)
     return {"ok": True}
 
 
@@ -134,10 +143,7 @@ async def enable(request: Request, pid: str, body: Enable):
     if store.get(pid) is None:
         return _err("no such plugin", 404)
     e = store.set_enabled(pid, body.on)
-    if M.runtime(e["manifest"]) == "container":   # on: the org's network; off: back to review (no network)
-        import asyncio
-        from astryx.plugins import install
-        await asyncio.to_thread(runtime.container_up, install._org(), e, None, not body.on)
+    await _restart(e)
     return {"ok": True}
 
 

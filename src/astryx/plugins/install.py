@@ -106,7 +106,7 @@ def install(spec: dict, origin: str, *, base: Path | None = None, org: str = "",
             subprocess.run(runtime.build_argv(entry, base), check=True, capture_output=True, text=True, timeout=1800)
         note = ""
         if start and p["runtime"] == "container":
-            runtime.container_up(org or _org(), entry, base, review=True)
+            runtime.container_up(org or _org(), entry, base)
         elif p["runtime"] == "process":
             note = "a process plugin is started by its systemd unit"
         return {**p, "installed": entry["id"], "note": note}

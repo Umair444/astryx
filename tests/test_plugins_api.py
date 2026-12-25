@@ -194,7 +194,16 @@ try:
             arm("the machine key and a member are refused, and the owner while it is off; the plugin never heard", codes == [403, 403]
                 and off.status_code == 409 and not (pdata / "started").exists(), (codes, off.text))
             arm("a plugin with another sign-in has none of this", (await ask(pid="echo")).status_code == 400)
-            store.set_enabled("phone", True, base)
+            dlog, fake = tmp / "docker.log", tmp / "docker"
+            fake.write_text(f"#!/bin/sh\necho \"$@\" >> {dlog}\n")
+            fake.chmod(0o755)
+            os.environ["ASTRYX_DOCKER"] = str(fake)
+            networks = lambda: [x.split("--network ")[1].split()[0] for x in dlog.read_text().splitlines() if x.startswith("run ")]  # noqa: E731
+            await c.post("/api/plugins/phone/enable", json={"on": True}, headers=H("owner"))
+            seen = (await c.get("/api/plugins/phone/review", headers=H("owner"))).json()["pin"]
+            r = await c.post("/api/plugins/phone/accept", json={"pin": seen, "classes": {"hello": "readonly"}}, headers=H("owner"))
+            arm("turned on before it is accepted: still no network; accepting it brings the network, with no second switch",
+                r.status_code == 200 and len(networks()) == 2 and networks()[0] == "none" and networks()[1].endswith("-net"), networks())
             r = await ask()
             arm("unlinked, and looking starts nothing", r.json() == {"state": "unlinked", "account": None, "qr": None}
                 and not (pdata / "started").exists(), r.text)
