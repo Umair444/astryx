@@ -15,26 +15,33 @@ Install (init.sh's chanunlinked node and devtools/cog_add_org.py do, from astryx
 """
 from __future__ import annotations
 # imported as a module only (a trigger shim imports it), never run by path: no sys.path preamble and no import inside a
-# top-level conditional (org_backup.py says why)
+# top-level conditional (org_backup.py says why); the plugins are imported where they are used, since the installer reads
+# every module a trigger file imports to know which names it registers, and can't read those
 import asyncio
 import time
 
 from astryx import trigger
 from astryx.core import channels
-from astryx.plugins import gateway, manifest, runtime, store
 from astryx.pulse.alarm import nag, ring_owner
 
 SILENT_S = 15 * 60
 EVERY = {1: 12 * 3600}
 
 
+def installed() -> list[dict]:
+    from astryx.plugins import store
+    return store.read()
+
+
 def watched(entries: list[dict]) -> list[dict]:
     """PURE. The channel plugins that sign in with a phone, on and accepted."""
+    from astryx.plugins import manifest, runtime
     return [e for e in entries if manifest.is_channel(e["manifest"]) and runtime.networked(e)
             and (manifest.normalize(e["manifest"]).get("login") or {}).get("kind") == "qr"]
 
 
 def signed_in(entry: dict) -> str:
+    from astryx.plugins import gateway, runtime
     return asyncio.run(gateway.sign_in(gateway.transport(entry, runtime.sock_of(entry)), False))["state"]
 
 
@@ -50,7 +57,7 @@ def judge(states: dict[str, str], silent: dict[str, float], now: float) -> tuple
          note="channel watch: tells the owner, on his other channels, when a channel's plugin is signed out or has stopped "
               "answering, twice a day while it lasts, and when it is back.")
 def channel_unlinked(ctx):
-    entries, now = {e["id"]: e for e in watched(store.read())}, time.time()
+    entries, now = {e["id"]: e for e in watched(installed())}, time.time()
     down, sure, ctx.state["silent"] = judge({c: signed_in(e) for c, e in entries.items()}, ctx.state.get("silent") or {}, now)
     before = ctx.state.get("last")
     say, ctx.state["last"] = nag(1 if down else 0 if sure else None, before, now, EVERY, down)

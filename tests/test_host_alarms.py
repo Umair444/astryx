@@ -6,11 +6,11 @@
   T  timers  systemd's own enabled list; stopped, failed or hung is named; a disabled one, or a broken probe, never rings
   C  channel signed out rings on the owner's OTHER channels, never the one that is down; no answer only once it lasts; a
              sign-in under way is silent; a plugin he turned off isn't "back"
+  I  install a trigger file the installer can't read blocks every later install: each of these reads whole
 
 Run: venv/bin/python tests/test_host_alarms.py · Exit 0 · 1"""
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO), str(REPO / "src")]
@@ -138,7 +138,7 @@ arm("C only a phone-linked channel that is on and accepted is watched", len(C.wa
 arm("C the owner's doorbells on every channel but the ones that are down", sorted(doorbells(ROUTES, {"whatsapp"})) == ["dc:d1", "tg:t1"],
     doorbells(ROUTES, {"whatsapp"}))
 state, there = {"is": "linked"}, {"on": True}
-C.store, C.signed_in = SimpleNamespace(read=lambda: [{**entry(), "id": "whatsapp", "enabled": there["on"]}]), lambda e: state["is"]
+C.installed, C.signed_in = lambda: [{**entry(), "id": "whatsapp", "enabled": there["on"]}], lambda e: state["is"]
 c = Ctx(ROUTES)
 arm("C a linked channel is silent", C.channel_unlinked(c) is None and not c.said)
 state["is"] = "unlinked"
@@ -155,6 +155,13 @@ there["on"], n = False, len(c.said)
 arm("C one he turned off meanwhile isn't 'back'", C.channel_unlinked(c) is None and len(c.said) == n)
 there["on"], alone = True, Ctx([ROUTES[0]])
 arm("C with no other channel, its agent is told so", "No other channel" in C.channel_unlinked(alone) and not alone.said)
+
+from astryx.core import trigger_names  # noqa: E402
+for t in (D, T, C):
+    name = t.__name__.rsplit(".", 1)[1]
+    read = trigger_names.names(Path(t.__file__))
+    arm(f"I the installer can read {name}: it registers that name and hides nothing", read.names == {name} and not read.blind,
+        (read.names, read.blind))
 
 print("ALL PASS" if not FAILS else f"FAIL ({len(FAILS)})")
 sys.exit(1 if FAILS else 0)
