@@ -85,21 +85,35 @@ def network_name(org: str) -> str:
     return f"ax-{org}-net"
 
 
+def _walls(org: str, entry: dict, base: Path | None, uid: str, network: str) -> list[str]:
+    """What every container of a plugin runs inside, whatever it was started for."""
+    m = M.normalize(entry["manifest"])
+    c, pid = m["mcp"]["container"], m["id"]
+    return ["--label", f"astryx.org={org}", "--label", f"astryx.plugin={pid}", "--network", network,
+            "--user", uid or f"{os.getuid()}:{os.getgid()}",
+            "--read-only", "--tmpfs", "/tmp:rw,size=64m", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--memory", c.get("memory") or CONTAINER_MEMORY, "--cpus", str(c.get("cpus") or CONTAINER_CPUS),
+            "--pids-limit", str(PIDS), "-v", f"{data_dir(pid, base)}:/data", "-v", f"{core_dir(pid, base)}:/astryx:ro"]
+
+
 def run_argv(org: str, entry: dict, base: Path | None = None, uid: str = "", env_file: str = "ENV_FILE",
              review: bool = False) -> list[str]:
     """`docker run` for a container plugin, every wall in its flags. `review`: no network at all, so a plugin the owner
     hasn't accepted yet can only answer what tools it offers, never reach anything (it gets its network when he turns it
     on)."""
-    m = M.normalize(entry["manifest"])
-    c, pid = m["mcp"]["container"], m["id"]
-    return ["docker", "run", "-d", "--name", container_name(org, pid),
-            "--label", f"astryx.org={org}", "--label", f"astryx.plugin={pid}",
-            "--restart", "unless-stopped", "--network", "none" if review else network_name(org),
-            "--user", uid or f"{os.getuid()}:{os.getgid()}",
-            "--read-only", "--tmpfs", "/tmp:rw,size=64m", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-            "--memory", c.get("memory") or CONTAINER_MEMORY, "--cpus", str(c.get("cpus") or CONTAINER_CPUS),
-            "--pids-limit", str(PIDS), "-v", f"{data_dir(pid, base)}:/data", "-v", f"{core_dir(pid, base)}:/astryx:ro",
-            "--env-file", env_file, image_tag(entry)]
+    return ["docker", "run", "-d", "--name", container_name(org, entry["id"]), "--restart", "unless-stopped",
+            *_walls(org, entry, base, uid, "none" if review else network_name(org)), "--env-file", env_file, image_tag(entry)]
+
+
+def login_name(org: str, pid: str) -> str:
+    return container_name(org, pid) + "-login"
+
+
+def login_argv(org: str, entry: dict, base: Path | None = None, uid: str = "") -> list[str]:
+    """A `login: qr` plugin's sign-in: its image run once with the one argument `auth`, inside the same walls and with
+    no token. It prints the code as text and exits 0 once the account is linked; the session stays in its /data."""
+    return ["docker", "run", "--rm", "--name", login_name(org, entry["id"]),
+            *_walls(org, entry, base, uid, network_name(org)), image_tag(entry), "auth"]
 
 
 def env_of(entry: dict, base: Path | None = None, container: bool = False) -> dict:
@@ -116,10 +130,13 @@ def env_of(entry: dict, base: Path | None = None, container: bool = False) -> di
 
 
 # ------------------------------------------------------------------------------------------------------------ effects
+def command(argv: list[str]) -> list[str]:
+    """argv as this host runs it (ASTRYX_DOCKER names another docker)."""
+    return [os.environ.get("ASTRYX_DOCKER", "docker"), *argv[1:]] if argv[:1] == ["docker"] else argv
+
+
 def _run(argv: list[str], **kw) -> subprocess.CompletedProcess:
-    if argv and argv[0] == "docker":
-        argv = [os.environ.get("ASTRYX_DOCKER", "docker"), *argv[1:]]
-    return subprocess.run(argv, capture_output=True, text=True, timeout=600, **kw)
+    return subprocess.run(command(argv), capture_output=True, text=True, timeout=600, **kw)
 
 
 def container_up(org: str, entry: dict, base: Path | None = None, review: bool = False) -> str:
@@ -139,6 +156,11 @@ def container_up(org: str, entry: dict, base: Path | None = None, review: bool =
 
 def container_down(org: str, pid: str) -> None:
     _run(["docker", "rm", "-f", container_name(org, pid)])
+
+
+def login_down(org: str, pid: str) -> None:
+    """End a sign-in that is still running: killing the `docker run` that streams it leaves its container up."""
+    _run(["docker", "rm", "-f", login_name(org, pid)])
 
 
 def unpack(pid: str, src: Path, base: Path | None = None, limit: int = 64 * 1024 * 1024) -> Path:

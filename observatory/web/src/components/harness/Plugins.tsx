@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api, apiSend, displayName } from '../../api'
 import { Panel, SectionHead } from '../../ui/kit'
+import PairQr from '../PairQr'
 import type { Light } from './model'
 import { LightDot, quiet } from './parts'
 
@@ -9,7 +10,7 @@ import { LightDot, quiet } from './parts'
    it waits for you again. A call that needs a person waits below, shown in core's own words, never the plugin's. */
 
 type Row = { id: string; name: string; version: string; enabled: boolean; runtime: string; channel: boolean
-  home: boolean; accepted: boolean; light: Light; notice: string }
+  home: boolean; accepted: boolean; light: Light; notice: string; login: string }
 type Tool = { name: string; description: string; params: string[]; proposed: string; current: string | null
   changed: boolean; pick: string; money: Record<string, unknown> | null }
 type Review = { pin: string; accepted: string; changed: boolean; added: string[]; removed: string[]; tools: Tool[] }
@@ -95,6 +96,7 @@ export default function Plugins() {
                   </button>
                 </div>
                 {p.notice && <p className="mt-1 text-[12px] text-ink-mute">{p.notice}</p>}
+                {p.login === 'qr' && p.enabled && <PairQr path={`/plugins/${p.id}/pair`} onDone={() => void load()} />}
                 {open === p.id && <ReviewPanel id={p.id} onDone={async () => { setOpen(null); await load() }} />}
               </li>
             ))}

@@ -482,6 +482,7 @@ app.include_router(_mindapi.router)
 from observatory.api import vault as _vaultapi  # noqa: E402 — the org's named logins and keys (owner-only)
 _vaultapi.bind(owner_call, ESTATE, pool=lambda: pool, roster=lambda: set(agent_meta()), alive=lambda: tmux_alive())
 app.include_router(_vaultapi.router)
+from observatory.api import pairing  # noqa: E402 — a QR sign-in's one stream (the bridge's and a plugin's)
 from observatory.api import plugins as _plugapi  # noqa: E402 — the org's plugins: review, accept, approvals (decisions: signed-in owner)
 _plugapi.bind(owner_call, _signed_owner, lambda: pool)
 app.include_router(_plugapi.router)
@@ -4451,25 +4452,7 @@ async def whatsapp_pair(request: Request):
             if link["state"] == "linked" else "Couldn't read WhatsApp's link state, so nothing was started. Is the wacli-sync container running?"
         return JSONResponse({"ok": False, "state": link["state"], "error": why}, status_code=409)
 
-    async def lines():
-        p = await asyncio.create_subprocess_exec(*WA_PAIR_ARGV, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-        try:
-            deadline = time.time() + 180
-            while time.time() < deadline:
-                if await request.is_disconnected():
-                    break
-                try:
-                    ln = await asyncio.wait_for(p.stdout.readline(), timeout=2)
-                except asyncio.TimeoutError:
-                    continue
-                if not ln:
-                    break
-                yield ln
-        finally:
-            if p.returncode is None:
-                p.kill()
-                await p.wait()
-    return StreamingResponse(lines(), media_type="text/plain; charset=utf-8", headers={"cache-control": "no-store"})
+    return pairing.stream(request, WA_PAIR_ARGV)
 
 
 # ---------------------------------------------------------------- static SPA
