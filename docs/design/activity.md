@@ -59,7 +59,7 @@ was lost since the bell was last opened (kept in the browser: a convenience, not
 2. **A phone's first sync.** The plugin says so: one more inbound event on the channel host's socket, `{"event": "job",
    "name", "title", "line", "done", "total", "state"}`. Core stamps the source, allows no link but the plugin's own card,
    and shows the words as text. Its author is outside the org, so core also sets the `quiet` (10 minutes, not the plugin's
-   to say), bounds the lengths, and keeps at most 5 of a source's jobs alive (running and not lost); one more is logged, not
+   to say), cuts `title` at 80 characters and `line` at 140, and keeps at most 5 of a source's jobs alive (running and not lost); one more is logged, not
    written. It can't come through `sign_in`: that is asked only while the link window is open, so the
    job would read lost the moment the window closed.
 
