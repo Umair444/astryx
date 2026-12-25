@@ -5,6 +5,7 @@
   POST /api/plugins/{id}/accept             {pin, classes}: accepted only if the server still lists exactly that pin
   POST /api/plugins/{id}/enable             {on}: a container plugin moves between review (no network) and its network
   POST /api/plugins/install                 {git, commit} | {path}: fetched, judged by decide.plan, installed OFF
+  POST /api/plugins/{id}/pair               a `login: qr` plugin's code, streamed while the owner scans it
   GET  /api/plugins/cards/{key}             a card's page, framed (card.framed), only while the plugin still serves the
                                             SAME bytes under the SAME pin it was drawn with; the owner only, for now
   POST /api/plugins/cards/{key}/call        {name, arguments}: a card page's own tools/call, as the VIEWER (§8b step 6)
@@ -16,6 +17,7 @@ The page never runs a plugin's tool."""
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -24,6 +26,7 @@ from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from astryx.plugins import decide as D, gateway as G, manifest as M, runtime, store  # noqa: E402
+from observatory.api import pairing  # noqa: E402
 
 router = APIRouter()
 _owner = _signed = _pool = None
@@ -131,6 +134,8 @@ async def enable(request: Request, pid: str, body: Enable):
         return d
     if store.get(pid) is None:
         return _err("no such plugin", 404)
+    if (d := _signing_in(pid)):
+        return d
     e = store.set_enabled(pid, body.on)
     if M.runtime(e["manifest"]) == "container":   # on: the org's network; off: back to review (no network)
         import asyncio
@@ -148,7 +153,7 @@ class Install(BaseModel):
 
 @router.post("/api/plugins/install")
 async def install_one(request: Request, body: Install):
-    if (d := _deny_decide(request)):
+    if (d := _deny_decide(request) or _signing_in()):  # which plugin it is, only its fetched manifest says
         return d
     import asyncio
     from astryx.plugins import install as I
@@ -486,6 +491,52 @@ async def set_login(request: Request, pid: str, body: Login):
         return _err("a key is one line, with no spaces")
     store.set_login(pid, key)
     return {"ok": True, "login": bool(key)}
+
+
+_pairing: dict[str, float] = {}                      # plugin -> when its sign-in is over at the latest
+
+
+def _signing_in(pid: str = ""):
+    """A refusal while `pid` (or, with none, any plugin) has a code on screen: starting it now would end the sign-in."""
+    live = [p for p, end in _pairing.items() if end > time.monotonic() and pid in ("", p)]
+    return _err(f"{live[0]} is showing its QR code: finish or close that first", 409) if live else None
+
+
+@router.post("/api/plugins/{pid}/pair")
+async def pair(request: Request, pid: str):
+    """Link the owner's account to a `login: qr` plugin. Only one that is on, so its tools were accepted: the sign-in has
+    the network. The plugin stops meanwhile (its session has one writer) and starts again after. If the observatory
+    restarts during a sign-in the plugin stays stopped until it is turned on or paired again."""
+    if (d := _deny_decide(request)):
+        return d
+    e = store.get(pid)
+    if e is None:
+        return _err("no such plugin", 404)
+    m = M.normalize(e["manifest"])
+    if (m.get("login") or {}).get("kind") != "qr" or M.runtime(m) != "container":
+        return _err("it doesn't sign in with a QR code")
+    if not e.get("enabled"):
+        return _err("turn it on first", 409)
+    if (d := _signing_in(pid)):
+        return d
+    from astryx.plugins import install
+    org = install._org()
+
+    def before():
+        runtime.container_down(org, pid)
+
+    def after():
+        try:
+            if (now := store.get(pid)) is not None:    # as the store says now
+                runtime.container_up(org, now, None, not now.get("enabled"))
+            else:
+                runtime.container_down(org, pid)
+        finally:
+            _pairing.pop(pid, None)
+
+    _pairing[pid] = time.monotonic() + pairing.LIMIT_S + 60
+    return pairing.stream(request, runtime.command(runtime.login_argv(org, e)), before, after,
+                          lambda rc: "Linked." if rc == 0 else "Not linked. Show a new code to try again.")
 
 
 class People(BaseModel):

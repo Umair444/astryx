@@ -88,6 +88,14 @@ arm("turned on: the org's own network", live[live.index("--network") + 1] == run
 arm("either way: read-only, every capability dropped, core's folder read-only",
     all("--read-only" in a and "ALL" in a and any(x.endswith(":/astryx:ro") for x in a) for a in (r, live)))
 
+login = runtime.login_argv("o", C, base)
+flag = lambda a, k: a[a.index(k) + 1]  # noqa: E731
+arm("sign-in: the image run once with `auth`, on the org's network, under its own name", login[-1] == "auth" and "--rm" in login
+    and "-d" not in login and "--restart" not in login and flag(login, "--network") == runtime.network_name("o")
+    and flag(login, "--name") != flag(live, "--name"), login)
+arm("sign-in: every wall the running plugin has, and no token", "--env-file" not in login
+    and set(runtime._walls("o", C, base, "", runtime.network_name("o"))) <= set(login) & set(live), login)
+
 print("I4 GIT")
 try:
     g = I.install({"git": "https://github.com/Umair444/astryx-whatsapp", "commit": "411e3837672c7ed8bd740224d07956480a6f13ad"},

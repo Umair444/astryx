@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { api, ApiError, apiPost, obsKey } from '../api'
+import { useEffect, useState } from 'react'
+import { api, ApiError, apiPost } from '../api'
+import PairQr from './PairQr'
 import { BRAND } from '../ui/brands'
 
 /* Connect a channel from the floor (plan-11860 S3). The states are the server's, read from whoever owns the effect
@@ -110,50 +111,13 @@ function TokenForm({ s, onDone }: { s: ChannelState; onDone: () => void }) {
 }
 
 function WhatsAppPair({ s, onDone }: { s: ChannelState; onDone: () => void }) {
-  const [qr, setQr] = useState<string | null>(null)
-  const [err, setErr] = useState<string | null>(null)
-  const ctl = useRef<AbortController | null>(null)
-  useEffect(() => () => ctl.current?.abort(), [])
   if (s.state === 'connected' || s.state === 'activation-needed') return null
-  async function pair() {
-    setErr(null); setQr('')
-    ctl.current = new AbortController()
-    try {
-      // a fetch, never an EventSource: the owner key rides a header, not the URL (E8)
-      const r = await fetch('/api/channels/whatsapp/pair', { method: 'POST', headers: { 'x-obs-key': obsKey() }, signal: ctl.current.signal })
-      if (!r.ok) { const j = await r.json().catch(() => ({})); setErr(j.error ?? `pairing refused (${r.status})`); setQr(null); return }
-      const rd = r.body!.getReader()
-      const dec = new TextDecoder()
-      let buf = ''
-      for (;;) {
-        const { done, value } = await rd.read()
-        if (done) break
-        buf += dec.decode(value, { stream: true })
-        // keep the newest QR block: wacli redraws it as the code rotates
-        const blocks = buf.split(/\n\s*\n/).filter((b) => /[█▀▄]/.test(b))
-        setQr(blocks.at(-1) ?? buf.slice(-4000))
-      }
-      onDone()
-    } catch (e) { if ((e as Error).name !== 'AbortError') setErr((e as Error).message) }
-  }
   return (
     <div className="mt-2">
-      {s.state === 'not-linked' && qr === null && (
-        <>
-          <ol className="list-decimal pl-5 text-[12px] text-ink-dim space-y-0.5">
-            <li>On your phone, open WhatsApp, then Settings, then Linked devices.</li>
-            <li>Tap Link a device and scan the code that appears here.</li>
-          </ol>
-          <button onClick={pair} className="ax-action mt-2 rounded-lg px-3 py-1.5 text-[12.5px]">Show the QR code</button>
-        </>
-      )}
+      {s.state === 'not-linked' && <PairQr path="/channels/whatsapp/pair" onDone={onDone} />}
       {s.state === 'unknown' && (
         <div className="text-[12px] text-ink-dim">Is the wacli-sync container running? Nothing is started while the link state can't be read.</div>
       )}
-      {qr !== null && (
-        <pre aria-label="WhatsApp pairing code" className="mt-2 mx-auto w-fit rounded-lg bg-white text-black p-2 text-[6px] leading-[6px] font-mono overflow-hidden">{qr || 'Starting…'}</pre>
-      )}
-      {err && <div className="mt-1.5 text-[12px] text-bad">{err}</div>}
     </div>
   )
 }

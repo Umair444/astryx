@@ -8,6 +8,8 @@
                acceptance stands
   P4 APPROVE   the asker never approves; one approval, once; expired or pin-moved is refused; a decline is terminal and
                the asking agent hears on the wire
+  P5 PAIR      a `login: qr` plugin's code: the signed owner only, only while it is on; one writer at a time (the plugin
+               stops first); it is back up after a success, a failure, and a viewer who left
 Exit 0 · 1 · 77 (no fixture database: P2-P4 are not run)."""
 import asyncio
 import json
@@ -161,6 +163,71 @@ try:
             and row["declined_at"] and row["approved_at"] is None and row["approved_by"] == "owner", dict(row))
         waiting = (await c.get("/api/plugins/approvals", headers=H("owner"))).json()["approvals"]
         arm("the waiting list holds only what still waits", all(w["id"] != a for w in waiting))
+
+        print("P5 PAIR")
+        dlog, mode = tmp / "docker.log", tmp / "mode"
+        fake = tmp / "docker"
+        fake.write_text(f"""#!/bin/sh
+echo "$@" >> {dlog}
+case "$*" in *" auth") ;; *) exit 0;; esac
+printf '█▀▄ code\\n\\n'
+case "$(cat {mode})" in ok) exit 0;; bad) exit 3;; *) exec sleep 60;; esac
+""")
+        fake.chmod(0o755)
+        os.environ["ASTRYX_DOCKER"] = str(fake)
+        store.install({"schema": 2, "id": "phone", "name": "QR", "version": "1.0.0", "publisher": "t", "description": "x",
+                       "mcp": {"container": {"image": "x/qr"}}, "source": {"path": "."}, "login": {"kind": "qr"},
+                       "tools": {"t": {"readonly": True}}}, base=base)
+        did = lambda: ["login" if ln.endswith(" auth") else ln.split()[0] + (" both" if ln.endswith("-login") else "")  # noqa: E731
+                       for ln in dlog.read_text().splitlines() if ln.split()[0] in ("run", "rm")] if dlog.exists() else []
+
+        async def until(cond, what):
+            end = time.monotonic() + 20
+            while not cond():
+                if time.monotonic() > end:
+                    return arm(f"waited 20 s for: {what}", False, did())
+                await asyncio.sleep(0.05)
+
+        codes = [(await c.post("/api/plugins/phone/pair", headers=H(role))).status_code for role in ("key", "member")]
+        off = await c.post("/api/plugins/phone/pair", headers=H("owner"))
+        arm("the machine key and a member can't link; the owner can't while it is off; docker was never called",
+            codes == [403, 403] and off.status_code == 409 and not did(), (codes, off.text, did()))
+        arm("a plugin with another sign-in has no code", (await c.post("/api/plugins/echo/pair", headers=H("owner"))).status_code == 400)
+        store.set_enabled("phone", True, base)
+        for how, words in (("ok", "Linked."), ("bad", "Not linked.")):
+            mode.write_text(how)
+            dlog.unlink(missing_ok=True)
+            r = await c.post("/api/plugins/phone/pair", headers=H("owner"))
+            await until(lambda: "phone" not in API._pairing, "the plugin back up")
+            arm(f"{how}: the code, then our own words", r.status_code == 200 and "█▀▄" in r.text
+                and r.text.strip().split("\n\n")[-1].startswith(words), r.text)
+            arm(f"{how}: the plugin stops first, and runs again on its network after", did() == ["rm both", "login", "rm both", "run"]
+                and "--network none" not in dlog.read_text().splitlines()[-1], did())
+        mode.write_text("hang")
+        dlog.unlink()
+
+        class Gone:                                # a viewer who sees the code and closes the page
+            headers, left = H("owner"), False
+
+            async def is_disconnected(self):
+                return self.left
+
+        g = Gone()
+        body = (await API.pair(g, "phone")).body_iterator
+        first = await anext(body)
+        busy = await c.post("/api/plugins/phone/pair", headers=H("owner"))
+        arm("one code at a time", "█▀▄" in first.decode() and busy.status_code == 409, busy.text)
+        turned = [(await c.post("/api/plugins/phone/enable", headers=H("owner"), json={"on": on})).status_code for on in (True, False)]
+        turned.append((await c.post("/api/plugins/install", headers=H("owner"), json={"path": "/nowhere"})).status_code)
+        arm("a sign-in on screen: turning it on or off, or installing, is refused and starts nothing beside it",
+            turned == [409] * 3 and did() == ["rm both", "login"] and store.get("phone", base)["enabled"], (turned, did()))
+        store.set_enabled("phone", False, base)
+        g.left = True
+        async for _ in body:
+            pass
+        await until(lambda: "phone" not in API._pairing, "the plugin back up after the viewer left")
+        arm("the viewer left: the sign-in is ended, and the plugin is back as the store says now (off: no network)",
+            did() == ["rm both", "login", "rm both", "run"] and "--network none" in dlog.read_text().splitlines()[-1], did())
         await c.aclose()
         await pool.close()
 
