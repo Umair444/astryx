@@ -115,11 +115,14 @@ put("zzside/zzside_mod.py", TRIG + DEF.format("zz_side"))
 put("zzpkg/pathy.py", 'import sys\nfrom pathlib import Path\n\nHERE = Path(__file__).resolve().parents[1]\n'
                       'if str(HERE / "zzside") not in sys.path:\n    sys.path.insert(0, str(HERE / "zzside"))\n'
                       'import zzside_mod  # noqa: E402,F401\n')
+ROOTED = ('import sys\nfrom {} import repo_root\n\nREPO = repo_root(__file__)\nsys.path.insert(0, str(REPO / "zzside"))\n'
+          'import zzside_mod  # noqa: E402,F401\n')
 # the standalone-fallback idiom: a no-op decorator when the file runs outside the pulse (57 live files, 11-11)
 FALLBACK = 'try:\n    from astryx import trigger\nexcept ImportError:\n    def trigger(*_a, **_k):\n        return lambda f: f\n\n\n'
 GOOD = {
     "owner/anything_named.py": TRIG + DEF.format("zz_own"),
     "a_i/i.py": "from zzpkg.mod_i import zz_i1  # noqa: F401\n",
+    "a_root/r.py": ROOTED.format("astryx.paths"),
     "a_ii/ii.py": "from zzpkg.mod_ii import zz_ii as zz_alias  # noqa: F401\n",
     "a_iii/iii.py": "import zzpkg.mod_iii  # noqa: F401\n",
     "a_t/t.py": "import zzpkg.mid  # noqa: F401\n",
@@ -180,6 +183,8 @@ BLIND = {
     "b29 a builtin rebound through the builtins module, aliased": "import builtins as b\nb.property = id\n\n\n" + METHOD,
     "b30 a builtin rebound by a match-mapping rest": "match {}:\n    case {**property}:\n        pass\n\n\n" + METHOD,
     "b31 a builtin decorator other than property/staticmethod/classmethod": METHOD.replace("@property", "@print"),
+    "b32 a repo_root that isn't astryx.paths'": ROOTED.format("zzpkg.mod_iii"),
+    "b33 a repo_root the file redefines": ROOTED.format("astryx.paths").replace("\nREPO", "\ndef repo_root(f):\n    return f\n\n\nREPO"),
 }
 
 try:
@@ -326,6 +331,11 @@ try:
             bad.append(f"{f.relative_to(T)}: model {sorted(mine or [])} rc={nrc}, discover {sorted(theirs or [])}")
     want(f"P1 names == discover for every fixture file ({len(list((T / 'triggers').glob('*/*.py')))})", not bad,
          "; ".join(bad[:4]))
+    rc, mine = names_cli(T / "triggers/a_root/r.py")
+    want("P3 repo_root(__file__) reads as the directory it is at runtime", rc == 0 and mine == {"zz_side"}, f"{rc} {mine}")
+    from astryx.core import trigger_names as TN
+    hidden = {f.stem: b for f in sorted((REPO / "src/astryx/pulse/shipped_triggers").glob("*.py")) if (b := TN.names(f).blind)}
+    want("P4 every shipped trigger file reads whole: one that doesn't stops the installer for all of them", not hidden, str(hidden)[:400])
     live = sorted((ESTATE / "triggers").glob("*/*.py"))
     if live:
         import importlib.util

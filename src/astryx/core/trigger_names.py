@@ -130,7 +130,7 @@ def _is_submodule(dotted: str, name: str, root: Path) -> bool:
 
 def _static_path(node: ast.AST, env: dict, file: Path) -> Path | None:
     """A path expression built from __file__, evaluated statically: Path(__file__)[.resolve()|.absolute()], .parent,
-    .parents[k], / "literal", str(...), and names bound to such at top level. Anything else → None."""
+    .parents[k], / "literal", str(...), astryx.paths' repo_root(__file__), and names bound to such at top level. Anything else → None."""
     if isinstance(node, ast.Name):
         return env.get(node.id)
     if isinstance(node, ast.Call) and not node.keywords:
@@ -140,6 +140,8 @@ def _static_path(node: ast.AST, env: dict, file: Path) -> Path | None:
             if f.id == "Path" and isinstance(a, ast.Name) and a.id == "__file__":
                 return file
             return _static_path(a, env, file)
+        if isinstance(f, ast.Name) and f.id == "repo_root" and [ast.unparse(a) for a in node.args] == ["__file__"]:
+            return env.get("repo_root")                  # what it returns for this file, bound where it was imported
         if isinstance(f, ast.Attribute) and f.attr in ("resolve", "absolute") and not node.args:
             return _static_path(f.value, env, file)
         return None
@@ -355,6 +357,10 @@ def _read(path: Path, w: Walk, out: Read):
                 blind("a relative import", s)
                 continue
             mod = s.module or ""
+            for a in s.names:
+                env.pop(a.asname or a.name, None)
+            if mod == "astryx.paths" and any(a.name == "repo_root" and not a.asname for a in s.names):
+                env["repo_root"] = repo_root(str(path))
             if mod == "astryx":
                 for a in s.names:
                     if a.name == "trigger":
@@ -373,6 +379,7 @@ def _read(path: Path, w: Walk, out: Read):
                         _read_module(f"{mod}.{a.name}", w, out, blind, s)
             continue
         if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            env.pop(s.name, None)
             for d in s.decorator_list:
                 plain = (isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "trigger"
                          and trig["trigger"])
