@@ -545,7 +545,7 @@ The swap is careful: this org's WhatsApp is the owner's lifeline.
 1. **Both side by side.** The bridge (`bridges/whatsapp.py` and the `wacli-sync` container) stays the default.
 2. **The census.** Every consumer of WhatsApp outside tests and docs either reads the plugin or is listed as retired.
    The domain: `git grep -lE 'WA_CLI|wacli-sync|bridges\.whatsapp|providers\.whatsapp' -- ':!tests' ':!docs'`. Today
-   that is about 15 files, including disk_guard, people.py (the people graph reads WA_CLI), config, orgenv, cli,
+   that is about 15 files, including people.py (the people graph reads WA_CLI), config, orgenv, cli,
    address, secretset, the sqlguard ledger, observatory/api/main.py, ChannelConnect.tsx, init.sh and resume.sh.
 3. **Parity.** Every WhatsApp test (`test_wa_*`, the door mutants) runs against the plugin through the same core
    ingress and egress.

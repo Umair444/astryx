@@ -73,6 +73,21 @@ an agent when a message it sent failed after its send stopped waiting. To retire
 `trigger action=retire name=late_failure_notice` (a tombstone the pulse honours). Deleting this file does NOT retire it: init.sh would reinstall."""
 from astryx.pulse.shipped_triggers.late_failure_notice import late_failure_notice  # noqa: F401
 ''',
+    'disk_filling': '''"""Live install of the shipped disk watch (one writer: src/astryx/pulse/shipped_triggers/disk_filling.py): says the disk is filling while there is still
+room to say it. To retire it:
+`trigger action=retire name=disk_filling` (a tombstone the pulse honours). Deleting this file does NOT retire it: init.sh would reinstall."""
+from astryx.pulse.shipped_triggers.disk_filling import disk_filling  # noqa: F401
+''',
+    'timers_failing': '''"""Live install of the shipped timer watch (one writer: src/astryx/pulse/shipped_triggers/timers_failing.py): names an enabled systemd timer that
+stopped doing its work. To retire it:
+`trigger action=retire name=timers_failing` (a tombstone the pulse honours). Deleting this file does NOT retire it: init.sh would reinstall."""
+from astryx.pulse.shipped_triggers.timers_failing import timers_failing  # noqa: F401
+''',
+    'channel_unlinked': '''"""Live install of the shipped channel watch (one writer: src/astryx/pulse/shipped_triggers/channel_unlinked.py): tells the owner, on his other
+channels, when a channel's plugin is signed out. To retire it:
+`trigger action=retire name=channel_unlinked` (a tombstone the pulse honours). Deleting this file does NOT retire it: init.sh would reinstall."""
+from astryx.pulse.shipped_triggers.channel_unlinked import channel_unlinked  # noqa: F401
+''',
 }
 
 NAMES: dict[str, tuple[str, ...]] = {
@@ -87,6 +102,9 @@ NAMES: dict[str, tuple[str, ...]] = {
     'usage_idle': ('usage_idle',),
     'connection_sweep': ('connection_sweep',),
     'late_failure_notice': ('late_failure_notice',),
+    'disk_filling': ('disk_filling',),
+    'timers_failing': ('timers_failing',),
+    'channel_unlinked': ('channel_unlinked',),
 }
 
 

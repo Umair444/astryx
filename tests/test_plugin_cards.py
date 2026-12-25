@@ -157,7 +157,7 @@ try:
     EXEMPT = {"arun": "our own agents", "canvas": "marks cards in shape()", "gateway": "marks cards in envelope()",
               "relay": "carries the gateway's marked envelopes", "common": "where cards_for lives",
               "providers": "downstream of the wrapped bridges", "ear": "inbound only", "ear_stt": "speech in",
-              "transcribe": "speech in", "disk_guard": "core's own alarms", "pulse_witness": "core's own alarms",
+              "transcribe": "speech in", "pulse_witness": "core's own alarms",
               "progress": "core's step lines", "owner_surfaces": "names surfaces", "embed_root": "file roots",
               "routing": "routes", "canvas_shell": "renders pages", "canvas_voice": "speech", "frontends": "wrapped"}
     reaching = sorted(p.stem for p in (REPO / "bridges").glob("*.py")

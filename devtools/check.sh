@@ -451,11 +451,7 @@ run "3499 funded_by attribution + W-birth intact" "$PY" tests/test_funded_by.py
 # triggers.premium is excluded (the survival flag). Drives the REAL functions in a sqlguard fixture.
 run "goal budgets frozen, writers retired (4227 S3)" "$PY" tests/test_goal_budget_frozen.py
 run "3499 econ honest-labeling parity"            "$PY" tests/test_econ_labeling.py
-# disk-guard (09-05 ENOSPC remediation): hermetic band-ladder oracle — the guard itself
-# goes LIVE only when wired into the wa-bridge lifespan (BUILT ≠ DEPLOYED; wiring is a
-# separate deliberate act on the live owner-lifeline). This line keeps the committed
-# oracle invoked (coverage meta-oracle) and the ladder logic pinned meanwhile.
-run "disk-guard: resource + timer-health stays learnable" "$PY" tests/test_disk_guard.py
+run "the host's alarms: a filling disk, a stopped timer, a signed-out channel (each rings, repeats on its cadence, never on a failed look)" "$PY" tests/test_host_alarms.py
 # usage-authority (goal 3833): ONE FETCH/EXTRACT/SERVE for the account-usage gauge — the
 # idle-fallback poll + the current_usage/usage_readings views unify five hand-copied readers
 # and keep the gauge fresh when the org is idle. Hermetic (throwaway schema built from the

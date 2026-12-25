@@ -319,8 +319,10 @@ def make_triggers(p: dict, a, dry: bool) -> None:
 
 
 # the shipped triggers a cog org gets (init.sh's one-org set, minus what serves only a checkout: phone_resume_sweep needs
-# ANDROID_ENABLED in the org's .env, which a new org never has; upstream_prs is the upstream REPO's own watch)
-COG_SHIMS = ("context_compact", "pr_review", "windows_idle_stop", "agent_heal", "org_backup", "influence_nightly", "usage_idle", "connection_sweep", "late_failure_notice")
+# ANDROID_ENABLED in the org's .env, which a new org never has; upstream_prs is the upstream REPO's own watch; disk_filling and
+# timers_failing are about the HOST, which is its operator's and no tenant's)
+COG_SHIMS = ("context_compact", "pr_review", "windows_idle_stop", "agent_heal", "org_backup", "influence_nightly", "usage_idle", "connection_sweep", "late_failure_notice",
+             "channel_unlinked")
 
 
 def _wanted(shim: str) -> bool:
