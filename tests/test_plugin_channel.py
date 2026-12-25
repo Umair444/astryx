@@ -264,7 +264,8 @@ try:
         async def post(ev, headers=auth):
             return await uds.post("/in", json=ev, headers=headers)
 
-        msg = {"event": "message", "chat": "u-ann", "sender": {"id": "ann1", "name": "Ann"}, "text": "a biryani please"}
+        msg = {"event": "message", "chat": "u-ann", "sender": {"id": "ann1", "name": "Ann"}, "text": "a biryani please",
+               "message_id": "in-1"}
         r = await post(msg, {"authorization": "Bearer wrong"})
         arm("a wrong token is refused", r.status_code == 403, r.status_code)
         async with httpx.AsyncClient() as h:
@@ -276,6 +277,8 @@ try:
         arm("a message lands from the account's wire name, labelled, to the route's agent",
             r.status_code == 200 and row and row["from_agent"] == "ec-ann1" and row["to_agent"] == "cook"
             and row["body"] == "Ann: a biryani please", (r.status_code, r.text, dict(row or {})))
+        kept = await pool.fetchval("SELECT delivery->>'inbound_id' FROM messages WHERE thread = 'ec:u-ann'")
+        arm("...keeping the platform's id of the message (channel_parity joins on it)", kept == "in-1", kept)
         r = await post({**msg, "chat": "g-shut", "text": "let me in"})
         n = await pool.fetchval("SELECT count(*) FROM messages WHERE thread = 'ec:g-shut'")
         arm("a stranger on a closed chat lands nothing", r.json().get("dropped") == "closed chat" and n == 0, (r.text, n))

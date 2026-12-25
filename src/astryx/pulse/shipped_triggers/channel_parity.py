@@ -12,7 +12,8 @@ no older than the history read reaches; and GRACE old, so nothing in flight coun
 unknown here; channel_unlinked says that. It reads ids and times, and people's words only to ask the intake; none are kept.
 
 GRADE: detection, of the newest DEPTH messages of a chat. Not seen: a send that never became a row, or one stamped delivered
-with no id; a message on a mention-only route, whose history doesn't say whether it was meant for us.
+with no id; a message on a mention-only route, whose history doesn't say whether it was meant for us. Named though nothing broke: a
+message of ours deleted for everyone, which the platform no longer lists.
 
 Install (init.sh's chanparity node and devtools/cog_add_org.py do, from astryx.pulse.shipped_triggers.shims):
   from astryx.pulse.shipped_triggers.channel_parity import channel_parity  # noqa: F401

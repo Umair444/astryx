@@ -220,6 +220,10 @@ async def db_arms():
             body = R.read_for("member", ing.get("pointer"), ing.get("body_mac"), key=KEY.encode(), store=R.TierStore())
             check("the pointer resolves to the body WITH the quoted text", SENT in body and QUOTE in body, body)
             check("one body stored", files() == n0 + 1)
+            await common.wire_insert(pool, "owner", "whatsapp", "seed", "wa:202@s.whatsapp.net", "chat", f"id {SENT}",
+                                     {**meta, "inbound_id": "in-7"}, route=DM)
+            check("delivery keeps the platform's id of the message (channel_parity joins on it)",
+                  (last()[5] or {}).get("inbound_id") == "in-7", repr(last()[5]))
             withheld = [("an undeclared tier value", {**DM, "tier": "carrer"}),
                         ("a mis-spelled tier key", {k: v for k, v in DM.items() if k != "tier"} | {"Tier": "career"}),
                         ("an OPEN tier route", {**DM, "open": True}),
