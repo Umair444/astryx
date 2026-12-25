@@ -59,7 +59,8 @@ was lost since the bell was last opened (kept in the browser: a convenience, not
 2. **A phone's first sync.** The plugin says so: one more inbound event on the channel host's socket, `{"event": "job",
    "name", "title", "line", "done", "total", "state"}`. Core stamps the source, allows no link but the plugin's own card,
    and shows the words as text. Its author is outside the org, so core also sets the `quiet` (10 minutes, not the plugin's
-   to say), bounds the lengths, and keeps at most 5 of a source's jobs running; one more is logged, not written. It can't come through `sign_in`: that is asked only while the link window is open, so the
+   to say), bounds the lengths, and keeps at most 5 of a source's jobs alive (running and not lost); one more is logged, not
+   written. It can't come through `sign_in`: that is asked only while the link window is open, so the
    job would read lost the moment the window closed.
 
 The second needs the channel host running, so **A1 is built after WhatsApp moves to its plugin**. A core with one user is a
@@ -84,5 +85,5 @@ guess.
 A writer that is killed reads lost after its own `quiet`, and not before. A row without a `quiet` is refused. The same name twice is one row. A job that lost
 its beat and then speaks again is running again. An exception's text is nowhere in the row. A plugin's event lands under
 its own source whatever it claims, and its link is ignored. A member and another org read nothing. Rows over for 31
-days, lost ones too, are gone after any start; those of 29 days are not. A plugin's sixth running job makes no row, and
-another source still writes. A write reaches an open page without polling.
+days, lost ones too, are gone after any start; those of 29 days are not. A plugin's sixth live job makes no row, while
+another source still writes; five lost ones don't block a sixth. A write reaches an open page without polling.
