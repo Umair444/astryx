@@ -74,6 +74,12 @@ arm("only a literal true is addressed", ok({"event": "message", "chat": "g", "se
 arm("a reaction from the owner passes", C.ingress(re_, ECHO, {"agent": "cook"}, "owner")["do"] == "reaction")
 arm("a cleared reaction drops", C.ingress({**re_, "emoji": ""}, ECHO, {"agent": "cook"}, "owner")["do"] == "drop")
 arm("an empty message drops", C.ingress({**ev, "text": ""}, ECHO, {"agent": "cook"}, "owner")["do"] == "drop")
+arm("a row says which platform message it came from, in a field of its own (message_id names one WE sent)",
+    C.ingress({**ev, "message_id": "m9"}, ECHO, {"agent": "cook", "open": True}, "owner")["meta"].get("inbound_id") == "m9"
+    and "message_id" not in d["meta"])
+twin = json.loads(json.dumps(ev))
+C.ingress(ev, ECHO, {"agent": "cook", "open": True}, "ec-ann1")
+arm("the intake only decides: asked again (channel_parity does), it has changed nothing it was given", ev == twin)
 arm("an unlinked account's wire name carries no '@'", C.fallback(ECHO, "acct.7@chat.example") == "ec-acct.7")
 
 print("C3 TALLY")

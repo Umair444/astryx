@@ -1124,6 +1124,12 @@ _act_chanunlinked() {
   venv/bin/python -m astryx.pulse.shipped_triggers.shims write channel_unlinked triggers/seed   # one source (shims.py)
   say "installed the channel watch (seed): the owner hears on his other channels when one is signed out"
 }
+_chk_chanparity() { _trigger_chk channel_parity; }
+_act_chanparity() {
+  mkdir -p triggers/seed
+  venv/bin/python -m astryx.pulse.shipped_triggers.shims write channel_parity triggers/seed   # one source (shims.py)
+  say "installed the channel parity (seed): a message lost between a channel and the wire is named"
+}
 
 # the precondition DAG, in dependency order (top depends on nothing).  name|class
 RECONCILE_NODES=(
@@ -1131,14 +1137,14 @@ RECONCILE_NODES=(
   "peoplegate|interior" "derivedgraphs|interior" "geoschema|interior" "model|interior" "chan|interior" "obs|interior" "obskey|interior" "https|interior" "ident|interior"
   "aruninit|interior" "aruntok|interior"
   "units|interior" "law|interior" "prehook|interior" "ccompact|interior" "prreview|interior" "androidlic|halt"
-  "android|interior" "phonesweep|interior" "winidle|interior" "agentheal|interior" "orgbackup|interior" "influence|interior" "usageidle|interior" "connsweep|interior" "latefail|interior" "diskfilling|interior" "timersfailing|interior" "chanunlinked|interior" "upstreamprs|interior" "login|halt"
+  "android|interior" "phonesweep|interior" "winidle|interior" "agentheal|interior" "orgbackup|interior" "influence|interior" "usageidle|interior" "connsweep|interior" "latefail|interior" "diskfilling|interior" "timersfailing|interior" "chanunlinked|interior" "chanparity|interior" "upstreamprs|interior" "login|halt"
   "seed|interior:login" "prompt|interior")
 
 # >>> trigger reinstall
 # The shipped triggers init.sh installs, name|node. `./init.sh --reinstall N` is the owner's exit from a DEFERRED name
 # (doctor says when): it clears seed's tombstone for N (a creator of (seed, N) erases it, a3 BC-2) and installs N unless
 # it is installed already or this host doesn't use it (the node's own gate).
-TRIGGER_NODES=("context_compact|ccompact" "pr_review|prreview" "phone_resume_sweep|phonesweep" "windows_idle_stop|winidle" "agent_heal|agentheal" "run_backup|orgbackup" "run_restore_verify|orgbackup" "influence_nightly|influence" "usage_idle|usageidle" "connection_sweep|connsweep" "late_failure_notice|latefail" "disk_filling|diskfilling" "timers_failing|timersfailing" "channel_unlinked|chanunlinked" "upstream_prs|upstreamprs")
+TRIGGER_NODES=("context_compact|ccompact" "pr_review|prreview" "phone_resume_sweep|phonesweep" "windows_idle_stop|winidle" "agent_heal|agentheal" "run_backup|orgbackup" "run_restore_verify|orgbackup" "influence_nightly|influence" "usage_idle|usageidle" "connection_sweep|connsweep" "late_failure_notice|latefail" "disk_filling|diskfilling" "timers_failing|timersfailing" "channel_unlinked|chanunlinked" "channel_parity|chanparity" "upstream_prs|upstreamprs")
 # A node shared by several names (orgbackup: run_backup and run_restore_verify) stands down when ANY of them is not
 # absent. "<name> <state…>" of the first such OTHER name of node $2, else rc 1 (a2 #61535: an absent name standing down
 # for its sibling is not "not used on this host", and doctor must not read green for it).

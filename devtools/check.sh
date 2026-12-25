@@ -453,6 +453,7 @@ run "3499 funded_by attribution + W-birth intact" "$PY" tests/test_funded_by.py
 run "goal budgets frozen, writers retired (4227 S3)" "$PY" tests/test_goal_budget_frozen.py
 run "3499 econ honest-labeling parity"            "$PY" tests/test_econ_labeling.py
 run "the host's alarms: a filling disk, a stopped timer, a signed-out channel (each rings, repeats on its cadence, never on a failed look)" "$PY" tests/test_host_alarms.py
+run "channel parity: a message lost between a platform and the wire is named, either way; what the intake drops, or an unread channel, is not" "$PY" tests/test_channel_parity.py
 # usage-authority (goal 3833): ONE FETCH/EXTRACT/SERVE for the account-usage gauge — the
 # idle-fallback poll + the current_usage/usage_readings views unify five hand-copied readers
 # and keep the gauge fresh when the org is idle. Hermetic (throwaway schema built from the

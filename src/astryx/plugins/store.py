@@ -117,7 +117,7 @@ class Invalid(ValueError):
 def install(m: dict, *, endpoint: str = "", source: str = "", base: Path | None = None,
             extra: dict | None = None) -> dict:
     """Install (or update in place) plugin manifest `m`: validated first, a fresh token on first install, its settings
-    kept across an update. Returns the installed entry."""
+    kept across an update, and so is the channel it carries (an update is no flip back). Returns the installed entry."""
     errs = M.validate(m)
     if errs:
         raise Invalid("; ".join(errs))
@@ -128,7 +128,9 @@ def install(m: dict, *, endpoint: str = "", source: str = "", base: Path | None 
     entry = {"id": m["id"], "version": m["version"], "manifest": m, "source": source or (old or {}).get("source", ""),
              "enabled": (old or {}).get("enabled", False), "endpoint": endpoint or (old or {}).get("endpoint", ""),
              "settings": {k: v for k, v in ((old or {}).get("settings") or {}).items() if k in keys},
-             "installed": (old or {}).get("installed") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+             "installed": (old or {}).get("installed") or now()}
+    if (old or {}).get("carries"):
+        entry["carries"] = old["carries"]
     entry.update(extra or {})                      # the market's own facts (verified), in the same write
     (b / m["id"] / "data").mkdir(parents=True, exist_ok=True)
     sec = secrets(m["id"], b)
@@ -175,8 +177,18 @@ def _update(pid: str, base: Path | None, fn) -> dict:
     return entry
 
 
+def now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
 def set_enabled(pid: str, on: bool, base: Path | None = None) -> dict:
     return _update(pid, base, lambda e: e.__setitem__("enabled", bool(on)))
+
+
+def set_carries(pid: str, on: bool, base: Path | None = None) -> dict:
+    """The flip (§10): this plugin carries the built-in channel of its name, since now. The time says from when its history
+    and the wire must agree (channel_parity)."""
+    return _update(pid, base, lambda e: e.__setitem__("carries", now()) if on else e.pop("carries", None))
 
 
 def set_accepted(pid: str, accepted: dict, base: Path | None = None) -> dict:

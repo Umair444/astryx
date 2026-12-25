@@ -88,6 +88,11 @@ channels, when a channel's plugin is signed out. To retire it:
 `trigger action=retire name=channel_unlinked` (a tombstone the pulse honours). Deleting this file does NOT retire it: init.sh would reinstall."""
 from astryx.pulse.shipped_triggers.channel_unlinked import channel_unlinked  # noqa: F401
 ''',
+    'channel_parity': '''"""Live install of the shipped channel parity (one writer: src/astryx/pulse/shipped_triggers/channel_parity.py): names a message lost
+between a channel's platform and the wire, either way. To retire it:
+`trigger action=retire name=channel_parity` (a tombstone the pulse honours). Deleting this file does NOT retire it: init.sh would reinstall."""
+from astryx.pulse.shipped_triggers.channel_parity import channel_parity  # noqa: F401
+''',
 }
 
 NAMES: dict[str, tuple[str, ...]] = {
@@ -105,6 +110,7 @@ NAMES: dict[str, tuple[str, ...]] = {
     'disk_filling': ('disk_filling',),
     'timers_failing': ('timers_failing',),
     'channel_unlinked': ('channel_unlinked',),
+    'channel_parity': ('channel_parity',),
 }
 
 

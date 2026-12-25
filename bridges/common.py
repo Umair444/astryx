@@ -407,7 +407,7 @@ async def wire_insert(pool, from_agent: str, from_org: str, to_agent: str,
 
 # identity fields an inbound row carries today on every owner message; anything else in meta (the quoted reply's
 # BODY, above all) is content, so on a tier route it travels inside the stored body, never in `delivery`
-_INGRESS_META = ("sender_jid", "phone", "push_name", "sender_id", "username", "display_name", "reply_to_id",
+_INGRESS_META = ("sender_jid", "phone", "push_name", "sender_id", "username", "display_name", "inbound_id", "reply_to_id",
                  "reply_to_sender_jid")
 
 

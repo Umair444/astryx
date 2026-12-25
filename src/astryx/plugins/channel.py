@@ -77,6 +77,8 @@ def ingress(ev: dict, ch, route: dict | None, who: str) -> dict:
     if route.get("wake") == "tagged" and not ev["addressed"]:
         return {"do": "drop", "why": "not addressed to us (a mention-only route)"}
     meta = {"sender_id": ev["uid"], "username": ev["username"], "display_name": ev["name"]}
+    if ev.get("message_id"):                   # not `message_id`, which names a message WE sent (reactions, quotes)
+        meta["inbound_id"] = ev["message_id"]
     if ev["reply_id"]:
         meta.update(reply_to_id=ev["reply_id"], reply_to_body=ev["reply_text"])
     return {"do": "message", "who": who, "thread": thread, "said": ev["text"], "closed": closed, "meta": meta,
