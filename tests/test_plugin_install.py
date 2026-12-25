@@ -41,6 +41,11 @@ arm("its code is in its code folder", (runtime.code_dir("echo", base) / "server.
 arm("a process plugin is never built; systemd starts it", not out.get("build") and "systemd" in out.get("note", ""), out)
 again = I.install({"path": str(ECHO)}, "org", base=base, start=False, estate=REPO)
 arm("the same version again is refused", not again.get("ok") and any("already installed" in w for w in again["why"]), again)
+store.set_enabled("echo", True, base)
+store.set_accepted("echo", {"pin": "p"}, base)
+up = store.install({**store.get("echo", base)["manifest"], "version": "9.9.9"}, base=base)
+arm("an update drops the acceptance: on, but the new code waits for the owner with no network", up["enabled"] and not up.get("accepted")
+    and not runtime.networked(up) and not runtime.networked(store.get("echo", base)), up.keys())
 
 print("I2 REFUSED")
 store.uninstall("echo", base)
