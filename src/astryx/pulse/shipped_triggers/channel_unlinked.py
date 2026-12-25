@@ -20,13 +20,12 @@ import asyncio
 import time
 
 from astryx import trigger
-from astryx.core import channels, routes
+from astryx.core import channels
 from astryx.plugins import gateway, manifest, runtime, store
-from astryx.pulse.nag import nag
+from astryx.pulse.alarm import nag, ring_owner
 
 SILENT_S = 15 * 60
 EVERY = {1: 12 * 3600}
-AGENT = "seed"                           # whose doorbell an alarm of the org's own rings (bridges: "else seed's")
 
 
 def watched(entries: list[dict]) -> list[dict]:
@@ -45,17 +44,6 @@ def judge(states: dict[str, str], silent: dict[str, float], now: float) -> tuple
     down = {c: "is signed out" for c, s in states.items() if s == "unlinked"}
     down |= {c: "has stopped answering" for c, t in silent.items() if now - t >= SILENT_S}
     return down, all(s == "linked" for c, s in states.items() if c not in down), silent
-
-
-def doorbells(rows: list[dict], down) -> list[str]:
-    """PURE. The thread of AGENT's own chat with the owner on every channel that isn't down."""
-    from bridges.routing import resolve
-    out = []
-    for name, ch in channels.BY_NAME.items():
-        home = resolve([routes.as_route(r) for r in rows if r["channel"] == name]).doorbell(AGENT)
-        if home and name not in down:
-            out.append(f"{ch.thread}:{home['chat']}")
-    return out
 
 
 @trigger("*/5 * * * *",
@@ -77,8 +65,5 @@ def channel_unlinked(ctx):
     else:
         body = " ".join(f"{title(c)} {why}: nothing comes in or goes out through it." for c, why in down.items()) + (
             " Open Plugins in astryx to fix it.")
-    told = doorbells(ctx.sql("SELECT id, channel, chat, agent, purpose, rule, person FROM route WHERE purpose = 'standing'"), down)
-    for thread in told:
-        ctx.say("owner", body, thread=thread)
-    return body + (" The owner was told on his other channels." if told else
+    return body + (" The owner was told on his other channels." if ring_owner(ctx, body, down) else
                    " No other channel reaches the owner: this is seen only by whoever looks here.")

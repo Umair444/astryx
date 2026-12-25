@@ -1,9 +1,9 @@
-"""Oracle for the host's alarms: pulse/nag.py and the triggers disk_filling, timers_failing and channel_unlinked.
+"""Oracle for the host's alarms: pulse/alarm.py and the triggers disk_filling, timers_failing and channel_unlinked.
 
   N  nag     said once, again on its cadence, at once when worse or about something new; a failed look says and forgets
              nothing; lost state says once more, never less
-  D  disk    the bands, the slack under them, critical reaches the owner, the hints fit the host
-  T  timers  systemd's own enabled list; stopped or failed is named; a disabled one, or a broken probe, never rings
+  D  disk    the bands, the slack under them, critical reaches the owner on every channel, the hints fit the host
+  T  timers  systemd's own enabled list; stopped, failed or hung is named; a disabled one, or a broken probe, never rings
   C  channel signed out rings on the owner's OTHER channels, never the one that is down; no answer only once it lasts; a
              sign-in under way is silent; a plugin he turned off isn't "back"
 
@@ -15,7 +15,7 @@ from types import SimpleNamespace
 REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO), str(REPO / "src")]
 
-from astryx.pulse.nag import nag  # noqa: E402
+from astryx.pulse.alarm import doorbells, nag  # noqa: E402
 from astryx.pulse.shipped_triggers import channel_unlinked as C, disk_filling as D, timers_failing as T  # noqa: E402
 
 FAILS = []
@@ -36,6 +36,12 @@ class Ctx:
     def sql(self, _q):
         return self.rows
 
+
+def row(channel, chat, agent="seed", **rule):
+    return {"id": 1, "channel": channel, "chat": chat, "agent": agent, "purpose": "standing", "person": None, "rule": {"enabled": True, **rule}}
+
+
+ROUTES = [row("whatsapp", "w1"), row("telegram", "t1"), row("discord", "d1"), row("discord", "d2", agent="cook")]
 
 EVERY = {1: 100, 2: 50}
 first, last = nag(1, None, 0, EVERY, ["a"])
@@ -62,12 +68,14 @@ def disk(c, pct):
     return D.disk_filling(c)
 
 
-real, c = D.percent, Ctx()
+real, c = D.percent, Ctx(ROUTES)
 arm("D a healthy disk is silent", disk(c, 42.0) is None and not c.said)
 arm("D 82% wakes the agent, not the owner", "82% full" in (disk(c, 82.0) or "") and not c.said)
-arm("D 96% is said at once, and the owner hears", "96% full" in (disk(c, 96.0) or "") and [s[0] for s in c.said] == ["owner"], c.said)
+arm("D 96% is said at once, and the owner hears", "96% full" in (disk(c, 96.0) or "") and sorted(t for _, t, _ in c.said)
+    == ["dc:d1", "tg:t1", "wa:w1"] and {to for to, _, _ in c.said} == {"owner"}, c.said)
 arm("D a failed read is no recovery", disk(c, None) is None and c.state["last"]["level"] == 3)
-arm("D back under: both hear it", "back to 40%" in (disk(c, 40.0) or "") and len(c.said) == 2)
+arm("D back under: both hear it", "back to 40%" in (disk(c, 40.0) or "") and len(c.said) == 6)
+arm("D critical with no channel to the owner says so to its agent", "No channel reaches" in disk(Ctx(), 96.0))
 D.percent = real
 
 
@@ -93,6 +101,15 @@ arm("T a host with no timers has nothing failing", T.failing(host({}, {})) == []
 arm("T systemd that can't be asked is unknown, never 'failing' or 'fine'",
     T.failing(host({}, {}, ["list-unit-files"])) is None and T.failing(host({"a.timer": "active"}, {}, ["show"])) is None)
 arm("T this host's own systemctl is understood", T.failing() is None or isinstance(T.failing(), list))
+def job(state, started, result="success"):
+    return {"Id": "a.service", "ActiveState": state, "Result": result, "InactiveExitTimestampMonotonic": str(int(started * 1e6))}
+
+
+day = 86400.0
+arm("T a hung job is named, oneshot (activating) or not, though systemd calls it successful",
+    all("running for hours" in (T.why(job(s, day - T.STUCK_S), day) or "") for s in ("activating", "active")))
+arm("T one still within its time, or long since done, is not", T.why(job("activating", day - 60), day) is None
+    and T.why(job("inactive", 0), day) is None)
 real, c = T.failing, Ctx()
 T.failing = lambda: ["a.timer is enabled but not running"]
 one = T.timers_failing(c)
@@ -118,13 +135,8 @@ arm("C only a phone-linked channel that is on and accepted is watched", len(C.wa
     and not C.watched([entry("token"), entry(enabled=False), entry(accepted={})]))
 
 
-def row(channel, chat, agent="seed", **rule):
-    return {"id": 1, "channel": channel, "chat": chat, "agent": agent, "purpose": "standing", "person": None, "rule": {"enabled": True, **rule}}
-
-
-ROUTES = [row("whatsapp", "w1"), row("telegram", "t1"), row("discord", "d1"), row("discord", "d2", agent="cook")]
-arm("C the owner's doorbells on every channel but the ones that are down", sorted(C.doorbells(ROUTES, {"whatsapp"})) == ["dc:d1", "tg:t1"],
-    C.doorbells(ROUTES, {"whatsapp"}))
+arm("C the owner's doorbells on every channel but the ones that are down", sorted(doorbells(ROUTES, {"whatsapp"})) == ["dc:d1", "tg:t1"],
+    doorbells(ROUTES, {"whatsapp"}))
 state, there = {"is": "linked"}, {"on": True}
 C.store, C.signed_in = SimpleNamespace(read=lambda: [{**entry(), "id": "whatsapp", "enabled": there["on"]}]), lambda e: state["is"]
 c = Ctx(ROUTES)

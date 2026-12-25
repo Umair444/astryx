@@ -18,7 +18,7 @@ import time
 
 from astryx import trigger
 from astryx.paths import repo_root
-from astryx.pulse.nag import nag
+from astryx.pulse.alarm import nag, ring_owner
 
 BANDS = ((95.0, 3), (90.0, 2), (80.0, 1))       # percent full -> level
 CRITICAL = 3
@@ -63,6 +63,5 @@ def disk_filling(ctx):
         body = f"The disk is back to {pct:.0f}% full."
     else:
         body = f"The disk is {pct:.0f}% full. At 100% the database stops, and the org with it."
-    if critical:
-        ctx.say("owner", body)
-    return body + (f" Clear space: {reclaim()}" if say == "alarm" else "") + (" The owner was told." if critical else "")
+    told = critical and (" The owner was told." if ring_owner(ctx, body) else " No channel reaches the owner: tell him.")
+    return body + (f" Clear space: {reclaim()}" if say == "alarm" else "") + (told or "")
