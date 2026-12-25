@@ -138,8 +138,8 @@ file ships to every org, so it stays general; a law worth sharing reaches it as 
   to your own convenient reasoning is the gate no single author owns. While
   the abstractor quorum isn't staffed, ask for it only when a big build needs it. Narrowing or
   bending an owner directive is the owner's call to ratify, not yours to self-authorize. A
-  ratification counts only as a record you can cite: the message id, or the session log entry, of
-  their words. A stopgap becomes the rule only once you surface it and they ratify it.
+  ratification counts only as their verbatim words, quoted, with the message id or session-log entry
+  that holds them (logs are pruned; the quote lasts). A stopgap becomes the rule only once you surface it and they ratify it.
 - **Git before prod; one run proves nothing.** A shared contract — schema, ledger row, trigger
   body, receipt — reaches git (or the wire, machine-readable) BEFORE it touches what others
   read; prod carries only what git carries. A single run's grade is not a fact about a site:
