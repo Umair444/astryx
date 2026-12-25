@@ -15,7 +15,7 @@ P (the validator):
   - CORE is refused on the self path: machine lines (Model:/Grants:/Rank:/Heartbeat:)
     and CORE headings (## Law, ## Tombstone) must be byte-identical; changing them
     takes the amendment law (--owner, seed acting on Umair's authorization)
-  - a charter the shared repo tracks is refused on the self path: it ships to every org. own.md, beside it and
+  - a file the shared repo tracks (a charter, onboard.md) is refused on the self path: it ships to every org. own.md, beside it and
     gitignored, holds what the agent learned here; spawn loads both
   - reserved names (.organ.md, README.md, anything .example*) are never charters
     and never self-writable
@@ -106,25 +106,10 @@ def main() -> None:
     content = base64.b64decode(raw) if "--b64" in flags else raw
 
     charter = find_charter(agent)
-    # a charter the shared repo tracks ships to every org: what one org taught its agent never goes in it
-    if Path(relpath).name == charter.name and not owner_act and _shared() and _tracked(str(charter.relative_to(AGENTS))):
-        die(f"{charter.name} ships to every org with the code. Write what you learned to own.md (private, loaded with your "
-            "charter); a law worth sharing is a pull request")
-    # folder form is the self's home; flat charters migrate on first self-edit
-    if charter.parent == AGENTS or charter.parent.name != agent:
-        home = charter.parent / agent
-        home.mkdir(exist_ok=True)
-        src = str(charter.relative_to(AGENTS))
-        # `git mv` exits 128 on any UNTRACKED charter (gitignored, or simply never added), and every such flat
-        # charter's first self_edit crashed, leaving the new folder behind (medic 11-12). Only a tracked charter is
-        # git-moved; any other is moved on disk.
-        if _tracked(src):
-            subprocess.run(["git", "mv", src, str((home / charter.name).relative_to(AGENTS))],
-                           cwd=AGENTS, check=True, capture_output=True)
-        else:
-            charter.rename(home / charter.name)
-        charter = home / charter.name
-    home = charter.parent
+    # folder form is the self's home; a flat charter migrates on its first self-edit (below, once the edit is allowed)
+    flat = charter.parent == AGENTS or charter.parent.name != agent
+    home = charter.parent / agent if flat else charter.parent
+    kept = home / charter.name
 
     # Normalize the path an agent passes: agents address files RELATIVE TO THEIR OWN
     # HOME and should never need to know their coordinates in the tree. Strip any
@@ -148,8 +133,14 @@ def main() -> None:
     if target.name in RESERVED or ".example" in target.name:
         die(f"reserved name: {target.name}")
 
+    # a file the shared repo tracks ships to every org: what one org taught its agent never goes in it
+    now = charter.relative_to(AGENTS) if target == kept.resolve() else target.relative_to(AGENTS.resolve())
+    if not owner_act and _shared() and _tracked(str(now)):
+        die(f"{target.name} ships to every org with the code. Write what you learned to own.md (private, loaded with your "
+            "charter); a law worth sharing is a reviewed change to the repo")
+
     # P: CORE immutable on the self path
-    if target == charter and not owner_act:
+    if target == kept.resolve() and not owner_act:
         old = charter.read_text()
         try:
             new = content.decode()
@@ -159,6 +150,16 @@ def main() -> None:
             die("CORE fields (Model/Grants/Rank/Heartbeat, ## Law, ## Tombstone) are "
                 "owner-eternal — propose through steward; the amendment law commits them")
 
+    if flat:
+        home.mkdir(exist_ok=True)
+        src = str(charter.relative_to(AGENTS))
+        # `git mv` exits 128 on any UNTRACKED charter (gitignored, or simply never added), and every such flat
+        # charter's first self_edit crashed, leaving the new folder behind (medic 11-12). Only a tracked charter is
+        # git-moved; any other is moved on disk.
+        if _tracked(src):
+            subprocess.run(["git", "mv", src, str(kept.relative_to(AGENTS))], cwd=AGENTS, check=True, capture_output=True)
+        else:
+            charter.rename(kept)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(content)
     rel = str(target.relative_to(AGENTS))

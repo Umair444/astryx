@@ -13,6 +13,7 @@ Hermetic: a temp git repo whose .gitignore holds agents/, the scribe loaded from
   C1  control: a TRACKED flat charter still migrates through `git mv` (the rename is staged)
   S1  a TRACKED charter in the shared repo ships to every org: its self_edit is refused, naming own.md, nothing moved
   S2  ...its own.md is saved, never staged
+  S3  ...and so is any other file the shared repo tracks in its folder (seed's onboard.md)
   U1  an UNTRACKED but NOT ignored flat charter in the shared repo (`git mv` exits 128 there too) migrates on disk
   U2  ...and is never staged or committed by the scribe, on the first edit or the second
   O1  control: where agents/ is a repo of its own, an untracked flat charter migrates and IS committed there
@@ -114,7 +115,13 @@ with tempfile.TemporaryDirectory() as td:
          rc == 0 and (r / "agents" / "tracked" / "yy" / "yy.md").is_file()
          and "agents/tracked/yy/yy.md" in git(r, "ls-files", "agents/tracked"), f"rc={rc} {out[-200:]}")
 
-    git(r, "commit", "-qm", "yy moved")
+    onboard = r / "agents" / "tracked" / "yy" / "onboard.md"
+    onboard.write_text("shipped\n")
+    git(r, "add", "agents/tracked/yy/onboard.md")
+    git(r, "commit", "-qm", "yy moved, and a second shipped file")
+    rc, out = edit(m, "yy", "onboard.md", "this org's private fact\n")
+    want("S3 any tracked file in its folder is refused, unchanged", rc == 1 and "own.md" in out
+         and onboard.read_text() == "shipped\n" and git(r, "status", "--porcelain") == "", f"rc={rc} {out[-200:]}")
     head = git(r, "rev-parse", "HEAD")
     (r / "agents" / "tracked" / "ww.md").write_text(CHARTER)          # in an un-ignored dir, never added
     rc, out = edit(m, "ww", "ww.md", CHARTER.replace("old step", "new step"))

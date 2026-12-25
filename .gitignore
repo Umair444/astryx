@@ -10,8 +10,9 @@ owner.md
 agents/*
 !agents/seed.md
 !agents/seed/
+agents/seed/*
 !agents/seed/seed.md
-agents/seed/avatar.*
+!agents/seed/onboard.md
 !agents/*.example.md
 !agents/*.example/
 !agents/*.example/**
