@@ -15,8 +15,12 @@ agents/seed/avatar.*
 !agents/*.example.md
 !agents/*.example/
 !agents/*.example/**
+# what an agent learned about THIS org, beside its charter (loaded with it); a shipped charter stays general
+agents/**/own.md
 agents/.git/
 /memory/
+# installed plugins (plugins/store.py): their code, their tokens, and what they hold, e.g. a linked phone's session
+/plugins/
 observatory/web/node_modules
 observatory/web/dist/
 canvas/web/node_modules

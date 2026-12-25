@@ -216,7 +216,10 @@ mkdir -p "$HOME_D/.claude"
 # genome → body: charter + law are the auto-loaded context (no boot prompt needed)
 # the law is the ORG's (a2 BC-S2): HOME/local.md, and a missing one FAILS the spawn (cat exits non-zero under set -e),
 # never another org's law as a fallback
-{ cat "$CHARTER"; echo; echo "## The law (local.md)"; cat "$ORGH/local.md"
+# own.md is the agent's private lessons, in its own folder (a flat charter has none): a shipped charter stays general
+OWN="$(dirname "$CHARTER")/own.md"; [ "$(basename "$(dirname "$CHARTER")")" = "$AGENT" ] || OWN=""
+{ cat "$CHARTER"; if [ -n "$OWN" ] && [ -f "$OWN" ]; then echo; cat "$OWN"; fi
+  echo; echo "## The law (local.md)"; cat "$ORGH/local.md"
   # THE BOOT BRIEF: the agent's brief compiled by the org's memory agent (memory/context/<agent>.md), injected as
   # DEMARCATED DATA once memory/context/.briefs-live says the briefs are current. Keyed on $ORGH (the org's home, not
   # $ROOT the code). DATA, not law: it never overrides the charter or local.md. A watch may grep the spawn path for the

@@ -11,6 +11,8 @@ Hermetic: a temp git repo whose .gitignore holds agents/, the scribe loaded from
   F4  ...and a SECOND self_edit then edits the folder-form charter in place
   F5  CORE is still refused on the migrated path (Heartbeat changed → REFUSED, charter unchanged)
   C1  control: a TRACKED flat charter still migrates through `git mv` (the rename is staged)
+  S1  a TRACKED charter in the shared repo ships to every org: its self_edit is refused, naming own.md, nothing moved
+  S2  ...its own.md is saved, never staged
   U1  an UNTRACKED but NOT ignored flat charter in the shared repo (`git mv` exits 128 there too) migrates on disk
   U2  ...and is never staged or committed by the scribe, on the first edit or the second
   O1  control: where agents/ is a repo of its own, an untracked flat charter migrates and IS committed there
@@ -74,7 +76,7 @@ with tempfile.TemporaryDirectory() as td:
     git(Path(td), "init", "-q", "-b", "main", str(r))
     for k, v in (("user.email", "t@t"), ("user.name", "t")):
         git(r, "config", k, v)
-    (r / ".gitignore").write_text("agents/*\n!agents/tracked/\n")
+    (r / ".gitignore").write_text("agents/*\n!agents/tracked/\nagents/**/own.md\n")
     (r / "agents" / "zz.md").write_text(CHARTER)
     git(r, "add", ".gitignore")
     git(r, "commit", "-qm", "base")
@@ -101,10 +103,18 @@ with tempfile.TemporaryDirectory() as td:
     git(r, "add", "agents/tracked/yy.md")
     git(r, "commit", "-qm", "a tracked flat charter")
     rc, out = edit(m, "yy", "yy.md", CHARTER.replace("old step", "new step"))
+    want("S1 a TRACKED charter's self_edit is refused, naming own.md; the charter is where and as it was",
+         rc == 1 and "own.md" in out and (r / "agents" / "tracked" / "yy.md").read_text() == CHARTER
+         and git(r, "status", "--porcelain") == "", f"rc={rc} {out[-200:]}")
+    rc, out = edit(m, "yy", "own.md", "what this org taught me\n")
+    own = r / "agents" / "tracked" / "yy" / "own.md"
+    want("S2 ...its own.md is saved and never staged", rc == 0 and own.is_file() and "own.md" not in git(r, "ls-files")
+         and "own.md" not in git(r, "status", "--porcelain"), f"rc={rc} {out[-200:]}")
     want("C1 control: a TRACKED flat charter still migrates via git mv (the rename is in the index)",
          rc == 0 and (r / "agents" / "tracked" / "yy" / "yy.md").is_file()
          and "agents/tracked/yy/yy.md" in git(r, "ls-files", "agents/tracked"), f"rc={rc} {out[-200:]}")
 
+    git(r, "commit", "-qm", "yy moved")
     head = git(r, "rev-parse", "HEAD")
     (r / "agents" / "tracked" / "ww.md").write_text(CHARTER)          # in an un-ignored dir, never added
     rc, out = edit(m, "ww", "ww.md", CHARTER.replace("old step", "new step"))

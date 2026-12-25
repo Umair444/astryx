@@ -31,7 +31,7 @@ fi
 # directories carry a trailing slash: `git check-ignore` matches a dir-only pattern (triggers/) against a path that
 # does not EXIST only when the path says it is a directory, and in a clean clone (CI) these never exist
 SURFACES=(.env local.md relations.md owner.md homes/ memory/ triggers/ media/   # org-home: audit, paths of the tree it scans
-          backups/ wacli-data/)   # org-home: audit, paths of the tree it scans (routes are rows now: none on disk)
+          backups/ wacli-data/ plugins/ agents/seed/own.md)   # org-home: audit, paths of the tree it scans (routes are rows now: none on disk)
 for s in "${SURFACES[@]}"; do
   if ! git check-ignore --no-index -q "$s" 2>/dev/null; then
     echo "FAIL (b): '$s' is NOT covered by .gitignore"

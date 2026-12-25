@@ -15,6 +15,8 @@ P (the validator):
   - CORE is refused on the self path: machine lines (Model:/Grants:/Rank:/Heartbeat:)
     and CORE headings (## Law, ## Tombstone) must be byte-identical; changing them
     takes the amendment law (--owner, seed acting on Umair's authorization)
+  - a charter the shared repo tracks is refused on the self path: it ships to every org. own.md, beside it and
+    gitignored, holds what the agent learned here; spawn loads both
   - reserved names (.organ.md, README.md, anything .example*) are never charters
     and never self-writable
   - no path escapes, no deletes, no history rewrites — the scribe only adds
@@ -104,6 +106,10 @@ def main() -> None:
     content = base64.b64decode(raw) if "--b64" in flags else raw
 
     charter = find_charter(agent)
+    # a charter the shared repo tracks ships to every org: what one org taught its agent never goes in it
+    if Path(relpath).name == charter.name and not owner_act and _shared() and _tracked(str(charter.relative_to(AGENTS))):
+        die(f"{charter.name} ships to every org with the code. Write what you learned to own.md (private, loaded with your "
+            "charter); a law worth sharing is a pull request")
     # folder form is the self's home; flat charters migrate on first self-edit
     if charter.parent == AGENTS or charter.parent.name != agent:
         home = charter.parent / agent

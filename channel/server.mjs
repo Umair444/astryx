@@ -213,8 +213,9 @@ const TOOLS = [
     description: 'Edit your own identity (charter, avatar, notes in your folder). Goes '
       + 'through the identity scribe: SHELL fields (## Born/Interests/Personality/…) are '
       + 'yours to shape; CORE (Model/Grants/Rank/Heartbeat, ## Law, ## Tombstone) is '
-      + 'owner-eternal and will be refused — propose those through steward. Every edit '
-      + 'is a signed commit in your identity history.',
+      + 'owner-eternal and will be refused — propose those through steward. What you '
+      + 'learn about this org goes in own.md (private, loaded with your charter); a charter that ships '
+      + 'with the code is refused.',
     inputSchema: {
       type: 'object',
       properties: {

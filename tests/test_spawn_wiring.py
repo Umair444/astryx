@@ -224,6 +224,14 @@ try:
           servers.get("memory") == {"command": f"{root}/venv/bin/python", "args": [f"{root}/mcp/memory/server.py"]},
           str(servers.get("memory")))
 
+    # ── R12: what the agent learned here (own.md, beside its charter) loads after the charter, before the law ──────
+    (root / "agents" / "zzres" / "own.md").write_text("learned here\n")
+    out = outs / "zzres-own"
+    r, calls = render(root, "zzres", out)
+    got = (out / "CLAUDE.md").read_text() if (out / "CLAUDE.md").exists() else ""
+    check("R12 own.md is loaded: charter, own.md, then the law", r.returncode == 0
+          and -1 < got.find("fixture resident") < got.find("learned here") < got.find("## The law (local.md)"), got[:200])
+
     # ── R5: an agent that is ALREADY resident still renders, with no side effect ────────
     out = outs / "zzres-live"
     r, calls = render(root, "zzres", out, resident=True)
