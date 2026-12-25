@@ -80,7 +80,7 @@ def propose_goal(title: str, scope_note: str = "", epoch_hours: int = 24) -> str
                 (title, me, int(epoch_hours), scope_note or None)).fetchone()[0]
             conn.commit()
         return (f"goal {gid} filed (proposed, owner={me}). Next: open plan-{gid} and route it to "
-                f"abstractor-1 with `send` — it activates only on all-four-abstractor approval.")
+                f"abstractor-1 with `send` — it activates once every abstractor who is on has approved.")
     except Exception as exc:
         return f"error filing goal: {type(exc).__name__}: {exc}"
 

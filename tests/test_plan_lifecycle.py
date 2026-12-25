@@ -70,6 +70,9 @@ except Exception as e:                                   # noqa: BLE001 - any re
     skip(f"no reachable org database ({type(e).__name__})")
 sys.path.insert(0, str(REPO))
 MOD = runpy.run_path(str(TRIGGER))
+NETS = MOD["plan_climb_due"].__globals__                  # runpy hands back a copy; the functions share these
+CHARTERS = NETS["_charters"]
+NETS["_charters"] = lambda: {f"abstractor-{n}": f"Rank: {n}\n" for n in (1, 2, 3, 4)}   # never who happens to be on here
 MUTATE = "--mutate" in sys.argv
 
 
@@ -407,6 +410,36 @@ def k_regression_siblings_still_silent(ctx):
     for name in ("plan_consensus", "plan_stall", "plan_orphan", "plan_verdict_due"):
         MOD[name](ctx)
         assert pings(ctx, thread, name) == [], f"{name} must stay silent mid-climb"
+
+
+@case
+def x_a_switched_off_abstractor_is_not_waited_on(ctx):
+    """`Body: none` on 3 and 4: the plan is approved by 1 and 2, and no net asks for the others; on again, both are
+    needed."""
+    import tempfile
+    real, group = NETS["_charters"], NETS["GROUP"]
+    with tempfile.TemporaryDirectory() as d:
+        def put(off):
+            for n in (1, 2, 3, 4):
+                f = Path(d) / f"abstractor-{n}" / f"abstractor-{n}.md"
+                f.parent.mkdir(exist_ok=True)
+                f.write_text(f"# a{n}\n{'Body: none' if n in off else ''}\nRank: {n}\n")
+        NETS["_charters"], NETS["GROUP"] = CHARTERS, Path(d)
+        try:
+            put(off=(3, 4))
+            assert MOD["ranked_members"]() == [(1, "abstractor-1"), (2, "abstractor-2")], MOD["ranked_members"]()
+            gid, thread = seed_plan(ctx, [("abstractor-1", "approve", "5 hours"), ("abstractor-2", "approve", "4 hours")], goal_age="6 hours")
+            fire = MOD["plan_consensus"](ctx)
+            assert fire and f"#{gid}" in fire and "2/2" in fire, fire
+            for net in ("plan_climb_due", "plan_verdict_due"):
+                MOD[net](ctx)
+                assert not {"abstractor-3", "abstractor-4"} & set(pings(ctx, thread, net)), f"{net} pinged an agent that is off"
+            put(off=())
+            ctx.state.clear()
+            fire = MOD["plan_consensus"](ctx)
+            assert not (fire and f"#{gid}" in fire), "switched on again, 3 and 4 are needed"
+        finally:
+            NETS["_charters"], NETS["GROUP"] = real, group
 
 
 @case

@@ -122,7 +122,7 @@ def eligible(name: str) -> str | None:
     kind = charter.agent_type(name)
     if kind not in ("resident", "arun"):
         return f"type {kind}"
-    if any(line.strip() == "Body: none" for line in text.splitlines()):
+    if not charter.has_body(text):
         return "Body: none (the org keeps it without a body; that stays as it is)"
     e = runtime().get(name)
     if e and e.get("runtime") == "arun" and not e.get("resident"):

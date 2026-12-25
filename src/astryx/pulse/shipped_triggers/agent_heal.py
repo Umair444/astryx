@@ -74,10 +74,10 @@ def expected() -> list[str]:
             path = ch.resolve(name, ch.AGENTS)
             if path is None or ch.agent_type(name, ch.AGENTS) != "resident":
                 continue
-            head = path.read_text(errors="replace")[:4000]
+            text = path.read_text(errors="replace")
         except Exception:                                  # noqa: BLE001: a charter problem is charter.py's alarm
             continue
-        if any(line.strip().lower() == "body: none" for line in head.splitlines()):
+        if not ch.has_body(text):
             continue
         from astryx.core import arun
         if arun.stopped(name):                             # the owner's stop holds: no body is expected

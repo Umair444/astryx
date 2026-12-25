@@ -152,6 +152,12 @@ def resolve(name: str, agents_dir: Path = AGENTS) -> Path | None:
     return hits[0] if hits else None
 
 
+def has_body(text: str) -> bool:
+    """False for an agent the org keeps without a body: a `Body: none` line in its charter. It is switched off, so nothing
+    is started for it, reported missing, or waited on."""
+    return not any(line.strip().lower() == "body: none" for line in text.splitlines())
+
+
 def agent_type(name: str, agents_dir: Path = AGENTS) -> str | None:
     """The agent's TYPE, read from its charter's `Type:` line. Returns DEFAULT_TYPE
     (resident) for a charter with no line, or None if the agent has no charter at all —
