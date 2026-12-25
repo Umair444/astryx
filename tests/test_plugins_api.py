@@ -185,10 +185,10 @@ try:
         ask = lambda role="owner", pid="phone", start=False: c.post(f"/api/plugins/{pid}/sign-in", json={"start": start}, headers=H(role))  # noqa: E731
         phone = subprocess.Popen([sys.executable, str(REPO / "tests/fixtures/plugins/phone/server.py"), str(psock), str(pdata)])
         try:
-            end = time.monotonic() + 30
-            while not psock.exists() and time.monotonic() < end and phone.poll() is None:
-                await asyncio.sleep(0.1)
             answer(state="unlinked", code=None, account=None)
+            where, end = API.G.transport(store.get("phone", base), psock), time.monotonic() + 30
+            while (await API.G.sign_in(where, False))["state"] == "unreachable" and time.monotonic() < end and phone.poll() is None:
+                await asyncio.sleep(0.1)                # it answers, not only that its socket is there
             off = await ask(start=True)
             codes = [(await ask(role)).status_code for role in ("key", "member")]
             arm("the machine key and a member are refused, and the owner while it is off; the plugin never heard", codes == [403, 403]
