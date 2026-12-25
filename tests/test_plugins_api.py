@@ -178,7 +178,7 @@ case "$(cat {mode})" in ok) exit 0;; bad) exit 3;; *) exec sleep 60;; esac
         store.install({"schema": 2, "id": "phone", "name": "QR", "version": "1.0.0", "publisher": "t", "description": "x",
                        "mcp": {"container": {"image": "x/qr"}}, "source": {"path": "."}, "login": {"kind": "qr"},
                        "tools": {"t": {"readonly": True}}}, base=base)
-        did = lambda: ["login" if ln.endswith(" auth") else ln.split()[0] + (" login" if ln.endswith("-login") else "")  # noqa: E731
+        did = lambda: ["login" if ln.endswith(" auth") else ln.split()[0] + (" both" if ln.endswith("-login") else "")  # noqa: E731
                        for ln in dlog.read_text().splitlines() if ln.split()[0] in ("run", "rm")] if dlog.exists() else []
 
         async def until(cond, what):
@@ -201,7 +201,7 @@ case "$(cat {mode})" in ok) exit 0;; bad) exit 3;; *) exec sleep 60;; esac
             await until(lambda: "phone" not in API._pairing, "the plugin back up")
             arm(f"{how}: the code, then our own words", r.status_code == 200 and "█▀▄" in r.text
                 and r.text.strip().split("\n\n")[-1].startswith(words), r.text)
-            arm(f"{how}: the plugin stops first, and runs again on its network after", did() == ["rm", "login", "rm login", "rm", "run"]
+            arm(f"{how}: the plugin stops first, and runs again on its network after", did() == ["rm both", "login", "rm both", "run"]
                 and "--network none" not in dlog.read_text().splitlines()[-1], did())
         mode.write_text("hang")
         dlog.unlink()
@@ -217,13 +217,17 @@ case "$(cat {mode})" in ok) exit 0;; bad) exit 3;; *) exec sleep 60;; esac
         first = await anext(body)
         busy = await c.post("/api/plugins/phone/pair", headers=H("owner"))
         arm("one code at a time", "█▀▄" in first.decode() and busy.status_code == 409, busy.text)
+        turned = [(await c.post("/api/plugins/phone/enable", headers=H("owner"), json={"on": on})).status_code for on in (True, False)]
+        turned.append((await c.post("/api/plugins/install", headers=H("owner"), json={"path": "/nowhere"})).status_code)
+        arm("a sign-in on screen: turning it on or off, or installing, is refused and starts nothing beside it",
+            turned == [409] * 3 and did() == ["rm both", "login"] and store.get("phone", base)["enabled"], (turned, did()))
         store.set_enabled("phone", False, base)
         g.left = True
         async for _ in body:
             pass
         await until(lambda: "phone" not in API._pairing, "the plugin back up after the viewer left")
         arm("the viewer left: the sign-in is ended, and the plugin is back as the store says now (off: no network)",
-            did() == ["rm", "login", "rm login", "rm", "run"] and "--network none" in dlog.read_text().splitlines()[-1], did())
+            did() == ["rm both", "login", "rm both", "run"] and "--network none" in dlog.read_text().splitlines()[-1], did())
         await c.aclose()
         await pool.close()
 

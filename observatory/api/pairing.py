@@ -17,10 +17,17 @@ def stream(request: Request, argv, before=None, after=None, said=None) -> Stream
     """Run `argv` and stream its lines until it ends, the viewer leaves, or LIMIT_S. `before()` and `after()` are
     blocking and bracket the run; `said(returncode)` is a last line in our own words (returncode None: we stopped it)."""
     async def lines():
-        p = rc = None
+        p = rc = opening = None
+        loop = asyncio.get_running_loop()
+
+        async def close():
+            if opening:                            # a viewer who left early doesn't stop its thread: wait for it
+                await asyncio.gather(opening, return_exceptions=True)
+            await asyncio.to_thread(after)
         try:
             if before:
-                await asyncio.to_thread(before)
+                opening = loop.create_task(asyncio.to_thread(before))
+                await asyncio.shield(opening)
             p = await asyncio.create_subprocess_exec(*argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
             deadline = time.monotonic() + LIMIT_S
             while time.monotonic() < deadline and not await request.is_disconnected():
@@ -38,7 +45,7 @@ def stream(request: Request, argv, before=None, after=None, said=None) -> Stream
             if p is not None and p.returncode is None:
                 p.kill()
             if after:                              # its own task: a viewer who leaves cancels every await in here
-                t = asyncio.get_running_loop().create_task(asyncio.to_thread(after))
+                t = loop.create_task(close())
                 _closing.add(t)
                 t.add_done_callback(_closing.discard)
     return StreamingResponse(lines(), media_type="text/plain; charset=utf-8", headers={"cache-control": "no-store"})

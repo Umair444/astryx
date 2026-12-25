@@ -134,6 +134,8 @@ async def enable(request: Request, pid: str, body: Enable):
         return d
     if store.get(pid) is None:
         return _err("no such plugin", 404)
+    if (d := _signing_in(pid)):
+        return d
     e = store.set_enabled(pid, body.on)
     if M.runtime(e["manifest"]) == "container":   # on: the org's network; off: back to review (no network)
         import asyncio
@@ -151,7 +153,7 @@ class Install(BaseModel):
 
 @router.post("/api/plugins/install")
 async def install_one(request: Request, body: Install):
-    if (d := _deny_decide(request)):
+    if (d := _deny_decide(request) or _signing_in()):  # which plugin it is, only its fetched manifest says
         return d
     import asyncio
     from astryx.plugins import install as I
@@ -494,10 +496,17 @@ async def set_login(request: Request, pid: str, body: Login):
 _pairing: dict[str, float] = {}                      # plugin -> when its sign-in is over at the latest
 
 
+def _signing_in(pid: str = ""):
+    """A refusal while `pid` (or, with none, any plugin) has a code on screen: starting it now would end the sign-in."""
+    live = [p for p, end in _pairing.items() if end > time.monotonic() and pid in ("", p)]
+    return _err(f"{live[0]} is showing its QR code: finish or close that first", 409) if live else None
+
+
 @router.post("/api/plugins/{pid}/pair")
 async def pair(request: Request, pid: str):
     """Link the owner's account to a `login: qr` plugin. Only one that is on, so its tools were accepted: the sign-in has
-    the network. The plugin stops meanwhile (its session has one writer) and starts again after, as it was."""
+    the network. The plugin stops meanwhile (its session has one writer) and starts again after. If the observatory
+    restarts during a sign-in the plugin stays stopped until it is turned on or paired again."""
     if (d := _deny_decide(request)):
         return d
     e = store.get(pid)
@@ -508,8 +517,8 @@ async def pair(request: Request, pid: str):
         return _err("it doesn't sign in with a QR code")
     if not e.get("enabled"):
         return _err("turn it on first", 409)
-    if _pairing.get(pid, 0) > time.monotonic():
-        return _err("a code is already on screen for it", 409)
+    if (d := _signing_in(pid)):
+        return d
     from astryx.plugins import install
     org = install._org()
 
@@ -518,9 +527,10 @@ async def pair(request: Request, pid: str):
 
     def after():
         try:
-            runtime.login_down(org, pid)
-            if (now := store.get(pid)) is not None:    # turned off or removed meanwhile: as the store says now
+            if (now := store.get(pid)) is not None:    # as the store says now
                 runtime.container_up(org, now, None, not now.get("enabled"))
+            else:
+                runtime.container_down(org, pid)
         finally:
             _pairing.pop(pid, None)
 

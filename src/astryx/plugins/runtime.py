@@ -147,7 +147,7 @@ def container_up(org: str, entry: dict, base: Path | None = None, review: bool =
     core_dir(entry["id"], b).mkdir(parents=True, exist_ok=True)
     if _run(["docker", "network", "inspect", network_name(org)]).returncode != 0:
         _run(["docker", "network", "create", "--label", f"astryx.org={org}", network_name(org)], check=True)
-    _run(["docker", "rm", "-f", container_name(org, entry["id"])])
+    container_down(org, entry["id"])
     with tempfile.NamedTemporaryFile("w", prefix="axplug.", suffix=".list") as f:    # 0600 (mkstemp)
         f.write("".join(f"{k}={v}\n" for k, v in env_of(entry, b, container=True).items()))
         f.flush()
@@ -155,12 +155,9 @@ def container_up(org: str, entry: dict, base: Path | None = None, review: bool =
 
 
 def container_down(org: str, pid: str) -> None:
-    _run(["docker", "rm", "-f", container_name(org, pid)])
-
-
-def login_down(org: str, pid: str) -> None:
-    """End a sign-in that is still running: killing the `docker run` that streams it leaves its container up."""
-    _run(["docker", "rm", "-f", login_name(org, pid)])
+    """Stop a plugin and any sign-in of it, even one whose observatory has gone (killing a `docker run` client leaves its
+    container up). Everything that starts either comes through here first: /data has one writer."""
+    _run(["docker", "rm", "-f", container_name(org, pid), login_name(org, pid)])
 
 
 def unpack(pid: str, src: Path, base: Path | None = None, limit: int = 64 * 1024 * 1024) -> Path:
