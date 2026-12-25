@@ -64,26 +64,11 @@ DONE = re.compile(r"\bdone \d{1,2}:\d{2}")
 
 
 def expected() -> list[str]:
-    """Residents that should have a body: resident by type, not `Body: none`, resolvable."""
+    """Residents that should have a tmux body: those that are on (charter.is_on), minus the runtime's own."""
     if str(REPO) not in sys.path:
         sys.path.insert(0, str(REPO))
     import astryx.core.charter as ch
-    out = []
-    for name in ch.roster(ch.AGENTS):
-        try:
-            path = ch.resolve(name, ch.AGENTS)
-            if path is None or ch.agent_type(name, ch.AGENTS) != "resident":
-                continue
-            text = path.read_text(errors="replace")
-        except Exception:                                  # noqa: BLE001: a charter problem is charter.py's alarm
-            continue
-        if not ch.has_body(text):
-            continue
-        from astryx.core import arun
-        if arun.stopped(name):                             # the owner's stop holds: no body is expected
-            continue
-        out.append(name)
-    return out
+    return [n for n in ch.roster(ch.AGENTS) if ch.is_on(n, ch.AGENTS) and ch.agent_type(n, ch.AGENTS) == "resident"]
 
 
 def bodies() -> set[str] | None:

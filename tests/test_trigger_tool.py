@@ -268,6 +268,7 @@ def teach(c, tree):
     path = tree / "tpl.py"
     path.write_text(tool.TEMPLATE)
     pulse.PY = sys.executable
+    pulse.reader = lambda agent: agent   # this oracle's agents have no charter; who hears is test_off_agents'
     check("T4 the template itself loads", [t["name"] for t in pulse.discover(path)] == ["my_watch"])
 
 
@@ -844,6 +845,7 @@ def main() -> int:
         # of their own.
         # The old shape comes from the applier (extra=), so the fresh shape the expand must reach is read off a plain
         # fixture first, before any arm writes to it.
+        pulse.reader = lambda agent: agent   # this oracle's agents have no charter; who hears is test_off_agents'
         with fixture_db(extra=(energy_pace(),)) as fx:
             fresh = fresh_shape(fx)
             with fixture_db(extra=migration_extra()) as mx:

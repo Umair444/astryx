@@ -103,6 +103,7 @@ try:
         spec.loader.exec_module(pulse)                          # its REPO is the tree
         pulse.PY = sys.executable                               # the interpreter running this oracle (a worktree has
                                                                 # no venv/ of its own)
+        pulse.reader = lambda agent: agent   # this oracle's agents have no charter; who hears is test_off_agents'
         from astryx.pulse import trigger_tool as tool
         tool.pulse, tool.ESTATE = pulse, TREE                   # the pulse under test, on this tree
         with psycopg.connect(fx["dsn"], autocommit=True) as c:

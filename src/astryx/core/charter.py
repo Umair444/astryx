@@ -158,6 +158,21 @@ def has_body(text: str) -> bool:
     return not any(line.strip().lower() == "body: none" for line in text.split("\n## ", 1)[0].splitlines())
 
 
+def is_on(name: str, agents_dir: Path = AGENTS) -> bool:
+    """Is there a mind here to wake: an agent with a body (tmux or the runtime's) that nobody switched off, in its charter
+    (has_body) or in runtime.json (arun.stopped)? One that is gone, or whose charter can't be read, is not on. Both readers
+    want that direction: the pulse sends its alarms to someone who is, agent_heal starts nothing it can't judge."""
+    try:
+        path = resolve(name, agents_dir)
+        if path is None or agent_type(name, agents_dir) not in ("resident", "arun") \
+                or not has_body(path.read_text(errors="replace")):
+            return False
+    except (OSError, ValueError, Collision):
+        return False
+    from astryx.core import arun
+    return not arun.stopped(name)
+
+
 def agent_type(name: str, agents_dir: Path = AGENTS) -> str | None:
     """The agent's TYPE, read from its charter's `Type:` line. Returns DEFAULT_TYPE
     (resident) for a charter with no line, or None if the agent has no charter at all —

@@ -74,6 +74,7 @@ def main():
         pulse = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pulse)                      # its REPO is the tree
         pulse.PY = sys.executable
+        pulse.reader = lambda agent: agent   # this oracle's agents have no charter; who hears is test_off_agents'
         with psycopg.connect(fx["dsn"], autocommit=True) as c:
             def enabled():
                 return {n: e for n, e in c.execute(

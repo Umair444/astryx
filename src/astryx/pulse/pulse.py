@@ -58,19 +58,49 @@ CHECK_TIMEOUT = 30
 HOLD_K = 5               # per held key, the newest K are delivered; older ones are elided (kept, marked)
 
 
-def say(agent: str, body: str, conn, coalesce_key: str | None = None):
-    """Fire a wire message. With coalesce_key: skip if an identical trigger's
-    message is still pending undelivered — an unanswered alarm never stacks."""
-    if coalesce_key:
-        pending = conn.execute(
-            "SELECT 1 FROM messages WHERE to_agent=%s AND from_agent='pulse' "
-            "AND status='pending' AND body LIKE %s LIMIT 1",
-            (agent, f"[trigger {coalesce_key}]%")).fetchone()
-        if pending:
-            return False
-    conn.execute("INSERT INTO messages (from_agent, to_agent, intent, body) "
-                 "VALUES ('pulse', %s, 'trigger', %s)", (agent, body[:3000]))
+SEED = "seed"
+BODY_MAX = 3000
+AGAIN = "\n\n[said again "       # after the first text of an unread alarm: when it last fired, and what it said then
+
+
+def reader(agent: str) -> str:
+    """Who hears what is meant for `agent`: itself when it is on, else the seed, else the owner. An alarm is never left with
+    someone nobody runs (12-26: 40 checks of 12 switched-off agents, a stale backup among them, told no one). When the tree
+    can't be asked at all, itself: this runs while astryx may not even import."""
+    try:
+        from astryx.core import charter
+        return next((a for a in (agent, SEED) if charter.is_on(a)), "owner")
+    except Exception:  # noqa: BLE001
+        return agent
+
+
+def addressed(agent: str, name: str, text: str) -> tuple[str, str, str]:
+    """(to, header, body) of trigger `name`'s alarm for `agent`. The header is what an unread one is known by, and says whose
+    it is when its reader isn't them."""
+    to = reader(agent)
+    header = f"[trigger {name}]" + ("" if to == agent else f" ({agent} is off, so this comes to you)")
+    return to, header, f"{header} {text}"[:BODY_MAX]
+
+
+def post(to: str, header: str, body: str, conn, coalesce: bool = True, refresh: bool = True) -> bool:
+    """Write an alarm to the wire; False when its last one is still unread, so it never stacks. That one then says the first
+    text and the newest, with the time (`refresh`; not for a watch, whose untold rows stay due), so what is finally read is
+    current."""
+    unread = coalesce and conn.execute(
+        "SELECT id, body FROM messages WHERE to_agent=%s AND from_agent='pulse' AND status='pending' AND "
+        "starts_with(body, %s) ORDER BY id DESC LIMIT 1", (to, header)).fetchone()
+    if unread:
+        if refresh:
+            first = unread[1].split(AGAIN)[0][:BODY_MAX // 2 - 50]
+            now = f"{AGAIN}{datetime.now().astimezone():%Y-%m-%d %H:%M}] {body[len(header) + 1:]}"
+            conn.execute("UPDATE messages SET body=%s WHERE id=%s AND status='pending'", ((first + now)[:BODY_MAX], unread[0]))
+        return False
+    conn.execute("INSERT INTO messages (from_agent, to_agent, intent, body) VALUES ('pulse', %s, 'trigger', %s)", (to, body))
     return True
+
+
+def say(agent: str, name: str, text: str, conn, coalesce: bool = True) -> bool:
+    return post(*addressed(agent, name, text), conn, coalesce)
 
 
 # ---------------------------------------------------------------- reconcile
@@ -91,20 +121,17 @@ def retired_notice(conn, agent: str, name: str, fname: str, tomb: Path):
     """Say ONCE per tombstone that a name its file defines is held off by it (a4 #49496): a re-create that failed to
     clear it is then visible, never a silent no-op. Once = no such message to the agent since the tombstone was
     written (its mtime), so the 60 s timer never repeats it and a fresh the trigger tool's retire earns a fresh notice."""
-    key = f"retired {name}"
+    to, header, body = addressed(agent, f"retired {name}", f"{name} is defined in triggers/{agent}/{fname} but RETIRED by "
+                                 f"`trigger action=retire` (triggers/{agent}/.retired/{name}), so the pulse keeps it off. To "
+                                 "revive it, `trigger action=enable` or set the file again.")
     try:
         since = datetime.fromtimestamp(tomb.stat().st_mtime).astimezone()
-        if conn.execute("SELECT 1 FROM messages WHERE to_agent=%s AND from_agent='pulse' AND body LIKE %s "
-                        "AND ts >= %s LIMIT 1", (agent, f"[trigger {key}]%", since)).fetchone():
+        if conn.execute("SELECT 1 FROM messages WHERE to_agent=%s AND from_agent='pulse' AND starts_with(body, %s) "
+                        "AND ts >= %s LIMIT 1", (to, header, since)).fetchone():
             return
     except Exception:
         return                                          # never let the notice break reconcile
-    say(agent, f"[trigger {key}] {name} is defined in triggers/{agent}/{fname} but RETIRED by `trigger action=retire` "
-               f"(triggers/{agent}/.retired/{name}), so the pulse keeps it off. To revive it, `trigger action=enable` "
-               f"or set the file again.", conn, coalesce_key=key)
-
-
-CANARY_TO = "seed"
+    post(to, header, body, conn)
 
 
 def astryx_canary() -> str | None:
@@ -145,9 +172,8 @@ def reconcile(conn) -> bool:
     # trigger off for the tick. One org-level alarm instead; nothing disabled, no per-file wakes.
     err = astryx_canary()
     if err:
-        say(CANARY_TO, f"[trigger astryx import] the pulse can't import astryx, so this tick reconciled and evaluated "
-                       f"NO python trigger (all stay enabled; it retries every minute): {err}", conn,
-            coalesce_key="astryx import")
+        say(SEED, "astryx import", f"the pulse can't import astryx, so this tick reconciled and evaluated NO python trigger "
+                                   f"(all stay enabled; it retries every minute): {err}", conn)
         return False
     seen: set[tuple[str, str]] = set()
     for f in sorted((ESTATE / "triggers").glob("*/*.py")):
@@ -174,11 +200,7 @@ def reconcile(conn) -> bool:
                 dark = []                               # never let the diagnostic break reconcile
             detail = (f" — this DISABLES your trigger(s) until it parses: {', '.join(dark)}"
                       if dark else "")
-            # coalesce_key: the only alarm in the pulse that lacked one. The timer runs every
-            # 60s, so a file left broken overnight sent ~480 identical wakes. The key matches
-            # the body already being sent ([trigger <key>]%), so no format change.
-            say(agent, f"[trigger file {f.name}] failed to load: {found}{detail}", conn,
-                coalesce_key=f"file {f.name}")
+            say(agent, f"file {f.name}", f"failed to load: {found}{detail}", conn)
             continue
         for t in found:
             # RETIRED (plan-9853 D2): the tool's tombstone, per (agent, name), the durable authority for a python row.
@@ -288,7 +310,7 @@ def evaluate(t: dict, conn) -> tuple[str | None, dict, list[dict]]:
     if kind == "python":
         out = run_python(src, state)
         if "error" in out:        # a crashed evaluation delivers only its DURABLE wakes (S1c)
-            return (f"[trigger {t['name']}] check crashed: {out['error']}", out["state"],
+            return (f"check crashed: {out['error']}", out["state"],
                     list(out.get("wakes") or []))
         fire = out.get("fire")
         return ((fire if isinstance(fire, str) and fire.strip() else None), out["state"],
@@ -356,8 +378,10 @@ def shed(due: list[dict], conn, hot=_UNREAD) -> list[dict]:
     this claim-time shed and process(): two reads let the gauge cross the rung between them, so a heartbeat kept (and
     clock-advanced) by the claim was then dropped by process(), the same lost day (a4 #62398 R1). Read here only
     when no caller passes it (tests driving shed() or process() directly).
+    A recurring heartbeat of an agent who is off waits the same way, quietly: there is no one to wake.
     Reads NO value number (S1a). Fail-open: no gauge = no shedding."""
     tired = _tired(pressure(conn) if hot is _UNREAD else hot)
+    due = [t for t in due if t.get("kind") != "heartbeat" or t.get("once") or reader(t["agent"]) == t["agent"]]
     kept = [t for t in due
             if t.get("kind") != "heartbeat" or int(t.get("premium") or 0) > 0 or not tired(t["agent"])]
     for t in due:
@@ -389,6 +413,14 @@ def residents() -> set[str]:
 
 def costs_quota(w: dict) -> bool:
     return (w.get("to_org") or "local") == "local" and w["to_agent"] in residents()
+
+
+def relayed(w: dict) -> dict:
+    """A check's own wake (ctx.say), for one of our agents: to its reader, naming who it was for when that isn't them."""
+    to = w["to_agent"]
+    if (w.get("to_org") or "local") != "local" or to not in residents() or reader(to) == to:
+        return w
+    return {**w, "to_agent": reader(to), "body": f"(for {to}, who is off) {w['body']}"}
 
 
 def emit(conn, w: dict, held_from=None):
@@ -500,7 +532,7 @@ def process(conn, due: list[dict], now, hot=_UNREAD):
             fired, state, wakes = evaluate(t, conn)
             failed = False
         except Exception as e:
-            fired, state, wakes = f"[trigger {t['name']}] evaluator error: {e}", t["state"], []
+            fired, state, wakes = f"evaluator error: {e}", t["state"], []
             failed = True
         once = bool(t.get("once")) and bool(fired) and not failed
         survival, held = int(t.get("premium") or 0) > 0, False
@@ -515,21 +547,18 @@ def process(conn, due: list[dict], now, hot=_UNREAD):
                              (json.dumps(state or {}), t["id"]))
                 sent = False
                 if fired:
-                    body = fired if fired.startswith("[trigger") else f"[trigger {t['name']}] {fired}"
-                    if not survival and t["agent"] in residents() and tired(t["agent"]):
+                    to, header, body = addressed(t["agent"], t["name"], fired)
+                    if not survival and to in residents() and tired(to):
                         held = True
-                        hold(conn, t, {"from_agent": "pulse", "to_agent": t["agent"],
-                                       "intent": "trigger", "body": body[:3000]})
-                    elif once:                     # a one-shot is never swallowed by an unread wake
-                        sent = say(t["agent"], body, conn) or sent
-                    else:
-                        sent = say(t["agent"], body, conn, coalesce_key=t["name"]) or sent
+                        hold(conn, t, {"from_agent": "pulse", "to_agent": to, "intent": "trigger", "body": body})
+                    else:                          # a one-shot is never swallowed by an unread wake
+                        sent = post(to, header, body, conn, coalesce=not once, refresh="_swallowed" not in t) or sent
                         if not sent and "_swallowed" in t:       # F1h: unread, so the rows stay untold and still due
                             conn.execute("UPDATE triggers SET state=%s WHERE id=%s",
                                          (json.dumps(t["_swallowed"]), t["id"]))
                     if t.get("_off") and "_swallowed" in t:
                         conn.execute("UPDATE triggers SET off_reason=%s, enabled=false WHERE id=%s", (t["_off"], t["id"]))
-                for w in wakes:
+                for w in map(relayed, wakes):
                     if not survival and costs_quota(w) and tired(w["to_agent"]):
                         held = True
                         hold(conn, t, w)
@@ -591,8 +620,7 @@ def tick():
                     nxt = _next_fire(t["schedule"], now, t["next_fire"])
                 except Exception:
                     conn.execute("UPDATE triggers SET off_reason='bad_schedule', enabled=false WHERE id=%s", (t["id"],))
-                    say(t["agent"], f"[trigger {t['name']}] bad schedule "
-                                    f"'{t['schedule']}', disabled", conn)
+                    say(t["agent"], t["name"], f"bad schedule '{t['schedule']}', disabled", conn, coalesce=False)
                     continue
                 conn.execute("UPDATE triggers SET next_fire=%s, last_eval=%s WHERE id=%s",
                              (nxt, now, t["id"]))
