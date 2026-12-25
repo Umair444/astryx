@@ -153,9 +153,9 @@ def resolve(name: str, agents_dir: Path = AGENTS) -> Path | None:
 
 
 def has_body(text: str) -> bool:
-    """False for an agent the org keeps without a body: a `Body: none` line in its charter. It is switched off, so nothing
-    is started for it, reported missing, or waited on."""
-    return not any(line.strip().lower() == "body: none" for line in text.splitlines())
+    """False for an agent the org keeps without a body: a `Body: none` line in its charter's header (above the first
+    `## `, never a quoted one below). It is switched off, so nothing is started for it, reported missing, or waited on."""
+    return not any(line.strip().lower() == "body: none" for line in text.split("\n## ", 1)[0].splitlines())
 
 
 def agent_type(name: str, agents_dir: Path = AGENTS) -> str | None:

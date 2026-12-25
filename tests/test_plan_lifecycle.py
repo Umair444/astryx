@@ -430,10 +430,14 @@ def x_a_switched_off_abstractor_is_not_waited_on(ctx):
             assert MOD["ranked_members"]() == [(1, "abstractor-1"), (2, "abstractor-2")], MOD["ranked_members"]()
             gid, thread = seed_plan(ctx, [("abstractor-1", "approve", "5 hours"), ("abstractor-2", "approve", "4 hours")], goal_age="6 hours")
             fire = MOD["plan_consensus"](ctx)
-            assert fire and f"#{gid}" in fire and "2/2" in fire, fire
+            assert fire and f"#{gid}" in fire and "abstractor-1, abstractor-2. Verify" in fire, fire
             for net in ("plan_climb_due", "plan_verdict_due"):
                 MOD[net](ctx)
                 assert not {"abstractor-3", "abstractor-4"} & set(pings(ctx, thread, net)), f"{net} pinged an agent that is off"
+            put(off=(2, 3, 4))
+            ctx.state.clear()
+            fire = MOD["plan_consensus"](ctx)
+            assert fire and "NOT enough" in fire and "flip" not in fire, f"one voter is never a quorum: {fire}"
             put(off=())
             ctx.state.clear()
             fire = MOD["plan_consensus"](ctx)

@@ -99,6 +99,12 @@ def test_name_cannot_escape_tree():
     assert resolve("", d) is None
 
 
+def test_switched_off_is_read_in_the_header_only():
+    from astryx.core.charter import has_body
+    assert not has_body("# a\nBody: none\nRank: 3\n\n## Identity\nx\n")
+    assert has_body("# a\nRank: 3\n\n## Notes\nTo switch one off, write:\nBody: none\n")
+
+
 if __name__ == "__main__":
     import traceback
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
