@@ -88,7 +88,7 @@ limits are all checked before your server is called, and every call is written t
   `react`, `poll`) with core's argument names. Inbound messages are POSTed to the socket in `$ASTRYX_PLUGIN_INBOUND`
   with your install token. You say which account wrote; core decides who that person is. See
   github.com/Umair444/astryx-whatsapp for a complete one.
-  With the `contacts` capability it also answers core's three reads: `astryx_contacts(query)`, `astryx_chats()` and
+  With the `contacts` capability it also answers core's three reads: `astryx_contacts(query, lookup)`, `astryx_chats()` and
   `astryx_history(chat, limit, cursor)`, newest first. A message says `from_me` when the linked account wrote it, and
   names a `sender` only when it didn't. Every name starting `astryx_` is core's: agents never see such a call.
 
