@@ -209,6 +209,8 @@ def admit(caller: dict, tool: dict, grants: set[str], pins: dict[str, str], law:
         return {"do": "deny", "why": f"{caller.get('agent') or caller.get('entity')} isn't granted {p}"}
     if pins.get(p) is None or tool.get("hash") != pins[p]:
         return {"do": "deny", "code": "pin", "why": f"{p}'s tools changed since the owner accepted them: waiting on the owner"}
+    if name == M.SIGN_IN:
+        return {"do": "deny", "why": f"{name} is core's own call, for the owner's page only"}
     via = caller.get("via")
     if via not in ATTENDED + UNATTENDED + CORE:
         return {"do": "deny", "why": f"an unknown door ({via!r}) is denied"}
@@ -309,6 +311,18 @@ def carries_login(entity: str) -> bool:
     import re
     e = str(entity or "")
     return bool(re.fullmatch(r"agent:[^/\s]+|owner|core:channel|card:\d+/(owner|member:[^/\s]+)", e))
+
+
+def sign_in(answer) -> dict:
+    """A `login: qr` plugin's answer to core's sign_in, checked: {"state", "code", "account"}. `state` is unlinked |
+    waiting | linked, or core's own `unreachable` for anything else, so a plugin that is down never reads as unlinked.
+    `code` (to draw) only while waiting; `account` is the plugin's words, bounded. Pure."""
+    a = answer if isinstance(answer, dict) else {}
+    if a.get("state") not in ("unlinked", "waiting", "linked"):
+        return {"state": "unreachable", "code": None, "account": None}
+    text = lambda k, most: _clean(a[k])[:most] or None if isinstance(a.get(k), str) else None  # noqa: E731
+    code = text("code", 2001) if a["state"] == "waiting" else None      # a QR code holds a little more than 2000
+    return {"state": a["state"], "code": code if code and len(code) <= 2000 else None, "account": text("account", 80)}
 
 
 def may_decide(asked_by: str, decider: str, people_tool: bool) -> bool:

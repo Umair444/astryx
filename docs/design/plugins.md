@@ -128,7 +128,8 @@ the plugin's read-only tools. `$setting.<key>` may be a whole argument value, no
 **skills** are markdown files in the plugin, loaded by agents granted it. **cards** (`ui://` pages, §8b) are listed by
 the server like tools and pinned with them.
 
-**login**: `oauth`, `qr` (a pairing code, like WhatsApp), `key`, or `none`. The secret goes into the org's Keys vault.
+**login**: `oauth`, `qr`, `key`, or `none`. A key goes into the plugin's secrets. A `qr` plugin owns its sign-in, because
+only it knows its session: core asks (`sign_in`), draws the code, and remembers nothing.
 
 **settings**: #34's typed fields; a `secret` one goes to the vault.
 

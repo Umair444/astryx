@@ -8,8 +8,9 @@
                acceptance stands
   P4 APPROVE   the asker never approves; one approval, once; expired or pin-moved is refused; a decline is terminal and
                the asking agent hears on the wire
-  P5 PAIR      a `login: qr` plugin's code: the signed owner only, only while it is on; one writer at a time (the plugin
-               stops first); it is back up after a success, a failure, and a viewer who left
+  P5 SIGN IN   a `login: qr` plugin says where its sign-in stands: the signed owner only, only while it is on; the code
+               is drawn so a phone reads it and is stored nowhere; a plugin that is down never reads as unlinked; no
+               agent can call it
 Exit 0 · 1 · 77 (no fixture database: P2-P4 are not run)."""
 import asyncio
 import json
@@ -34,6 +35,16 @@ def arm(name, ok, detail=""):
     print(("  PASS  " if ok else "  FAIL  ") + name + (f"\n        {detail}" if not ok and detail else ""))
     if not ok:
         FAILS.append(name)
+
+
+def scans(uri: str):
+    """What a phone reads in a drawn code; None when this host can't rasterise or read one."""
+    import shutil
+    from urllib.parse import unquote
+    if not (shutil.which("rsvg-convert") and shutil.which("zbarimg")):
+        return None
+    png = subprocess.run(["rsvg-convert", "-w", "600"], input=unquote(uri.split(",", 1)[1]).encode(), capture_output=True).stdout
+    return subprocess.run(["zbarimg", "-q", "--raw", "-"], input=png, capture_output=True).stdout.decode().strip()
 
 
 print("P1 PURE")
@@ -163,75 +174,61 @@ try:
             and row["declined_at"] and row["approved_at"] is None and row["approved_by"] == "owner", dict(row))
         waiting = (await c.get("/api/plugins/approvals", headers=H("owner"))).json()["approvals"]
         arm("the waiting list holds only what still waits", all(w["id"] != a for w in waiting))
-
-        print("P5 PAIR")
-        dlog, mode = tmp / "docker.log", tmp / "mode"
-        fake = tmp / "docker"
-        fake.write_text(f"""#!/bin/sh
-echo "$@" >> {dlog}
-case "$*" in *" auth") ;; *) exit 0;; esac
-printf '█▀▄ code\\n\\n'
-case "$(cat {mode})" in ok) exit 0;; bad) exit 3;; *) exec sleep 60;; esac
-""")
-        fake.chmod(0o755)
-        os.environ["ASTRYX_DOCKER"] = str(fake)
-        store.install({"schema": 2, "id": "phone", "name": "QR", "version": "1.0.0", "publisher": "t", "description": "x",
-                       "mcp": {"container": {"image": "x/qr"}}, "source": {"path": "."}, "login": {"kind": "qr"},
-                       "tools": {"t": {"readonly": True}}}, base=base)
-        did = lambda: ["login" if ln.endswith(" auth") else ln.split()[0] + (" both" if ln.endswith("-login") else "")  # noqa: E731
-                       for ln in dlog.read_text().splitlines() if ln.split()[0] in ("run", "rm")] if dlog.exists() else []
-
-        async def until(cond, what):
-            end = time.monotonic() + 20
-            while not cond():
-                if time.monotonic() > end:
-                    return arm(f"waited 20 s for: {what}", False, did())
-                await asyncio.sleep(0.05)
-
-        codes = [(await c.post("/api/plugins/phone/pair", headers=H(role))).status_code for role in ("key", "member")]
-        off = await c.post("/api/plugins/phone/pair", headers=H("owner"))
-        arm("the machine key and a member can't link; the owner can't while it is off; docker was never called",
-            codes == [403, 403] and off.status_code == 409 and not did(), (codes, off.text, did()))
-        arm("a plugin with another sign-in has no code", (await c.post("/api/plugins/echo/pair", headers=H("owner"))).status_code == 400)
-        store.set_enabled("phone", True, base)
-        for how, words, now in (("bad", "That code expired.", False), ("ok", "Linked.", True)):
-            mode.write_text(how)
-            dlog.unlink(missing_ok=True)
-            r = await c.post("/api/plugins/phone/pair", headers=H("owner"))
-            await until(lambda: "phone" not in API._pairing, "the plugin back up")
-            arm(f"{how}: the code, then our own words", r.status_code == 200 and "█▀▄" in r.text
-                and r.text.strip().split("\n\n")[-1].startswith(words), r.text)
-            arm(f"{how}: the plugin stops first, and runs again on its network after", did() == ["rm both", "login", "rm both", "run"]
-                and "--network none" not in dlog.read_text().splitlines()[-1], did())
-            arm(f"{how}: the page says it is linked only once a phone was", store.linked("phone", base) is now, store.secrets("phone", base).keys())
-        listed = {p["id"]: p["signed_in"] for p in (await c.get("/api/plugins", headers=H("owner"))).json()["plugins"]}
-        arm("a linked phone is not a key: signed in on the page, and no bearer for a call", listed["phone"] and not listed["echo"]
-            and store.login_of("phone", base) == "", listed)
-        mode.write_text("hang")
-        dlog.unlink()
-
-        class Gone:                                # a viewer who sees the code and closes the page
-            headers, left = H("owner"), False
-
-            async def is_disconnected(self):
-                return self.left
-
-        g = Gone()
-        body = (await API.pair(g, "phone")).body_iterator
-        first = await anext(body)
-        busy = await c.post("/api/plugins/phone/pair", headers=H("owner"))
-        arm("one code at a time", "█▀▄" in first.decode() and busy.status_code == 409, busy.text)
-        turned = [(await c.post("/api/plugins/phone/enable", headers=H("owner"), json={"on": on})).status_code for on in (True, False)]
-        turned.append((await c.post("/api/plugins/install", headers=H("owner"), json={"path": "/nowhere"})).status_code)
-        arm("a sign-in on screen: turning it on or off, or installing, is refused and starts nothing beside it",
-            turned == [409] * 3 and did() == ["rm both", "login"] and store.get("phone", base)["enabled"], (turned, did()))
-        store.set_enabled("phone", False, base)
-        g.left = True
-        async for _ in body:
-            pass
-        await until(lambda: "phone" not in API._pairing, "the plugin back up after the viewer left")
-        arm("the viewer left: the sign-in is ended, and the plugin is back as the store says now (off: no network)",
-            did() == ["rm both", "login", "rm both", "run"] and "--network none" in dlog.read_text().splitlines()[-1], did())
+        print("P5 SIGN IN")
+        store.install({"schema": 2, "id": "phone", "name": "Phone", "version": "1.0.0", "publisher": "t", "description": "x",
+                       "mcp": {"container": {"image": "x/phone"}}, "source": {"path": "."}, "login": {"kind": "qr"},
+                       "tools": {"hello": {"readonly": True}}}, base=base)
+        psock, pdata = runtime.sock_of(store.get("phone", base), base), tmp / "phone"
+        pdata.mkdir()
+        psock.parent.mkdir(parents=True, exist_ok=True)
+        answer = lambda **a: (pdata / "answer.json").write_text(json.dumps(a))  # noqa: E731
+        ask = lambda role="owner", pid="phone", start=False: c.post(f"/api/plugins/{pid}/sign-in", json={"start": start}, headers=H(role))  # noqa: E731
+        phone = subprocess.Popen([sys.executable, str(REPO / "tests/fixtures/plugins/phone/server.py"), str(psock), str(pdata)])
+        try:
+            end = time.monotonic() + 30
+            while not psock.exists() and time.monotonic() < end and phone.poll() is None:
+                await asyncio.sleep(0.1)
+            answer(state="unlinked", code=None, account=None)
+            off = await ask(start=True)
+            codes = [(await ask(role)).status_code for role in ("key", "member")]
+            arm("the machine key and a member are refused, and the owner while it is off; the plugin never heard", codes == [403, 403]
+                and off.status_code == 409 and not (pdata / "started").exists(), (codes, off.text))
+            arm("a plugin with another sign-in has none of this", (await ask(pid="echo")).status_code == 400)
+            store.set_enabled("phone", True, base)
+            r = await ask()
+            arm("unlinked, and looking starts nothing", r.json() == {"state": "unlinked", "account": None, "qr": None}
+                and not (pdata / "started").exists(), r.text)
+            code = "https://example.test/link#" + "Zq7" * 70
+            answer(state="waiting", code=code, account=None)
+            r = await ask(start=True)
+            arm("waiting: the code drawn, never sent as text, and not cached", r.json()["state"] == "waiting" and code not in r.text
+                and r.headers["cache-control"] == "no-store" and (pdata / "started").read_text() == "x", r.text[:200])
+            if (read := scans(r.json()["qr"])) is None:
+                print("  NOT RUN: a phone reads the drawing (needs rsvg-convert and zbarimg)")
+            else:
+                arm("a phone reads the drawing", read == code, read[:80])
+            for _ in range(30):
+                await ask()
+            held = await pool.fetchval("SELECT count(*) FROM (SELECT to_jsonb(t)::text x FROM plugin_calls t UNION ALL SELECT "
+                                       "to_jsonb(t)::text FROM messages t UNION ALL SELECT to_jsonb(t)::text FROM steps t UNION ALL "
+                                       "SELECT to_jsonb(t)::text FROM plugin_approvals t) z WHERE x LIKE '%Zq7Zq7%' OR x LIKE '%sign_in%'")
+            arm("30 looks later the code is in no ledger row, message, step or approval", held == 0, held)
+            answer(state="linked", code=code, account="\u202e…1234" + "9" * 200)
+            r = (await ask()).json()
+            arm("linked: no code even if the plugin sends one; its account is bounded and cleaned", r["qr"] is None
+                and r["account"].startswith("…1234") and len(r["account"]) == 80, r)
+            answer(state="Linked!", code=None, account=None)
+            arm("an answer outside the contract is unreachable, never linked", (await ask()).json()["state"] == "unreachable")
+            tools, _ = await API._listed(store.get("phone", base))
+            arm("sign_in is not a tool: the owner's review and the pin don't see it", [t["name"] for t in tools] == ["hello"], tools)
+            v = D.admit({"entity": "agent:cook", "agent": "cook", "via": "agent"}, {"plugin": "phone", "name": "sign_in", "class":
+                        "readonly", "hash": "h"}, {"phone"}, {"phone": "h"}, {}, {}, {})
+            arm("an agent that names it anyway is refused", v["do"] == "deny" and "core's own" in v["why"], v)
+        finally:
+            phone.terminate()
+            phone.wait()
+        psock.unlink(missing_ok=True)
+        arm("the plugin is down: unreachable, never unlinked", (await ask()).json()["state"] == "unreachable")
         await c.aclose()
         await pool.close()
 

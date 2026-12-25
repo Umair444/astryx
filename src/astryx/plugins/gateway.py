@@ -83,9 +83,12 @@ async def session(where: dict, secret: str = "", timeout: float = TIMEOUT):
 
 def _tools(listed) -> list[dict]:
     """The listed tools as the pin reads them; a tool with a card (MCP Apps `_meta.ui.resourceUri`) carries its `ui`
-    uri and `visibility`, a tool without one carries neither (so its pin is what it always was)."""
+    uri and `visibility`, a tool without one carries neither (so its pin is what it always was). Core's own sign_in is
+    not a tool: no agent sees it and the owner has nothing to classify."""
     out = []
     for t in listed.tools:
+        if t.name == M.SIGN_IN:
+            continue
         d = {"name": t.name, "description": t.description or "", "inputSchema": t.inputSchema or {}}
         ui = ((t.meta or {}).get("ui") or {}) if isinstance(t.meta, dict) else {}
         if isinstance(ui, dict) and ui.get("resourceUri"):
@@ -234,6 +237,20 @@ async def limits_now(conn) -> tuple[dict, dict]:
     calls = await conn.fetch("SELECT caller, count(*) AS n FROM plugin_calls WHERE tenant = cog.tenant() AND "
                              "ts >= date_trunc('day', now()) GROUP BY caller")
     return L.rollup(tree, {r["caller"]: {"calls": r["n"]} for r in calls}), tree
+
+
+# --------------------------------------------------------------------------------------------------------- sign in
+async def sign_in(where: dict, start: bool, timeout: float = 10.0) -> dict:
+    """Ask a `login: qr` plugin where its sign-in stands (decide.sign_in's answer); `start` asks it for a code. Not a
+    tool call: it leaves no ledger row, because its code is a credential while it lives. The plugin ends a sign-in
+    nobody answers by itself."""
+    from .channel import result_of
+    try:
+        async with session(where, timeout=timeout) as s:
+            res = await asyncio.wait_for(s.call_tool(M.SIGN_IN, {"start": start}), timeout)
+            return D.sign_in(result_of(res.model_dump(mode="json", exclude_none=True)))
+    except Exception:  # noqa: BLE001 — down, slow, or without the call: all of it is "can't be asked"
+        return D.sign_in(None)
 
 
 # ------------------------------------------------------------------------------------------------------------- run

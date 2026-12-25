@@ -13,7 +13,7 @@ the bridge and wacli are stubbed at their seams (main._bridge, main._wa_link). N
     logredact scrubs a bot token and a webhook URL; and no channel handler names the pool.
   - E7: CONNECTED only from the bridge's own /health (and discord's connected flag); a bridge that started before the
     token was written, or isn't running, is ACTIVATION NEEDED with the exact command.
-  - E8: pairing refuses a LINKED phone and an UNKNOWN link state (409, nothing started); both wacli argvs are constants.
+  - E8: WhatsApp's link state is read with a constant argv (its phone is linked in a terminal).
 """
 import ast
 import importlib.util
@@ -100,7 +100,7 @@ def main(tmp: Path, url: str):
         c.execute("DELETE FROM steps WHERE agent = 'probe'")
 
     for m, p in (("GET", "/api/channels"), ("POST", "/api/channels/telegram/token"),
-                 ("GET", "/api/channels/whatsapp/link"), ("POST", "/api/channels/whatsapp/pair")):
+                 ("GET", "/api/channels/whatsapp/link")):
         arm(f"GATE: {m} {p} without the key is 403", cl.request(m, p, json={"token": TG}).status_code == 403)
 
     def clean(text, tok):
@@ -221,17 +221,12 @@ def main(tmp: Path, url: str):
         wire_clean(TG2) and wire_clean(DC))
 
     # E8
-    r = cl.post("/api/channels/whatsapp/pair", headers=O)
-    arm("E8: a LINKED phone is never replaced from here (409, nothing started)", r.status_code == 409 and r.json()["state"] == "linked", r.text)
-    obs._wa_link = lambda: {"state": "unknown", "account": None}
-    r = cl.post("/api/channels/whatsapp/pair", headers=O)
-    arm("E8: an UNKNOWN link state refuses (409)", r.status_code == 409 and r.json()["state"] == "unknown", r.text)
     src = (REPO / "observatory" / "api" / "main.py").read_text()
     tree = ast.parse(src)
     consts = {n.targets[0].id: n.value for n in ast.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1
-              and getattr(n.targets[0], "id", None) in ("WA_LINK_ARGV", "WA_PAIR_ARGV")}
-    arm("E8: both wacli argvs are tuples of string constants",
-        len(consts) == 2 and all(isinstance(v, ast.Tuple) and all(isinstance(e, ast.Constant) and isinstance(e.value, str) for e in v.elts)
+              and getattr(n.targets[0], "id", None) == "WA_LINK_ARGV"}
+    arm("E8: the wacli argv is a tuple of string constants",
+        len(consts) == 1 and all(isinstance(v, ast.Tuple) and all(isinstance(e, ast.Constant) and isinstance(e.value, str) for e in v.elts)
                                  for v in consts.values()), list(consts))
 
     # E6: logredact, and the wire never sees a token
@@ -239,10 +234,10 @@ def main(tmp: Path, url: str):
         logredact.scrub(f"https://api.telegram.org/bot{TG}/getMe").endswith("bot123456789:<redacted>/getMe")
         and "SECRET" not in logredact.scrub("https://discord.com/api/webhooks/1/SECRETabc-DEF"))
     handlers = [n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)
-                and n.name in ("channels_status", "channel_token", "whatsapp_link", "whatsapp_pair", "_channel_probe", "_account")]
+                and n.name in ("channels_status", "channel_token", "whatsapp_link", "_channel_probe", "_account")]
     touch = [n.name for n in handlers if "pool" in {getattr(x, "id", None) for x in ast.walk(n)}]
     arm("E6: no channel handler touches the database (no token can reach the wire or /api/events)",
-        len(handlers) == 6 and not touch, (len(handlers), touch))
+        len(handlers) == 5 and not touch, (len(handlers), touch))
 
 
 if __name__ == "__main__":

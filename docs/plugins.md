@@ -50,9 +50,10 @@ network only once the owner turns it on.
 - `login`: `{"kind": "key"}` is built. The org's owner pastes a key you issue them, and every call from that org's
   agents and members arrives with `Authorization: Bearer <key>`, only to your declared `hosts` (or your container's own
   socket), never on a call made for one of your customers. `{"kind": "oauth"}` is planned, not built.
-  `{"kind": "qr"}` (a container) links a phone: once the plugin is on, the owner presses Show the QR code, core stops it
-  and runs your image once with the argument `auth`. Print the code as text blocks, keep the session in `/data`, and exit
-  0 once linked; core then starts the plugin again.
+  `{"kind": "qr"}` links a phone. Your server answers one fixed call of core's, `sign_in(start: bool)`, with
+  `{"state": "unlinked" | "waiting" | "linked", "code": "<what the QR holds>" | null, "account": "…1234" | null}`: how
+  things stand now, not how you remember them. `start` asks you for a code; core draws the newest one for the owner. End
+  a sign-in nobody answers yourself. Agents never see this call, and core keeps no copy of the code.
 - `tools` is your **proposal**. The owner classifies every tool at install time, and the owner's word wins. Until the
   owner classifies them, a plugin from outside the org has every tool on "ask me every time".
   - `readonly: true`: it only reads.

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, apiPost } from '../api'
-import LinkPhone from './LinkPhone'
 import { BRAND } from '../ui/brands'
 
 /* Connect a channel from the floor (plan-11860 S3). The states are the server's, read from whoever owns the effect
@@ -45,7 +44,7 @@ export default function ChannelConnect({ s, loaded, onChanged }: { s: ChannelSta
         <span className="text-ink font-medium">{WORDS[s.state]}</span>
         {s.account && <span className="text-ink-dim">as {s.account}</span>}
       </div>
-      {s.activate && <Activate cmd={s.activate} onDone={onChanged} />}
+      {s.activate && <Command say="Run this on the server to start it (it needs sudo):" cmd={s.activate} onDone={onChanged} />}
       {s.invite && (
         <a href={s.invite} target="_blank" rel="noreferrer" className="mt-2 inline-block text-[12.5px] text-cyan-soft hover:underline underline-offset-2">
           Add the bot to your Discord server
@@ -56,11 +55,11 @@ export default function ChannelConnect({ s, loaded, onChanged }: { s: ChannelSta
   )
 }
 
-function Activate({ cmd, onDone }: { cmd: string; onDone: () => void }) {
+function Command({ say, cmd, onDone }: { say: string; cmd: string; onDone: () => void }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="mt-2">
-      <div className="text-[12px] text-ink-dim">Run this on the server to start it (it needs sudo):</div>
+      <div className="text-[12px] text-ink-dim">{say}</div>
       <div className="mt-1 flex items-center gap-1.5">
         <code className="flex-1 min-w-0 truncate rounded-md bg-deck px-2 py-1 text-[11.5px] text-ink font-mono" title={cmd}>{cmd}</code>
         <button onClick={() => { navigator.clipboard?.writeText(cmd).then(() => setCopied(true)) }}
@@ -111,17 +110,7 @@ function TokenForm({ s, onDone }: { s: ChannelState; onDone: () => void }) {
 }
 
 function WhatsAppPair({ s, onDone }: { s: ChannelState; onDone: () => void }) {
-  const [open, setOpen] = useState(false)
-  if (s.state === 'connected' || s.state === 'activation-needed') return null
-  return (
-    <div className="mt-2">
-      {s.state === 'not-linked' && (
-        <button onClick={() => setOpen(true)} className="ax-action rounded-lg px-3 py-1.5 text-[12.5px]">Link your phone</button>
-      )}
-      <LinkPhone app="WhatsApp" path="/channels/whatsapp/pair" open={open} onClose={() => { setOpen(false); onDone() }} />
-      {s.state === 'unknown' && (
-        <div className="text-[12px] text-ink-dim">Is the wacli-sync container running? Nothing is started while the link state can't be read.</div>
-      )}
-    </div>
-  )
+  if (s.state === 'not-linked') return <Command say="Run this on the server, then scan its code with your phone:" cmd="docker exec -it wacli-sync wacli auth" onDone={onDone} />
+  if (s.state !== 'unknown') return null
+  return <div className="mt-2 text-[12px] text-ink-dim">Is the wacli-sync container running? Its link can't be read.</div>
 }

@@ -482,7 +482,6 @@ app.include_router(_mindapi.router)
 from observatory.api import vault as _vaultapi  # noqa: E402 — the org's named logins and keys (owner-only)
 _vaultapi.bind(owner_call, ESTATE, pool=lambda: pool, roster=lambda: set(agent_meta()), alive=lambda: tmux_alive())
 app.include_router(_vaultapi.router)
-from observatory.api import pairing  # noqa: E402 — a QR sign-in's one stream (the bridge's and a plugin's)
 from observatory.api import plugins as _plugapi  # noqa: E402 — the org's plugins: review, accept, approvals (decisions: signed-in owner)
 _plugapi.bind(owner_call, _signed_owner, lambda: pool)
 app.include_router(_plugapi.router)
@@ -4156,8 +4155,8 @@ async def hands_vnc(ws: WebSocket, agent: str):
 #   E7  the state is read from the effect's owner: WRITTEN (saved), ACTIVATION NEEDED (the bridge started before the
 #       token was written, or isn't running: the exact privileged command is shown, the human runs it), CONNECTED (only
 #       when the bridge's own /health answers, and for discord says connected).
-#   E8  WhatsApp has no token: wacli pairs by QR. The link state is read first (a constant, read-only argv); unknown
-#       means refuse; a linked phone is never replaced from here. Pairing streams over a fetch carrying x-obs-key.
+#   E8  WhatsApp has no token: wacli pairs by QR, in a terminal (the page shows the command). Only the link state is
+#       read here, with a constant, read-only argv.
 ENV_FILE = ESTATE / ".env"                     # the org's .env (a seam: the oracle points it at a fixture file)
 # the bot channels and their tokens, from the one channel table (core/channels.py)
 CHANNEL_TOKEN_KEY = {c.name: c.token_key for c in _channels.connectable() if c.token_key}
@@ -4166,7 +4165,6 @@ _PROBE_TRANSPORT = None                         # a seam: the oracle hands httpx
 _account_cache: dict[str, tuple[float, str, dict | None]] = {}
 ACCOUNT_TTL = 300
 WA_LINK_ARGV = ("docker", "exec", "wacli-sync", "wacli", "doctor", "--json", "--read-only")
-WA_PAIR_ARGV = ("docker", "exec", "wacli-sync", "wacli", "auth", "--qr-format", "terminal", "--idle-exit", "120s")
 _chlog = __import__("logging").getLogger("astryx.channels")
 
 
@@ -4437,22 +4435,6 @@ async def whatsapp_link(request: Request):
     if not owner_call(request):
         return Response(status_code=403)
     return await asyncio.to_thread(_wa_link)
-
-
-@app.post("/api/channels/whatsapp/pair")
-async def whatsapp_pair(request: Request):
-    """Stream wacli's pairing QR (terminal blocks) to the owner. Only when wacli says UNLINKED: a linked phone is never
-    replaced from here (unlink it on the phone, or with wacli auth logout, by hand), and an unknown state refuses."""
-    if not owner_call(request):
-        return Response(status_code=403)
-    link = await asyncio.to_thread(_wa_link)
-    if link["state"] != "unlinked":
-        why = ("WhatsApp is already linked ({a}). To link a different phone, unlink this one first, on the phone "
-               "(Linked devices) or with: docker exec -it wacli-sync wacli auth logout").format(a=link["account"] or "a phone") \
-            if link["state"] == "linked" else "Couldn't read WhatsApp's link state, so nothing was started. Is the wacli-sync container running?"
-        return JSONResponse({"ok": False, "state": link["state"], "error": why}, status_code=409)
-
-    return pairing.stream(request, WA_PAIR_ARGV)
 
 
 # ---------------------------------------------------------------- static SPA
