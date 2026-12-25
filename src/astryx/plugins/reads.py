@@ -14,6 +14,10 @@ from pathlib import Path
 from . import gateway as G, manifest as M, runtime, store
 
 PAGE = 1000
+MAYBE = (str, type(None))
+CONTACT = {"id": str, "kind": str, "number": MAYBE, "name": str}
+CHAT = {"id": str, "kind": str, "name": str, "last": MAYBE}
+MESSAGE = {"id": str, "at": MAYBE, "from_me": bool, "sender": MAYBE, "sender_name": MAYBE, "text": str, "media": MAYBE}
 
 
 @dataclass(frozen=True)
@@ -31,26 +35,28 @@ def sources(base: Path | None = None) -> list[Source]:
     return [Source(e["id"], G.transport(e, runtime.sock_of(e, base))) for e in store.read(base) if shares_contacts(e)]
 
 
-def _rows(answer: dict, key: str) -> list[dict]:
+def _rows(answer: dict, key: str, shape: dict) -> list[dict]:
+    """The answer's rows, each of the promised shape: a plugin is outside code, and one odd row makes the read unusable."""
     rows = answer.get(key)
-    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
-        raise G.Unanswered(f"{key}: not a list")
+    if not isinstance(rows, list) or not all(
+            isinstance(r, dict) and all(k in r and isinstance(r[k], t) for k, t in shape.items()) for r in rows):
+        raise G.Unanswered(f"{key}: not as promised")
     return rows
 
 
 async def contacts(src: Source, query: str, lookup: bool = False) -> list[dict]:
-    return _rows(await G.ask(src.where, "contacts", query=query, lookup=lookup), "contacts")
+    return _rows(await G.ask(src.where, "contacts", query=query, lookup=lookup), "contacts", CONTACT)
 
 
 async def chats(src: Source) -> list[dict]:
-    return _rows(await G.ask(src.where, "chats"), "chats")
+    return _rows(await G.ask(src.where, "chats"), "chats", CHAT)
 
 
 async def history(src: Source, chat: str, limit: int) -> list[dict]:
     out, cursor = [], ""
     while len(out) < limit:
         d = await G.ask(src.where, "history", chat=chat, limit=min(limit - len(out), PAGE), cursor=cursor)
-        out += _rows(d, "messages")
+        out += _rows(d, "messages", MESSAGE)
         following = d.get("cursor") or ""
         if not following or following == cursor:
             break

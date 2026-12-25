@@ -6,6 +6,7 @@
 
 Run: venv/bin/python tests/test_plugin_reads.py · Exit 0 · 1"""
 import asyncio
+import json
 import subprocess
 import sys
 import tempfile
@@ -48,7 +49,7 @@ async def refused(read) -> bool:
     return False
 
 
-async def over_the_socket(sock: Path) -> None:
+async def over_the_socket(sock: Path, said: Path) -> None:
     src = reads.Source("book", {"url": "http://localhost:8080/mcp", "uds": str(sock)})
     end = time.monotonic() + 30
     while await refused(reads.contacts(src, "x")):
@@ -60,15 +61,21 @@ async def over_the_socket(sock: Path) -> None:
     arm("R history follows the pages to the end", ids(await reads.history(src, "c", 100)) == list("01234"))
     arm("R ...and stops at the limit", ids(await reads.history(src, "c", 3)) == list("012"))
     arm("R a cursor that repeats ends the read", len(await asyncio.wait_for(reads.history(src, "stuck", 50), 20)) == 2)
-    arm("R an answer that is no list is no answer", await refused(reads.chats(src)))
+    good = {"id": "u-ann", "kind": "person", "name": "Ann", "last": None}
+    for what, answer, ok in (("chats as promised are read", [good], True), ("an answer that is no list is no answer", None, False),
+                             ("a row that is no object is no answer", [good, "x"], False),
+                             ("a row without its kind is no answer", [good, {k: v for k, v in good.items() if k != "kind"}], False),
+                             ("a row whose id is no text is no answer", [{**good, "id": 7}], False)):
+        said.write_text(json.dumps({"chats": answer}))
+        arm(f"R {what}", await refused(reads.chats(src)) is not ok)
     arm("R a plugin that is down is no answer", await refused(reads.chats(reads.Source("book", {**src.where, "uds": str(sock) + "x"}))))
 
 
 with tempfile.TemporaryDirectory(prefix="ax-", dir="/tmp") as d:      # a unix socket's path is at most 107 characters
-    sock = Path(d) / "s"
-    server = subprocess.Popen([sys.executable, str(REPO / "tests/fixtures/plugins/book/server.py"), str(sock)])
+    sock, said = Path(d) / "s", Path(d) / "chats.json"
+    server = subprocess.Popen([sys.executable, str(REPO / "tests/fixtures/plugins/book/server.py"), str(sock), str(said)])
     try:
-        asyncio.run(over_the_socket(sock))
+        asyncio.run(over_the_socket(sock, said))
     finally:
         server.terminate()
         server.wait()

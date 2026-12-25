@@ -15,7 +15,7 @@ WHAT IT BUILDS
 
 Co-membership is the load-bearing edge: two people in the same group is a real relation,
 and it is what makes a degrees-of-separation question answerable at all. Group ROSTERS are
-not something a channel tells us, so membership is derived from message SENDERS — which
+not something core asks a channel for, so membership is derived from message SENDERS — which
 means the graph shows people who have SPOKEN, not everyone present. That is a real
 limitation and it is reported in the output rather than papered over: a lurker is invisible
 here, and a graph that silently omits people would be worse than one that says so.
@@ -214,7 +214,7 @@ def scan(limit_groups: int = MAX_GROUPS, msgs: int = MSGS_PER_GROUP,
         notes.append(f"{silent} group(s) returned no messages — their members are absent "
                      f"from this graph, not proven absent from the group")
     notes.append("membership is derived from message SENDERS: people who never posted are "
-                 "invisible here (a channel does not share group rosters)")
+                 "invisible here (core does not ask a channel for group rosters)")
     return {"people": people, "groups": gnodes, "edges": edges, "notes": notes}
 
 

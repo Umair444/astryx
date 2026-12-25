@@ -1,6 +1,8 @@
-"""A channel plugin that shares its contacts, for the oracles. Run: python server.py <socket>"""
+"""A channel plugin that shares its contacts, for the oracles. Run: python server.py <socket> <chats.json>"""
+import json
 import socket
 import sys
+from pathlib import Path
 
 import uvicorn
 from mcp.server.fastmcp import FastMCP
@@ -16,17 +18,21 @@ def contacts(query: str, lookup: bool = False) -> dict:
 
 @mcp.tool(name="astryx_chats")
 def chats() -> dict:
-    return {"chats": None}                          # garbled: no list
+    return json.loads(Path(sys.argv[2]).read_text())      # whatever the test wrote
+
+
+def message(i) -> dict:
+    return {"id": str(i), "at": None, "from_me": True, "sender": None, "sender_name": None, "text": "", "media": None}
 
 
 @mcp.tool(name="astryx_history")
 def history(chat: str, limit: int = 200, cursor: str = "") -> dict:
     if chat == "stuck":
-        return {"messages": [{"id": "0"}], "cursor": "same"}
+        return {"messages": [message(0)], "cursor": "same"}
     start = int(cursor or 0)
     ids = list(range(5))[start:start + min(limit, PAGE)]
     end = start + len(ids)
-    return {"messages": [{"id": str(i)} for i in ids], "cursor": str(end) if end < 5 else None}
+    return {"messages": [message(i) for i in ids], "cursor": str(end) if end < 5 else None}
 
 
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
