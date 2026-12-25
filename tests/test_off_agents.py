@@ -50,6 +50,7 @@ arm("O a name two charters claim is not on (never a crash)", real_on("twin", AGE
 charter.is_on = lambda name, agents_dir=AGENTS: real_on(name, AGENTS)
 arm("R itself when on, the seed when off or gone", [pulse.reader(n) for n in ("cook", "watch", "ghost")] == ["cook", "seed", "seed"])
 charters(seed=OFF)
+pulse.reader.cache_clear()
 arm("R with the seed off too, the owner", [pulse.reader(n) for n in ("cook", "watch", "seed")] == ["cook", "owner", "owner"])
 charters(seed=ON)
 
@@ -58,9 +59,11 @@ def broken(*_a):
     raise ImportError("half-written checkout")
 
 
+pulse.reader.cache_clear()
 good, charter.is_on = charter.is_on, broken
 arm("R a tree that can't be asked changes nothing", pulse.reader("watch") == "watch")
 charter.is_on = good
+pulse.reader.cache_clear()
 pulse._residents = {"seed", "cook", "held", "watch", "twin"}
 say = {"from_agent": "pulse", "body": "hi", "to_org": "local", "thread": "t"}
 arm("P a check's own wake to an agent who is off goes to the seed, naming who it was for",
@@ -123,6 +126,12 @@ try:
         c.execute("UPDATE messages SET status='delivered' WHERE body LIKE '%backup%'")
         tick("the backup is stale: 98h")
         arm("U once read, the next is a new row", len([b for b in rows("seed") if "backup" in b]) == 2)
+        before = rows("seed")
+        pulse.say("seed", "backup", "the seed's own backup check", c)
+        pulse.say("seed", "backup", "the seed's own, again", c)
+        arm("U the seed's own alarm of the same name is its own row: neither one's words end up under the other's name",
+            rows("seed")[:-1] == before and rows("seed")[-1].startswith("[trigger backup] the seed's own backup check")
+            and "own, again" in rows("seed")[-1], rows("seed")[-3:])
         to, header, body = pulse.addressed("cook", "rows", "2 rows")
         pulse.post(to, header, body, c)
         arm("U a watch's unread row is left as it was (its untold rows stay due)",

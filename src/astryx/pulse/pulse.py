@@ -25,6 +25,7 @@ from astryx.paths import repo_root  # noqa: E402
 from astryx import config, paths  # noqa: E402
 from astryx.pulse import watch  # noqa: E402
 
+import functools
 import json
 import os
 import subprocess
@@ -60,9 +61,11 @@ HOLD_K = 5               # per held key, the newest K are delivered; older ones 
 
 SEED = "seed"
 BODY_MAX = 3000
+HEADER = r"^\[trigger [^]]+\](?: \([^ )]+ is off, so this comes to you\))?"      # whose alarm a row is: addressed() writes it
 AGAIN = "\n\n[said again "       # after the first text of an unread alarm: when it last fired, and what it said then
 
 
+@functools.cache                       # one process is one tick: each agent is asked about once
 def reader(agent: str) -> str:
     """Who hears what is meant for `agent`: itself when it is on, else the seed, else the owner. An alarm is never left with
     someone nobody runs (12-26: 40 checks of 12 switched-off agents, a stale backup among them, told no one). When the tree
@@ -88,7 +91,7 @@ def post(to: str, header: str, body: str, conn, coalesce: bool = True, refresh: 
     current."""
     unread = coalesce and conn.execute(
         "SELECT id, body FROM messages WHERE to_agent=%s AND from_agent='pulse' AND status='pending' AND "
-        "starts_with(body, %s) ORDER BY id DESC LIMIT 1", (to, header)).fetchone()
+        "substring(body from %s) = %s ORDER BY id DESC LIMIT 1", (to, HEADER, header)).fetchone()
     if unread:
         if refresh:
             first = unread[1].split(AGAIN)[0][:BODY_MAX // 2 - 50]
@@ -126,8 +129,8 @@ def retired_notice(conn, agent: str, name: str, fname: str, tomb: Path):
                                  "revive it, `trigger action=enable` or set the file again.")
     try:
         since = datetime.fromtimestamp(tomb.stat().st_mtime).astimezone()
-        if conn.execute("SELECT 1 FROM messages WHERE to_agent=%s AND from_agent='pulse' AND starts_with(body, %s) "
-                        "AND ts >= %s LIMIT 1", (to, header, since)).fetchone():
+        if conn.execute("SELECT 1 FROM messages WHERE to_agent=%s AND from_agent='pulse' AND substring(body from %s) = %s "
+                        "AND ts >= %s LIMIT 1", (to, HEADER, header, since)).fetchone():
             return
     except Exception:
         return                                          # never let the notice break reconcile
