@@ -356,6 +356,10 @@ try:
             (found, typed))
         arm("P: a handle resolves to its own contact only", (await registry.resolve("echo:u-ann")).label == "Ann"
             and await registry.resolve("echo:u-bob") is None)
+        at = "@" + "s.whatsapp.net"
+        who = [await registry.resolve(f"echo:{h}") for h in (f"15550002{at}", f"15550002:7{at}", "880000000000077@" + "lid", f"1555000{at}")]
+        arm("P: a phone's handle is the person the platform knows under another id, device or not; part of a number is nobody",
+            [c and c.label for c in who] == ["Bo", "Bo", "Bo", None], who)
         arm("P: chats are people and groups", [(c.handle, c.kind) for c in await registry.list_chats(["echo"])]
             == [("echo:u-ann", "dm"), ("echo:g-shut", "group")])
         ok = await registry.send("echo:u-ann", "linked")
@@ -363,6 +367,8 @@ try:
         arm("P: a send goes through the gateway as core's channel door, on the ledger", ok.ok and ok.message_id
             and calls()[-1]["text"] == "linked" and tuple(led) == ("core:channel", "channel", "send", True), (ok, dict(led)))
         n, bad = len(calls()), await registry.send("echo:Ann", "hi")
+        filed = await registry.send("echo:u-ann", files=("/tmp/x.png",))
+        arm("P: a file isn't sent from here, and says so", not filed.ok and "files" in filed.error and len(calls()) == n, filed)
         arm("P: a name is no chat id: refused, nothing sent", not bad.ok and "chat ids" in bad.error and len(calls()) == n, bad)
         store.put({**store.get("echo", base), "accepted": {}}, base)
         off = await registry.send("echo:u-ann", "hi")

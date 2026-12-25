@@ -63,9 +63,11 @@ def poll(chat: str, question: str, options: list[str], multi: int = 1) -> dict:
 @mcp.tool(name="astryx_contacts")
 def contacts(query: str, lookup: bool = False) -> dict:
     """Core's. `lookup` also asks the platform about a number: it knows no account for it."""
-    ann = {"id": "u-ann", "kind": "person", "number": "15550001", "name": "Ann"}
+    known = [{"id": "u-ann", "kind": "person", "number": "15550001", "name": "Ann"},
+             {"id": "880000000000077@" + "lid", "kind": "person", "number": "+15550002", "name": "Bo"}]
     asked = {"id": f"u-{query}", "kind": "person", "number": query, "name": f"+{query}", "registered": False}
-    return {"contacts": [ann] * (query in ("ann", "u-ann")) + [asked] * lookup}
+    return {"contacts": [c for c in known if any(query.lower() in (c[k] or "").lower() for k in ("id", "number", "name"))]
+            + [asked] * lookup}
 
 
 @mcp.tool(name="astryx_chats")
