@@ -19,8 +19,10 @@ page shows it. That is the whole core. Everything else in §6 is a reader added 
       done, total  int      only when both are true counts; null shows as moving, never as an invented percentage
       link     text         the page it belongs to, one of ours
       state    running | done | failed
-      quiet    interval     how long this job may be silent and still be alive; its writer knows
+      quiet    interval     how long this job may be silent and still be alive; its writer knows, and must say
       started, beat, ended
+
+Everything is NOT NULL but `line`, `done`, `total` and `ended`: against a null `quiet` a dead job would never read lost.
 
 - **`name` is the work, not the run.** Fifty retries are one row.
 - **`lost` is read, never written:** running, and `now() - beat > quiet`. A killed process can't leave a spinner turning,
@@ -68,7 +70,7 @@ guess.
 - **Presence stays as it is.** The reviews proposed folding it in. But presence says where an agent IS, one row each,
   overwritten by the next thing it touches; a job is work that ENDS. Merged, they need a column whose only purpose is to
   tell them apart, a view that undoes the merge, and a change in every reader. Two things that need a marker to be told
-  apart are two things. Its client-side staleness clock is a real flaw, and its own small fix.
+  apart are two things. Its client-side staleness clock is a real flaw, and its own small fix (goal 14530).
 - **What waits on you** (approvals, polls, permission prompts). Each has a table and a page that decides it. A later reader
   can list them beside jobs, through each one's own reader, as links. It needs no change to `jobs`.
 - **Pop-ups, browser notifications, quiet hours, reaching you on WhatsApp.** Readers of the same rows, added when the bell
@@ -79,7 +81,7 @@ guess.
 
 ## 7. Arms
 
-A writer that is killed reads lost after its own `quiet`, and not before. The same name twice is one row. A job that lost
+A writer that is killed reads lost after its own `quiet`, and not before. A row without a `quiet` is refused. The same name twice is one row. A job that lost
 its beat and then speaks again is running again. An exception's text is nowhere in the row. A plugin's event lands under
 its own source whatever it claims, and its link is ignored. A member and another org read nothing. Rows over for 31
 days, lost ones too, are gone after any start; those of 29 days are not. A plugin's sixth running job makes no row, and
