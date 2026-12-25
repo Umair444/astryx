@@ -344,6 +344,23 @@ async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: 
         return {**verdict, "result": out}
 
 
+class CallFailed(Exception):
+    """A channel call that didn't happen, or that the plugin says failed: why, in a line."""
+
+
+async def channel_call(conn, entry: dict, where: dict, tool: str, args: dict, agent: str = "") -> dict:
+    """One of a channel's fixed calls (send, edit, …), as core's channel door: admitted, pinned, on the ledger, and charged
+    to the agent whose words it carries (§11: a chatty agent's cost never hides under core); core's own notes to core."""
+    from .channel import result_of
+    acc, pid = entry.get("accepted") or {}, entry["id"]
+    out = await run(conn, {"entity": f"agent:{agent}" if agent else "core:channel", "agent": agent or "core", "via": "channel",
+                           "channel_of": pid}, entry, tool, args, where=where, classes=acc.get("classes") or {},
+                    pins={pid: acc["pin"]} if acc.get("pin") else {}, grants={pid})
+    if out.get("do") != "call" or (out.get("result") or {}).get("isError"):
+        raise CallFailed(out.get("why") or f"{pid}.{tool} failed")
+    return result_of(out["result"])
+
+
 CARD = """INSERT INTO plugin_cards (key, plugin, tool, uri, page_sha, pin, made_by, args, result)
   VALUES ($9, $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb) RETURNING key"""
 RUNNING_SQL = """SELECT EXISTS (SELECT 1 FROM plugin_calls WHERE tenant = cog.tenant() AND trigger = %s AND ms IS NULL

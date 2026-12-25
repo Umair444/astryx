@@ -342,10 +342,36 @@ try:
             "dropped" in r.json() and "dropped" in r2.json() and "dropped" not in r3.json() and after - before == 1,
             (r.text, r2.text, r3.text, after - before, sent_id))
         n = len(calls())
-        lane.pins = {"echo": "0" * 64}
+        lane.entry = {**lane.entry, "accepted": {**lane.entry["accepted"], "pin": "0" * 64}}
         st = await reply("after a rug pull")
         arm("a moved pin stops delivery: nothing reaches the plugin, the row is dead", st["status"] == "dead"
             and len(calls()) == n, (dict(st), len(calls()) - n))
+        from bridges.providers import registry
+        registry._providers.clear()
+        prov = registry.providers()["echo"]
+        found, typed = await registry.search_contacts("ann", ["echo"]), await registry.search_contacts("15559", ["echo"], typed=True)
+        arm("P: contacts come back ready to write to; a number is looked up only when a person typed it, and one with no "
+            "account has no handle", [(c.handle, c.number) for c in found] == [("echo:u-ann", "15550001")]
+            and await registry.search_contacts("15559", ["echo"]) == [] and [(c.handle, c.label) for c in typed] == [("", "+15559")],
+            (found, typed))
+        arm("P: a handle resolves to its own contact only", (await registry.resolve("echo:u-ann")).label == "Ann"
+            and await registry.resolve("echo:u-bob") is None)
+        arm("P: chats are people and groups", [(c.handle, c.kind) for c in await registry.list_chats(["echo"])]
+            == [("echo:u-ann", "dm"), ("echo:g-shut", "group")])
+        ok = await registry.send("echo:u-ann", "linked")
+        led = await pool.fetchrow("SELECT caller, via, tool, ok FROM plugin_calls ORDER BY id DESC LIMIT 1")
+        arm("P: a send goes through the gateway as core's channel door, on the ledger", ok.ok and ok.message_id
+            and calls()[-1]["text"] == "linked" and tuple(led) == ("core:channel", "channel", "send", True), (ok, dict(led)))
+        n, bad = len(calls()), await registry.send("echo:Ann", "hi")
+        arm("P: a name is no chat id: refused, nothing sent", not bad.ok and "chat ids" in bad.error and len(calls()) == n, bad)
+        store.put({**store.get("echo", base), "accepted": {}}, base)
+        off = await registry.send("echo:u-ann", "hi")
+        try:
+            unread = await prov.search_contacts("ann")
+        except G.Unanswered as e:
+            unread = str(e)
+        arm("P: once the owner's acceptance is gone, neither reads nor sends", not off.ok and len(calls()) == n
+            and "review" in unread, (off, unread))
         server.should_exit = True
         await task
         await uds.aclose()

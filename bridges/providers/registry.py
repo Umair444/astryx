@@ -1,8 +1,8 @@
 """Provider registry — discovers every channel and routes calls by name.
 
 Discovery: every module in this package that defines a ChannelProvider subclass
-with a NAME is registered under that name. Adding a channel is adding a module
-here — the registry, the daemons and the tools need no edit.
+with a NAME is registered under that name; a channel a plugin carries (the channel
+table) is PluginProvider's, in place of a built-in of the same name.
 
 Handles are channel-qualified ("whatsapp:<jid>", "telegram:<chat_id>") so a read
 fanned out across channels returns send()-ready addresses, and a send routes
@@ -15,6 +15,8 @@ import importlib
 import pkgutil
 
 from .base import ChannelProvider, Contact, Chat, NotSupported, Poll, SendResult
+from .plugin import PluginProvider
+from astryx.core import channels  # noqa: E402  after .plugin, which puts src/ on the path
 
 _providers: dict[str, ChannelProvider] = {}
 
@@ -33,6 +35,7 @@ def providers() -> dict[str, ChannelProvider]:
             if (isinstance(obj, type) and issubclass(obj, ChannelProvider)
                     and obj is not ChannelProvider and getattr(obj, "NAME", "")):
                 _providers[obj.NAME] = obj()
+    _providers.update({c.name: PluginProvider(c.name) for c in channels.plugins()})
     return _providers
 
 
@@ -56,22 +59,23 @@ async def send(handle: str, text: str | None = None, *,
 
 # ---- reads: fan out across channels (or a named subset), merge, label --------
 async def search_contacts(query: str,
-                          channels: list[str] | None = None) -> list[Contact]:
+                          only: list[str] | None = None, *, typed: bool = False) -> list[Contact]:
+    """`typed`: a person typed the query (ChannelProvider.search_typed)."""
     out: list[Contact] = []
     for name, provider in providers().items():
-        if channels and name not in channels:
+        if only and name not in only:
             continue
         try:
-            out += await provider.search_contacts(query)
+            out += await (provider.search_typed if typed else provider.search_contacts)(query)
         except NotSupported:
             pass
     return out
 
 
-async def list_chats(channels: list[str] | None = None) -> list[Chat]:
+async def list_chats(only: list[str] | None = None) -> list[Chat]:
     out: list[Chat] = []
     for name, provider in providers().items():
-        if channels and name not in channels:
+        if only and name not in only:
             continue
         try:
             out += await provider.list_chats()

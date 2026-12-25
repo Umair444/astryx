@@ -19,8 +19,8 @@ The contract, stated as a discipline (functional core, imperative shell):
     fans a read out across every channel skips the ones that can't answer rather
     than failing the whole sweep.
 
-Adding a channel is one file: subclass ChannelProvider, set NAME, implement the
-methods. The registry discovers it; no other code changes.
+Adding a channel is a plugin (docs/plugins.md): plugin.py is the provider of every
+one. The other modules here are the channels astryx still carries itself.
 """
 from __future__ import annotations
 
@@ -85,6 +85,11 @@ class ChannelProvider(ABC):
     @abstractmethod
     async def search_contacts(self, query: str) -> list[Contact]:
         ...
+
+    async def search_typed(self, query: str) -> list[Contact]:
+        """search_contacts for words a PERSON typed: it may also ask the platform about a number nobody has written to.
+        Never for a sweep or an agent's search: bulk lookups get an account banned."""
+        return await self.search_contacts(query)
 
     @abstractmethod
     async def resolve(self, handle: str) -> Contact | None:

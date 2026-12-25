@@ -3087,7 +3087,7 @@ async def my_channel_link(body: MyChannel, request: Request):
     from astryx.core import connect as _connect
 
     def search(q, ch=""):
-        return asyncio.run(registry.search_contacts(q, [ch] if ch else None))
+        return asyncio.run(registry.search_contacts(q, [ch] if ch else None, typed=True))
 
     def deliver(ch, chat, text):                  # a link code: through the provider, never a messages row
         return asyncio.run(registry.send(f"{ch}:{chat}", text)).ok
@@ -3171,7 +3171,7 @@ async def wire_contacts(q: str, channel: str = ""):
     except Exception as e:                    # bridges deps missing / import error
         return {"matches": [], "error": f"providers unavailable: {str(e)[:120]}"}
     try:
-        found = await registry.search_contacts(q, [channel] if channel else None)
+        found = await registry.search_contacts(q, [channel] if channel else None, typed=True)
     except Exception as e:
         return {"matches": [], "error": str(e)[:200]}
     # a number typed in (WhatsApp) carries its registration: True, False (no account: shown, not offered), None (not

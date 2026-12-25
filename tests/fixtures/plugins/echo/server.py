@@ -60,6 +60,20 @@ def poll(chat: str, question: str, options: list[str], multi: int = 1) -> dict:
     return {**out, "poll_id": "p" + out["message_id"]}
 
 
+@mcp.tool(name="astryx_contacts")
+def contacts(query: str, lookup: bool = False) -> dict:
+    """Core's. `lookup` also asks the platform about a number: it knows no account for it."""
+    ann = {"id": "u-ann", "kind": "person", "number": "15550001", "name": "Ann"}
+    asked = {"id": f"u-{query}", "kind": "person", "number": query, "name": f"+{query}", "registered": False}
+    return {"contacts": [ann] * (query in ("ann", "u-ann")) + [asked] * lookup}
+
+
+@mcp.tool(name="astryx_chats")
+def chats() -> dict:
+    """Core's."""
+    return {"chats": [{"id": i, "kind": k, "name": i, "last": None} for i, k in (("u-ann", "person"), ("g-shut", "group"), ("x", "other"))]}
+
+
 if __name__ == "__main__":
     # shared-on-purpose: a unix socket in the test's own temp folder, never a host port or registry
     uvicorn.run(mcp.streamable_http_app(), uds=os.environ["ASTRYX_PLUGIN_SOCKET"], log_level="warning")

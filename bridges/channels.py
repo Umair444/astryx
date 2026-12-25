@@ -34,21 +34,15 @@ INBOUND_MAX = 32 * 1024 * 1024
 pool: asyncpg.Pool | None = None
 
 
-class PluginError(Exception):
-    pass
-
-
 class Lane:
     """One channel plugin: its routes, its bubbles, its calls."""
 
     def __init__(self, entry: dict, ch: channels.Channel, base: Path | None = None):
-        acc = entry.get("accepted") or {}
         self.entry, self.ch, self.name, self.book = entry, ch, ch.name, Book(ch.name)
         self.token = store.token_of(ch.name, base)
         self.where = G.transport(entry, runtime.sock_of(entry, base))
         self.inbound_sock = None if self.where.get("uds") is None else Path(runtime.inbound_of(entry, base))
         self.down = ""                             # why its inbound isn't served ("" = it is)
-        self.classes, self.pins = acc.get("classes") or {}, ({entry["id"]: acc["pin"]} if acc.get("pin") else {})
         self.bold = M.MARKUPS.get(ch.markup, "")
         self.progress = (Progress(lambda: pool, post=self._post, edit=self._edit, finish=self._finish,
                                   typing=self.typing if "typing" in ch.caps else None,
@@ -64,15 +58,8 @@ class Lane:
         return signed(agent, text, self.book.routes().chat(chat), self.bold)
 
     async def call(self, tool: str, args: dict, agent: str = "") -> dict:
-        """One of the channel's fixed calls, through the gateway: admitted, pinned, on the ledger, and charged to the
-        agent whose words it carries (§11: a chatty agent's cost never hides under core); core's own notes to core."""
         async with pool.acquire() as conn:
-            out = await G.run(conn, {"entity": f"agent:{agent}" if agent else "core:channel", "agent": agent or "core",
-                                     "via": "channel", "channel_of": self.entry["id"]}, self.entry, tool, args, where=self.where,
-                              classes=self.classes, pins=self.pins, grants={self.entry["id"]})
-        if out.get("do") != "call" or (out.get("result") or {}).get("isError"):
-            raise PluginError(out.get("why") or f"{self.name}.{tool} failed")
-        return C.result_of(out["result"])
+            return await G.channel_call(conn, self.entry, self.where, tool, args, agent)
 
     async def _post(self, agent, chat, line):
         return (await self.call("send", {"chat": chat, "text": self.sign(agent, line, chat)}, agent)).get("message_id")
@@ -89,13 +76,13 @@ class Lane:
     async def typing(self, chat):
         try:
             await self.call("typing", {"chat": chat})
-        except PluginError:
+        except G.CallFailed:
             pass                                   # cosmetic: never fails a message
 
     async def note(self, chat: str, line: str) -> None:
         try:
             await self.call("send", {"chat": chat, "text": line})
-        except PluginError:
+        except G.CallFailed:
             pass
 
     # ------------------------------------------------------------------------------------------------------ outbound
@@ -154,7 +141,7 @@ class Lane:
                   "part": "file"}
         try:
             got = await self.call(st["call"], st["args"], agent)
-        except PluginError as e:
+        except G.CallFailed as e:
             if st.get("else"):
                 return await self.step(st["else"], agent, chat, route, out)
             out.failed(st["part"], e)
