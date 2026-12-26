@@ -433,8 +433,8 @@ def main():
         print("  ·  the S3c trip: " + ", ".join(sorted(f for f, d in decl.items() if d.get("s3c"))))
 
         print("\nU5 THE RESOLVER")
-        probe = ("import sys; sys.path.insert(0, sys.argv[1] + '/src'); sys.path.insert(0, sys.argv[1] + '/bridges')\n"
-                 "from astryx import orgs; import pulse_witness as pw\n"
+        probe = ("import sys; sys.path.insert(0, sys.argv[1] + '/src'); sys.path.insert(0, sys.argv[1])\n"
+                 "from astryx import orgs; from bridges import pulse_witness as pw\n"
                  "print(orgs.unit('astryx-pulse', 'timer'), pw.timer_unit(), orgs.unit('astryx-residents'), "
                  "orgs.port('astryx-growbot'))")
         py = str(co / "venv" / "bin" / "python")

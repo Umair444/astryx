@@ -649,6 +649,7 @@ run "spawn --which-cli: the harness binary is resolved (mise, its install, PATH)
 # tests/test_*.py was silently never run and this still printed ALL PASS (reproduced
 # 08-13). Derives the expected set from the tests/test_*.py glob — a new oracle must
 # be wired here or this goes RED. Pure stdlib, no DB.
+run "bridges/ is never on the path itself: bridges/email.py would stand in for the standard library's" "$PY" tests/test_bridges_path.py
 run "check.sh runs every committed oracle" "$PY" tests/test_check_coverage.py
 # The coverage gate's own trip condition, fired (its §2 predicted the case): an oracle
 # outside the test_*.py glob — or any nucleus script — can land invoked-by-nothing and

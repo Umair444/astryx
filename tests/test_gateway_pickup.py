@@ -51,7 +51,7 @@ async def main(url):
     import httpx
     from nacl.encoding import HexEncoder
     from nacl.signing import SigningKey
-    sys.path.insert(0, str(REPO / "bridges"))
+    sys.path.insert(0, str(REPO))
     src = os.environ.get("GATEWAY_PICKUP_SRC")     # a mutant gateway (tests/mutants_gateway_pickup.py), run as the real one
     if src:
         import types

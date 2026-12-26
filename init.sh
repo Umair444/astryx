@@ -425,9 +425,9 @@ EOF
 Description=astryx geoloc bridge — phone location intake on :${_UP:-8766}
 After=network.target
 [Service]
-WorkingDirectory=$PWD/bridges
+WorkingDirectory=$PWD
 EnvironmentFile=$HOME/.config/astryx/geoloc.env
-ExecStart=${UEXEC}$PWD/venv/bin/uvicorn geoloc:app --host 0.0.0.0 --port ${_UP:-8766}
+ExecStart=${UEXEC}$PWD/venv/bin/uvicorn bridges.geoloc:app --host 0.0.0.0 --port ${_UP:-8766}
 Restart=always
 RestartSec=5
 User=$USER

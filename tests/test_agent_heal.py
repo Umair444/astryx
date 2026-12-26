@@ -225,8 +225,8 @@ with tempfile.TemporaryDirectory() as proc:
 arm("ears(): counted by ENVIRON identity; 'seed' in another ear's argv, or a non-ear naming seed, is no seed ear",
     got == {"forge": 2, "steward": 1}, got)
 
-sys.path.insert(0, str(REPO / "bridges"))
-import embed_root  # noqa: E402
+sys.path.insert(0, str(REPO))
+from bridges import embed_root  # noqa: E402
 kept = H.pane_file("seed", 0)
 arm("the saved pane is DOT-named in the agent's own home (MC-1)", kept.name.startswith(".deaf-")
     and kept.parent == ESTATE / "homes" / "seed", kept)
