@@ -396,13 +396,16 @@ def validate(m) -> list[str]:
 
 
 def unkept(m: dict, answered) -> list[str]:
-    """Where the manifest and the server disagree on core's own questions (`answered`: the names it lists). Core asks only
-    what a manifest promises, so either way round a feature is dead with no error: the owner is told, not left to find out."""
+    """Where the manifest and the server disagree (`answered`: every name the server lists). A tool declared, a channel's
+    fixed calls included, must be there; core's own questions must match both ways, since core asks only what a manifest
+    declares. Either way round a feature is dead with no error: the owner is told, not left to find out. A tool the server
+    lists and the manifest doesn't is no disagreement: the owner classifies it at review."""
     m, answered = normalize(m), set(answered)
     promised = {"contacts": "contacts" in ((m.get("channel") or {}).get("capabilities") or ()),
                 "sign-in": (m.get("login") or {}).get("kind") == "qr"}
     says = {"contacts": "the `contacts` capability", "sign-in": "`login: qr`"}
-    out = []
+    gone = sorted(set(m.get("tools") or {}) - answered)
+    out = [f"its manifest declares {', '.join(gone)}, but its server has no such tool"] if gone else []
     for what, names in ANSWERS.items():
         missing, there = [n for n in names if n not in answered], [n for n in names if n in answered]
         if promised[what] and missing:

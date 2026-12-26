@@ -60,6 +60,15 @@ arm("a manifest and a server that agree on core's questions", M.unkept(QR, READS
 arm("a promise the server doesn't keep is named, call by call", [("astryx_chats" in w, "astryx_contacts" in w) for w in
     M.unkept(QR, {"astryx_contacts", "astryx_history", "astryx_sign_in"})] == [(True, False)])
 arm("an answer the manifest never declared is named: core would never ask", len(M.unkept({"schema": 2, "id": "w"}, READS | {"astryx_sign_in"})) == 2)
+arm("a tool declared and not served is named, a channel's own calls too; one served and not declared is the owner's to class",
+    [("poll" in w, "send" in w) for w in M.unkept({"schema": 2, "id": "w", "tools": {"send": {}, "poll": {}}}, {"send", "extra"})] == [(True, False)])
+import ast  # noqa: E402
+asked = {n.args[1].value for d in ("src", "bridges", "observatory/api") for f in (REPO / d).rglob("*.py")      # gateway.ask, by its own name or a
+         for n in ast.walk(ast.parse(f.read_text())) if isinstance(n, ast.Call) and len(n.args) > 1          # module's (G.ask, gateway.ask)
+         and (ast.unparse(n.func) in ("G.ask", "gateway.ask") or f.name == "gateway.py" and ast.unparse(n.func) == "ask")
+         and isinstance(n.args[1], ast.Constant)}
+arm("every question core's code asks is one a manifest must declare", {"contacts", "chats", "history", "sign_in"} <= asked
+    and {M.CORE + a for a in asked} == {n for names in M.ANSWERS.values() for n in names})
 arm("a plugin with neither owes nothing, and a question this core doesn't know is no fault", M.unkept({"schema": 2, "id": "w"}, {"astryx_later", "x"}) == [])
 
 
