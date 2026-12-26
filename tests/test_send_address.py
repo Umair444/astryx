@@ -72,6 +72,9 @@ try:
     (AG / "painter.md").write_text("# painter\n")
     check("a charter added after the first check passes on the next call (no restart)",
           address.check("painter", AG)[0])
+    (AG / "resting.md").write_text("# resting\nBody: none\n")
+    check("an agent who is switched off is addressable, and known to be off (its mail waits)",
+          address.check("resting", AG) == (True, "off") and address.check("seed", AG) == (True, "ok"), address.check("resting", AG))
     check("name@<peer org> is the gateway's to judge → passes", address.check("anyone@peer.example", AG)[0])
     check("name@local is judged here", address.check("seed@local", AG)[0] and not address.check("a3@local", AG)[0])
     check("empty is refused", not address.check("", AG)[0])
@@ -113,6 +116,8 @@ try:
               "try { await checkAddress('a3', o); r.a3 = 'resolved' } catch (e) { r.a3 = 'threw: ' + e.message }\n"
               "try { await checkAddress('seed ', o); r.ws = 'resolved' } catch (e) { r.ws = 'threw' }\n"
               "r.owner = await checkAddress('owner', o);\n"
+              "r.off = await checkAddress('resting', o);\n"
+              "r.on = await checkAddress('seed', o);\n"
               "r.broken = await checkAddress('a3', { py: '/nonexistent/python', addr: o.addr });\n"
               "r.brokenOwner = await checkAddress('owner', { py: '/nonexistent/python', addr: o.addr });\n"
               "try { await checkAddress('newcomer', o); r.before = 'resolved' } catch (e) { r.before = 'threw' }\n"
@@ -132,6 +137,8 @@ try:
                   r["a3"].startswith("threw:") and "did you mean abstractor-3?" in r["a3"], r["a3"])
             check("a person resolves with no note, marked a person (a bridge delivers it)",
                   r["owner"] == {"ok": True, "note": "", "person": True}, str(r["owner"]))
+            check("the sender hears at once that the one it writes to is switched off; one who is on carries no note",
+                  r["off"]["ok"] and "resting is switched off" in r["off"]["note"] and r["on"]["note"] == "", str(r["off"]))
             check("'seed ' THROWS through the seam too (nothing normalizes it on the way)", r["ws"] == "threw", r["ws"])
             check("an unevaluable check ALLOWS, with a visible note (never mutes the org)",
                   r["broken"]["ok"] and "address unchecked" in r["broken"]["note"], str(r["broken"]))

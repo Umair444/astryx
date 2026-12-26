@@ -20,7 +20,9 @@ re-addresses the RESERVED_ORGS surfaces (orgname.py) itself.
 BOUNDARY: a surface is admitted by SHAPE (wa-<anything>), so a mistyped chat id still passes and sits
 pending; only the bridges know which ids route. Its detection is outbound_stuck (the pending-age watcher).
 
-CLI: address.py <to>  → exit 0 (addressable, prints "ok") · exit 2 (refused, prints the reason)
+An agent who is switched off (charter.is_on) is addressable, and the sender is told: the row waits for them.
+
+CLI: address.py <to>  → exit 0 (addressable, prints ok | person | off) · exit 2 (refused, prints the reason)
 """
 from __future__ import annotations
 if not __package__:  # run by path: the checkout root goes first on sys.path so `astryx` resolves (goal 10224 S4)
@@ -109,7 +111,9 @@ def check(to: str, agents_dir: Path = charter.AGENTS) -> tuple[bool, str]:
     roster = charter.roster(agents_dir)
     if surface_of(name) in PERSONS:
         return True, "person"                               # a channel's person: its bridge delivers it and writes a receipt
-    if name in roster or surface_of(name):
+    if name in roster:
+        return True, "ok" if charter.is_on(name, agents_dir) else "off"
+    if surface_of(name):
         return True, "ok"
     hint = suggest(name, roster)
     hint = f", did you mean {' or '.join(hint)}?" if hint else "."
