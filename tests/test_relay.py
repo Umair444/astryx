@@ -132,8 +132,8 @@ class Org:
     def start(self):
         with open(self.log, "a") as log:
             self.proc = subprocess.Popen(
-                [PY, "-m", "uvicorn", "gateway:app", "--fd", str(self.sock.fileno())], pass_fds=(self.sock.fileno(),),
-                cwd=REPO / "bridges", env={**os.environ, **self.env},
+                [PY, "-m", "uvicorn", "bridges.gateway:app", "--fd", str(self.sock.fileno())], pass_fds=(self.sock.fileno(),),
+                cwd=REPO, env={**os.environ, **self.env},
                 stdout=log, stderr=subprocess.STDOUT)
 
     def up(self):
@@ -450,7 +450,7 @@ async def proxy_arms():
     --forwarded-allow-ips 127.0.0.1, so the per-IP introduce cap keys on X-Forwarded-For from the tunnel,
     and on the real address from anyone else. Driven through uvicorn's own ProxyHeadersMiddleware around
     the real gateway app (the cap fires before any DB read, so no lifespan is needed)."""
-    unit = [l for l in (REPO / "init.sh").read_text().splitlines() if "uvicorn gateway:app" in l]
+    unit = [l for l in (REPO / "init.sh").read_text().splitlines() if "uvicorn bridges.gateway:app" in l]
     arm("the generated gateway unit trusts X-Forwarded-For from 127.0.0.1 only",
         len(unit) == 1 and "--proxy-headers --forwarded-allow-ips 127.0.0.1" in unit[0], unit)
     for k, v in {"ASTRYX_ORG": "proxytest.test", "ASTRYX_SECRET_KEY": "22" * 32, "ASTRYX_URL": "",

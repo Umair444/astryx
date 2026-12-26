@@ -273,8 +273,8 @@ EOF
 Description=astryx gateway — the org's one door to other orgs (:8845)
 After=network.target
 [Service]
-WorkingDirectory=$PWD/bridges
-ExecStart=${UEXEC}$PWD/venv/bin/uvicorn gateway:app --host $UBIND --port 8845 --proxy-headers --forwarded-allow-ips 127.0.0.1
+WorkingDirectory=$PWD
+ExecStart=${UEXEC}$PWD/venv/bin/uvicorn bridges.gateway:app --host $UBIND --port 8845 --proxy-headers --forwarded-allow-ips 127.0.0.1
 Restart=always
 RestartSec=5
 User=$USER

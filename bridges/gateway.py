@@ -35,7 +35,8 @@ envelope: dual, non-repudiable history.
             process, envelope(A) -> inbox(B), through B's peers / reach / rate checks unchanged (loopback
             federation: siblings start as `introduced` peers, rate-capped, never widened automatically).
 
-Run: uvicorn gateway:app --host 0.0.0.0 --port 8845   (from bridges/)
+Run: uvicorn bridges.gateway:app --host 0.0.0.0 --port 8845   (from the repo root: with bridges/ itself on the path,
+bridges/email.py would stand in for the standard library's email)
 Env: ASTRYX_ORG (name), ASTRYX_SECRET_KEY (hex seed), ASTRYX_URL (public base,
      empty when NAT'd), ASTRYX_DSN, ASTRYX_RELAY (relay base url, optional),
      ASTRYX_RELAY_LISTED (1 = list this org in the relay directory),

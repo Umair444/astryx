@@ -170,7 +170,7 @@ def run(d, door, host=None):
     .env (the one org: its environment) sets ASTRYX_RELAY_HOST=1. A child that refuses returns {"refused": tail}."""
     d = Path(d)
     env = {k: v for k, v in os.environ.items() if not k.startswith("ASTRYX_")}
-    env["PYTHONPATH"] = os.pathsep.join([str(REPO / "src"), str(REPO), str(REPO / "bridges")])
+    env["PYTHONPATH"] = os.pathsep.join([str(REPO / "src"), str(REPO)])
     keys = {"a": "a1", "b": "b2"}
     if door == "one":
         env.update(AXES, ASTRYX_ORG="fxone", ASTRYX_SECRET_KEY="d4" * 32, ASTRYX_URL="https://one.example/",

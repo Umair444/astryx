@@ -34,6 +34,10 @@ def gen(env_text: str) -> dict:
         (t / "bridges").mkdir()
         (t / "bridges" / "ear.py").write_text("")
         (t / ".env").write_text(env_text)
+        py = t / "venv" / "bin" / "python"             # units() asks astryx which channels are wired: this tree's own
+        py.parent.mkdir(parents=True)
+        py.write_text(f'#!/bin/sh\nPYTHONPATH="{REPO / "src"}" exec "{sys.executable}" "$@"\n')
+        py.chmod(0o755)
         (t / "units.sh").write_text(block.group(0) + "\nUNITS_DIR=out units\n")
         r = subprocess.run(["bash", "-euo", "pipefail", "units.sh"], cwd=t, capture_output=True, text=True)
         out = t / "out"

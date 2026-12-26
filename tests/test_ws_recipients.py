@@ -10,9 +10,7 @@ WS_SRC names another workspace.py (a mutant) to run the python arms against."""
 import importlib.util
 import os
 import re
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -21,6 +19,8 @@ sys.path.insert(0, str(REPO / "src"))
 SUBJECT = Path(os.environ.get("WS_SRC") or REPO / "observatory" / "api" / "workspace.py")
 sys.path.insert(0, str(REPO / "src"))
 from astryx.security.sqlguard.estate import gate  # noqa: E402
+sys.path.insert(0, str(REPO / "tests"))
+from node_ts import run_ts, ts_unavailable  # noqa: E402
 gate("test_ws_recipients", REPO, deps=('fastapi', 'asyncpg', 'psycopg'), env=False)   # a clean clone (no venv): 77, not an import crash
 spec = importlib.util.spec_from_file_location("ws_subject_recipients", SUBJECT)
 W = importlib.util.module_from_spec(spec)
@@ -83,18 +83,13 @@ def main():
     arm("asked: the agents the human wrote to", f"array_agg(to_agent ORDER BY id) FILTER (WHERE {hf}) AS asked" in sql, sql)
 
     print("the composer's recipients (model.ts participants, esbuild + node)")
-    esb = REPO / "observatory/web/node_modules/.bin/esbuild"
-    if not esb.exists():
-        print("  SKIP: esbuild missing (npm ci in observatory/web)")
+    if (why := ts_unavailable()):
+        print(f"  SKIP: {why}")
         return
-    with tempfile.TemporaryDirectory() as d:
-        out = Path(d) / "cases.cjs"
-        subprocess.run([str(esb), str(REPO / "tests/web/ws_recipients_cases.ts"), "--bundle", "--platform=node",
-                        f"--outfile={out}", "--log-level=error"], check=True, cwd=REPO / "observatory/web")
-        r = subprocess.run(["node", str(out)], capture_output=True, text=True)
-        print(r.stdout, end="")
-        print(r.stderr, end="", file=sys.stderr)
-        arm("frontend cases pass", r.returncode == 0, r.returncode)
+    rc, out, err = run_ts(REPO / "tests/web/ws_recipients_cases.ts")
+    print(out, end="")
+    print(err, end="", file=sys.stderr)
+    arm("frontend cases pass", rc == 0, rc)
 
 
 if __name__ == "__main__":

@@ -91,7 +91,7 @@ if [ -n "$OBS_ORG_PORT" ]; then
 else
   start_svc observatory 8090 "$ROOT/observatory/api" "$ROOT/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8090 $GRACE"
 fi
-start_svc gateway     8845 "$ROOT/bridges"         "$ROOT/venv/bin/uvicorn gateway:app --host 0.0.0.0 --port 8845 $GRACE"
+start_svc gateway     8845 "$ROOT"                 "$ROOT/venv/bin/uvicorn bridges.gateway:app --host 0.0.0.0 --port 8845 $GRACE"
 start_svc frontends   8998 "$ROOT"                 "$ROOT/venv/bin/uvicorn bridges.frontends:app --host 0.0.0.0 --port 8998 $GRACE"
 start_svc canvas      8091 "$ROOT"                 "$ROOT/venv/bin/uvicorn bridges.canvas:root --host 127.0.0.1 --port 8091 $GRACE"
 # SMS (bridges/sms.py): only where the org has configured a gateway (SMS_JUPYTER in .env)

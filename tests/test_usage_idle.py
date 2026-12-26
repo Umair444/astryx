@@ -167,7 +167,7 @@ arm("U8 the shim imports usage_idle", "from astryx.pulse.shipped_triggers.usage_
     and shims.NAMES["usage_idle"] == ("usage_idle",))
 arm("U8 init.sh: node, reconcile list, reinstall list",
     "_act_usageidle()" in init and '"usageidle|interior"' in init and '"usage_idle|usageidle"' in init)
-arm("U8 a cog org gets it", '"usage_idle")' in cog)
+arm("U8 a cog org gets it", '"usage_idle"' in cog[cog.index("COG_SHIMS = ("):].split(")")[0])
 
 if fails:
     print(f"FAILED: {fails}")

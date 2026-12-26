@@ -357,6 +357,22 @@ run "astryx cli: verbs dispatch, user errors calm, secrets never printed" "$PY" 
 run "pulse canary: astryx won't import -> one alarm, every trigger stays enabled" "$PY" tests/test_pulse_import_canary.py
 run "pulse double-fire: a claimed cron slot re-arms strictly past itself (goal 18, restored 11-12)" "$PY" tests/test_pulse_double_fire.py
 run "pulse: an alarm is never left with an agent nobody runs (to the seed, else the owner); an unread one says the newest too" "$PY" tests/test_off_agents.py
+# committed and never run until 12-26 (test_check_coverage names such a file; these had piled up)
+run "arun: the bridge between the wire and the agents runtime, on a real hub" "$PY" tests/test_arun_bridge.py
+run "channels: one table, every reader" "$PY" tests/test_channels.py
+run "chat: the draft, drawn: code in the box is shown as code" "$PY" tests/test_chat_draft.py
+run "cog life: playground companies, on a real cog store" "$PY" tests/test_cog_life.py
+run "cog: each org's own settings" "$PY" tests/test_cogsettings.py
+run "connect: an agent's connection to a person, opened, renewed, ended; links only by the person" "$PY" tests/test_connect.py
+run "pulse: ctx.log keeps a quiet check visibly working" "$PY" tests/test_ctx_log.py
+run "identity: one wire name per person, whatever the channel" "$PY" tests/test_identity.py
+run "late failure notice: an agent hears when its message failed after the send stopped waiting" "$PY" tests/test_late_failure_notice.py
+run "members: what each role may open" "$PY" tests/test_member_access.py
+run "restore-verify: a pg client as new as the dump" "$PY" tests/test_restore_client_version.py
+run "routes: one table, replaced as one act" "$PY" tests/test_routes.py
+run "the tool scan keeps what people wrote" "$PY" tests/test_scan_keeps.py
+run "sign-in: the ways an org offers" "$PY" tests/test_signin_ways.py
+run "usage: an idle login's limits are read too, and silence is said" "$PY" tests/test_usage_idle.py
 # devtools/merge_check.sh: the merged-tree chain before a merge request, base resolved ONCE (merge parent == control),
 # a conflict refused (never a wrong tree), transient links removed. Hermetic. Mutants: tests/mutants_merge_check.py.
 run "merge_check: one base read, conflicts refused, links removed" "$PY" tests/test_merge_check.py

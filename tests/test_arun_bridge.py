@@ -54,6 +54,7 @@ def check(name, ok, detail=""):
 
 
 def free_port():
+    # shared-on-purpose: arun's hub takes an address, not a socket; a port taken in between fails the hub's start, loudly
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
 

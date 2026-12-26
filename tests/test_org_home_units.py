@@ -331,7 +331,7 @@ def main():
               and "orgenv" not in fr and "main:app" not in fr, fr)
         check("its environment names the registry, never a HOME; no orgenv prefix",
               f"Environment=ASTRYX_COG_REGISTRY={fx.reg}\n" in gw and "ASTRYX_HOME" not in gw and "orgenv" not in gw
-              and "uvicorn gateway:app --host 0.0.0.0 --port 8845" in gw, gw)
+              and "uvicorn bridges.gateway:app --host 0.0.0.0 --port 8845" in gw, gw)
         check("canvas is each org's own (S3c canvas): the cog's run neither writes it nor calls it the cog's",
               not any(n.startswith("astryx-canvas") for n in cf) and "astryx-canvas" not in r.stderr, r.stderr[-300:])
         r = render(fx.env(ASTRYX_HOME=str(fx.t / "not-a-registered-home")), fx.t / "u_unreg")

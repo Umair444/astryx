@@ -4,23 +4,17 @@ The cases are TypeScript (tests/web/chat_tables_cases.ts), bundled with the web 
 
     venv/bin/python tests/test_chat_tables.py
 """
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-ESBUILD = REPO / "observatory/web/node_modules/.bin/esbuild"
-CASES = REPO / "tests/web/chat_tables_cases.ts"
+sys.path.insert(0, str(REPO / "tests"))
+from node_ts import run_ts, ts_unavailable  # noqa: E402
 
-if not ESBUILD.exists():
-    print(f"SKIP: {ESBUILD} missing (npm ci in observatory/web)")
-    sys.exit(0)
-with tempfile.TemporaryDirectory() as d:
-    out = Path(d) / "cases.cjs"
-    subprocess.run([str(ESBUILD), str(CASES), "--bundle", "--platform=node", f"--outfile={out}", "--log-level=error"],
-                   check=True, cwd=REPO / "observatory/web")
-    r = subprocess.run(["node", str(out)], capture_output=True, text=True)
-    print(r.stdout, end="")
-    print(r.stderr, end="", file=sys.stderr)
-    sys.exit(r.returncode)
+if (why := ts_unavailable()):
+    print(f"SKIP: {why}")
+    sys.exit(77)
+rc, out, err = run_ts(REPO / "tests/web/chat_tables_cases.ts")
+print(out, end="")
+print(err, end="", file=sys.stderr)
+sys.exit(rc)

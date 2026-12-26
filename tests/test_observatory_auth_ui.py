@@ -35,7 +35,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from node_ts import ESBUILD, _strips  # noqa: E402
+from node_ts import run_ts  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 SRC = Path(os.environ.get("OBS_SRC_DIR") or REPO / "observatory" / "web" / "src")
@@ -115,18 +115,10 @@ console.log(JSON.stringify({ cog: switchable(mine, ['astryx', 'lab']).map(o => o
 
 def run_node(tmp: Path, driver: str):
     (tmp / "driver.mjs").write_text(driver)
-    entry = "driver.mjs"
-    node = shutil.which("node")
-    if not _strips(node):                       # node < 22.6 can't load the .ts: bundle with the web app's esbuild first
-        b = subprocess.run([str(ESBUILD), "driver.mjs", "--bundle", "--platform=node", "--format=esm",
-                            "--log-level=error", "--outfile=driver.bundle.mjs"], cwd=tmp, capture_output=True, text=True, timeout=60)
-        if b.returncode:
-            return None, b.stderr.strip()[-400:]
-        entry = "driver.bundle.mjs"
-    r = subprocess.run(["node", entry], cwd=tmp, capture_output=True, text=True, timeout=60)
-    if r.returncode != 0:
-        return None, r.stderr.strip()[-400:]
-    return json.loads(r.stdout.strip().splitlines()[-1]), ""
+    rc, out, err = run_ts(Path(tmp) / "driver.mjs")
+    if rc != 0:
+        return None, err.strip()[-400:]
+    return json.loads(out.strip().splitlines()[-1]), ""
 
 
 def main():

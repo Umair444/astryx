@@ -37,4 +37,5 @@ def history(chat: str, limit: int = 200, cursor: str = "") -> dict:
 
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 s.bind(sys.argv[1])
+# shared-on-purpose: a unix socket in the test's own temp folder, never a host port or registry
 uvicorn.Server(uvicorn.Config(mcp.streamable_http_app(), log_level="warning")).run(sockets=[s])

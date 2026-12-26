@@ -17,7 +17,7 @@ lifespan run (pools, per-org outbound listeners on real NOTIFY), nothing bound t
      introduced sibling's message to B's forge reaches B's seed
   G4 B's door caps A (ASTRYX_INBOX_RATE=3): the 4th of 4 stays pending in A, never dead
   G5 B -> A, a chat A never granted B: refused at A's door, B's row dead and B's sender told, nothing in A
-  G7 UNDER UVICORN (S3c 2/n): the cog's gateway as its unit runs it (uvicorn gateway:app, the registry in its
+  G7 UNDER UVICORN (S3c 2/n): the cog's gateway as its unit runs it (uvicorn bridges.gateway:app, the registry in its
      environment, no HOME; an ephemeral loopback port, never 8845): it starts, its bare root refuses (404), and a
      row in A addressed to B lands in B through the process's own listeners
   G8 a sibling whose door RAISES (its pool gone) leaves that row pending and stalls nothing: A's next row is handled
@@ -51,9 +51,9 @@ fails = []
 CHILD = r"""
 import asyncio, json, sys, time
 co, na, nb, da, db = sys.argv[1:6]
-sys.path.insert(0, co); sys.path.insert(0, co + "/bridges")
+sys.path.insert(0, co)
 out = {}
-import gateway as gw
+from bridges import gateway as gw
 out["imported"] = True
 c = gw.cog()
 out["names"] = sorted(c)
@@ -140,8 +140,8 @@ print("OUT " + json.dumps(out, default=str))
 COGERR = r"""
 import sys
 co = sys.argv[1]
-sys.path.insert(0, co); sys.path.insert(0, co + "/bridges")
-import gateway as gw
+sys.path.insert(0, co)
+from bridges import gateway as gw
 try:
     gw.cog()
     print("NOERROR")
@@ -152,8 +152,8 @@ except gw.CogError as e:
 RELAYCHK = r"""
 import json, sys
 co = sys.argv[1]
-sys.path.insert(0, co); sys.path.insert(0, co + "/bridges")
-import gateway as gw
+sys.path.insert(0, co)
+from bridges import gateway as gw
 try:
     c = gw.cog()
 except gw.CogError as e:
@@ -200,7 +200,7 @@ def main():
             py = str(fx.co / "venv" / "bin" / "python")
             # traced (env_for_child): G2 is the arm that runs seed_siblings to 0 rows (A's own grant) and 1 (B's new peer)
             r = subprocess.run([py, "-B", "-c", CHILD, str(fx.co), na, nb, da["url"], db["url"]], env=env_for_child(env),
-                               cwd=fx.co / "bridges", capture_output=True, text=True, timeout=180)
+                               cwd=fx.co, capture_output=True, text=True, timeout=180)
             line = next((ln for ln in r.stdout.splitlines() if ln.startswith("OUT ")), None)
             o = json.loads(line[4:]) if line else {}
             tail = (r.stdout + r.stderr)[-600:]
@@ -281,8 +281,8 @@ def main():
             so.listen(64)
             port = so.getsockname()[1]
             uenv = {k: v for k, v in env.items() if k not in ("ASTRYX_DSN", "ASTRYX_INBOX_RATE")}
-            srv = subprocess.Popen([py, "-m", "uvicorn", "gateway:app", "--fd", str(so.fileno())],
-                                   pass_fds=(so.fileno(),), env=uenv, cwd=fx.co / "bridges", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            srv = subprocess.Popen([py, "-m", "uvicorn", "bridges.gateway:app", "--fd", str(so.fileno())],
+                                   pass_fds=(so.fileno(),), env=uenv, cwd=fx.co, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True)
             so.close()                                # the child holds it now
             try:
@@ -321,12 +321,12 @@ def main():
 
             print("\nG6 A COG THAT CAN'T BE SERVED REFUSES")
             (B / ".env").write_text(f"ASTRYX_DSN={db['url']}\nASTRYX_SECRET_KEY={'b2' * 32}\n")
-            r = subprocess.run([py, "-B", "-c", COGERR, str(fx.co)], env=env, cwd=fx.co / "bridges",
+            r = subprocess.run([py, "-B", "-c", COGERR, str(fx.co)], env=env, cwd=fx.co,
                                capture_output=True, text=True, timeout=60)
             check("an org whose .env names no ASTRYX_ORG: CogError", "COGERROR" in r.stdout and "ASTRYX_ORG" in r.stdout,
                   (r.stdout + r.stderr)[-300:])
             (B / ".env").write_text(f"ASTRYX_DSN={db['url']}\nASTRYX_ORG={na}\nASTRYX_SECRET_KEY={'b2' * 32}\n")
-            r = subprocess.run([py, "-B", "-c", COGERR, str(fx.co)], env=env, cwd=fx.co / "bridges",
+            r = subprocess.run([py, "-B", "-c", COGERR, str(fx.co)], env=env, cwd=fx.co,
                                capture_output=True, text=True, timeout=60)
             check("two orgs, one federation name: CogError", "COGERROR" in r.stdout and "share" in r.stdout,
                   (r.stdout + r.stderr)[-300:])
@@ -338,13 +338,13 @@ def main():
                                     "ASTRYX_URL=\nASTRYX_RELAY_HOST=1\n")
             (B / ".env").write_text(f"ASTRYX_DSN={db['url']}\nASTRYX_ORG={nb}\nASTRYX_SECRET_KEY={'b2' * 32}\n"
                                     "ASTRYX_URL=\n")
-            r = subprocess.run([py, "-B", "-c", RELAYCHK, str(fx.co)], env=env, cwd=fx.co / "bridges",
+            r = subprocess.run([py, "-B", "-c", RELAYCHK, str(fx.co)], env=env, cwd=fx.co,
                                capture_output=True, text=True, timeout=60)
             check("no door in the registry: a relay host refuses (CogError naming the door)",
                   "COGERROR" in r.stdout and "door" in r.stdout, (r.stdout + r.stderr)[-300:])
             reg["orgs"][oa].update(primary=True, door=True)
             fx.reg.write_text(json.dumps(reg))
-            r = subprocess.run([py, "-B", "-c", RELAYCHK, str(fx.co)], env=env, cwd=fx.co / "bridges",
+            r = subprocess.run([py, "-B", "-c", RELAYCHK, str(fx.co)], env=env, cwd=fx.co,
                                capture_output=True, text=True, timeout=60)
             line = next((ln for ln in r.stdout.splitlines() if ln.startswith("OUT ")), None)
             ro = json.loads(line[4:]) if line else {}
@@ -354,8 +354,8 @@ def main():
             so.bind(("127.0.0.1", 0))
             so.listen(64)
             port = so.getsockname()[1]
-            srv = subprocess.Popen([py, "-m", "uvicorn", "gateway:app", "--fd", str(so.fileno())],
-                                   pass_fds=(so.fileno(),), env=uenv, cwd=fx.co / "bridges", stdout=subprocess.PIPE,
+            srv = subprocess.Popen([py, "-m", "uvicorn", "bridges.gateway:app", "--fd", str(so.fileno())],
+                                   pass_fds=(so.fileno(),), env=uenv, cwd=fx.co, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True)
             so.close()
             try:
@@ -393,7 +393,7 @@ def main():
                 print("        gateway output: " + out_[-400:].replace("\n", " | "))
             (B / ".env").write_text(f"ASTRYX_DSN={db['url']}\nASTRYX_ORG={nb}\nASTRYX_SECRET_KEY={'b2' * 32}\n"
                                     "ASTRYX_URL=\nASTRYX_RELAY_HOST=1\n")
-            r = subprocess.run([py, "-B", "-c", RELAYCHK, str(fx.co)], env=env, cwd=fx.co / "bridges",
+            r = subprocess.run([py, "-B", "-c", RELAYCHK, str(fx.co)], env=env, cwd=fx.co,
                                capture_output=True, text=True, timeout=60)
             check("a non-door org that hosts refuses (CogError naming the door)",
                   "COGERROR" in r.stdout and ob in r.stdout and "door" in r.stdout, (r.stdout + r.stderr)[-300:])
