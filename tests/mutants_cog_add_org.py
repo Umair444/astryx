@@ -51,8 +51,7 @@ MUTANTS = {
     "T5 windows_idle_stop is installed where no Windows container is":
         ('    if shim != "windows_idle_stop":\n        return True\n', '    return True\n'),
     "T6 a new org gets no backup trigger":
-        ('COG_SHIMS = ("context_compact", "pr_review", "windows_idle_stop", "agent_heal", "org_backup", "influence_nightly", "usage_idle", "connection_sweep")',
-         'COG_SHIMS = ("context_compact", "pr_review", "windows_idle_stop", "agent_heal")'),
+        ('"agent_heal", "org_backup", "influence_nightly", ', '"agent_heal", "influence_nightly", '),
     "T7 the reconcile serves the primary (whose checkout ./init.sh reconciles)":
         ('    if e["primary"]:\n', '    if False:\n'),
     "T8 a dry-run reconcile writes":
@@ -64,7 +63,7 @@ MUTANTS = {
     "O1 a cog with sign-in makes an org with no owner (D8: it opens to nobody but the key)":
         ("        if not a.owner:\n            raise Refused(", "        if False:\n            raise Refused("),
     "O2 the owner is named but never granted (the row is not written in the same act)":
-        ('            cogauth.grant(c, p["owner_sub"], "owner")\n', "            pass\n"),
+        ('            from astryx import cogauth\n            cogauth.grant(c, p["owner_sub"], "owner")\n', "            pass\n"),
     "O3 the written registry drops the cog block (the cog loses its sign-in)":
         ('**({"cog": p["cog"]} if p["cog"] is not None else {})', ""),
     "O4 an --owner the cog has no account for is let through (and granted as None@...)":

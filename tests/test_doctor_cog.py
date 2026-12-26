@@ -23,7 +23,8 @@ three renders write there (the primary's, another org's @<org> files, the cog's 
      ones are not its: removed from its HOME, "local.md missing" and "NO database backup"; given, "exists" and "fresh"),
      its units (its @<org> files only, no drift; the primary's plain files and the cog's never its orphans) and its
      server (-L ax-<org>: "not resident" while only the primary's ax-seed lives; alive on its own, "alive"); its
-     remedy names ITS reconcile (cog_add_org --reconcile <key>), the primary's stays ./init.sh's
+     remedy names ITS reconcile (cog_add_org --reconcile <key>), the primary's stays ./init.sh's; its enabled routes
+     are read from its own database, and red with the reason when they can't be
   K6 no org resolves (no ASTRYX_HOME, no marker): exit 3, refusing
   K7 one org (no registry): the filter is the COG's only: an @-named stray in units/ is an orphan, and an @-named
      unit systemd knows is undeclared, as before
@@ -55,6 +56,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tests"))
+sys.path.insert(0, str(REPO / "src"))
+import psycopg  # noqa: E402
+from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
 from org_home_fixture import FixtureUnavailable, OrgHomes, kill_server, private_tmux  # noqa: E402
 
 fails = []
@@ -249,6 +253,10 @@ def main():
             check("its dep groups: the checkout's discord channel adds none", "discord" not in deps_line(out),
                   deps_line(out))
             check("its .env's ASTRYX_DOCKER_HOST_IP is the docker host address", "10.250.250.250" in out)
+            unread = next((ln for ln in out.splitlines() if "routes not checked" in ln), "")
+            check("its routes can't be read (its database isn't there): RED with the reason, never 'every enabled route targets "
+                  "a real agent'", "✗" in unread and "OperationalError: " in unread and rc != 0 and "targets a real agent" not in out,
+                  f"rc {rc} {unread}")
             (A / "local.md").rename(A / "local.md.fxoff")
             (A / "backups").mkdir(exist_ok=True)
             (A / "backups" / "astryx-fxother.dump").write_text("")
@@ -263,6 +271,20 @@ def main():
             check("...its dump never restore-verified (the checkout's FAILED stamp is not its)",
                   "never restore-verified" in out and "restore-verify FAILED" not in out)
             check("...and its own discord channel adds the group", "discord" in deps_line(out), deps_line(out))
+            with fixture_db() as db:
+                with psycopg.connect(db["url"], autocommit=True) as c:
+                    c.execute("INSERT INTO route (channel, chat, agent, purpose, rule, opened_by) VALUES "
+                              "('telegram', '1', 'zzgone', 'standing', '{\"enabled\": true}', 'owner')")
+                (A / ".env").write_text(aenv.replace(fx.dsn["a"], db["url"]))
+                rc, out, err = doctor(env(ASTRYX_HOME=str(A)))
+                (A / ".env").write_text(aenv.replace(fx.dsn["a"], "postgresql//u:fx-dummy-secret@h/astryx_fx_none"))
+                _, said, saiderr = doctor(env(ASTRYX_HOME=str(A)))
+                check("a DSN that doesn't parse: the reason never quotes its password", "routes not checked" in said
+                      and "fx-dummy-secret" not in said + saiderr,
+                      "\n".join(ln for ln in (said + saiderr).splitlines() if "routes" in ln or "fx-dummy" in ln)[:600])
+                check("its enabled route to an agent it doesn't have is named (ITS route table, by its HOME's .env)",
+                      "UNKNOWN agents" in out and "telegram→zzgone" in out,
+                      "\n".join(ln for ln in out.splitlines() if "route" in ln))
         finally:
             (A / ".env").write_text(aenv)
             shutil.rmtree(A / "bridges", ignore_errors=True)

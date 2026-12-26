@@ -12,7 +12,7 @@ MUTANTS = {
     "a one-field set loses the check (F1a)":
         ('sql = a.get("sql") if a.get("sql") else (row["check_src"] if row else None)', 'sql = a.get("sql")'),
     "a note edit moves the clock":
-        ('next_fire = at or (_now() if check_changed or clock_changed else row["next_fire"])', 'next_fire = at or _now()'),
+        ('next_fire = at or row["next_fire"]', 'next_fire = at or _now()'),
     "a note edit wipes the watch's memory":
         ('state = {} if state_reset else (row["state"] if row else {})', 'state = {}'),
     "a changed check keeps its memory":
@@ -20,9 +20,9 @@ MUTANTS = {
     "a changed `on` keeps its memory":
         ('state_reset = check_changed or (row and a.get("on") and a["on"] != row["watch"])', 'state_reset = check_changed'),
     "a note edit revives a fired row":
-        ('(reason == "fired" and (check_changed or clock_changed))', '(reason == "fired")'),
+        ('rearm = reason == "fired" and bool(at or a.get("schedule") or a.get("sql"))', 'rearm = reason == "fired"'),
     "a set never re-arms a fired row":
-        ('(reason == "fired" and (check_changed or clock_changed))', 'False'),
+        ('rearm = reason == "fired" and bool(at or a.get("schedule") or a.get("sql"))', 'rearm = False'),
     "kind can change":
         ('    if row and row["kind"] != kind:', '    if False:'),
     "once and renag go together":

@@ -16,7 +16,7 @@ TIMEOUT = 180
 
 MUTANTS = {
     "F1 /api/cog leaks each backend's loopback port":
-        ('"orgs": [{k: r[k] for k in ("org", "name", "base")} for r in rooms()]}', '"orgs": rooms()}'),
+        ('"orgs": [{k: r[k] for k in ("org", "name", "base")} for r in mine]}', '"orgs": mine}'),
     "F2 the root API defaults to the first org (a primary by sort order)":
         ('    if org not in _cog():\n', '    org = org or sorted(_cog())[0]\n    if org not in _cog():\n'),
     "F3 the cookie wins over the x-astryx-org header":

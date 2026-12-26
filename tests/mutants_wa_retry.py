@@ -11,7 +11,7 @@ MUTANTS = {
     "retries EVERY error (a real failure could double-send)":
         ("if wait is None or not WACLI_TRANSIENT.search(msg):", "if wait is None:"),
     "never retries (the boot-window rings die again)":
-        ("for attempt, wait in enumerate((*WACLI_RETRY_WAITS, None)):", "for attempt, wait in enumerate((None,)):"),
+        ("for attempt, wait in enumerate((*(WACLI_RETRY_WAITS if retry else ()), None)):", "for attempt, wait in enumerate((None,)):"),
     "the provider's send bypasses the retry (the 10-15 fix that never reached a text send, #62329)":
         ("        return await run_wacli(self._cmd, *args)",
          "        proc = await asyncio.create_subprocess_exec(*self._cmd, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)\n        out, err = await proc.communicate()\n        if proc.returncode:\n            raise RuntimeError(err.decode())\n        return out.decode()"),

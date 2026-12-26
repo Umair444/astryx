@@ -20,6 +20,7 @@
   H7 A MALFORMED REGISTRY FAILS, never reads as absent: config.dsn exits 1 (not a LookupError skip), home.mjs throws,
      spawn refuses, and the guards' predicate exits 2 even when judging it CRASHES (never 1, which reads one org).
   H8 ONE ORG: with no registry (and with a ONE-entry registry) orgs.multi is false and the resolver is the old one.
+     One org that isn't the primary is a cog, never the checkout.
   H9 BACKUP IS THE ORG'S (BC-S2 arm b): scripts/backup.sh run for org A (pg_dump/pg_dumpall/pg_isready are PATH
      shims: no real dump) dumps A's DSN into HOME-A/backups and rotates ONLY A's: B's dumps are untouched (names,
      sizes, mtimes), and the checkout gets no backups/. Positive control: A's own old dumps WERE rotated. Its
@@ -247,6 +248,11 @@ def arms(fx):
                fx.env(ASTRYX_COG_REGISTRY=str(regpath)), str(co))
         check(f"[{label}] multi is false and the checkout rung serves, as before",
               "MULTI False" in r.stdout and f"HOME {co} checkout" in r.stdout, (r.stdout + r.stderr)[-300:])
+    one.write_text(json.dumps({"orgs": {"fxb": {"home": str(B), "db": fx.db["b"]}}}))       # a cog of equals, its first org
+    r = py(fx, "from astryx import orgs\nprint('MULTI', orgs.multi())\n" + HOME_PROBE,
+           fx.env(ASTRYX_COG_REGISTRY=str(one)), str(co))
+    check("but one org that is NOT the primary is a cog: the checkout never serves as its home",
+          "MULTI True" in r.stdout and f"HOME {co} checkout" not in r.stdout, (r.stdout + r.stderr)[-300:])
 
 
     print("\nH9 BACKUP IS THE ORG'S (scripts/backup.sh for org A, KEEP=3):")

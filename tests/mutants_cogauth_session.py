@@ -17,9 +17,9 @@ MUTANTS = {
     "C2 a wrong password signs in":
         ("    if not (row and ok):", "    if not row:"),
     "C3 a revoked session still signs in (sign-out and reset revoke nothing)":
-        ('"WHERE s.digest = %s AND s.revoked IS NULL AND s.expires > now()"', '"WHERE s.digest = %s AND s.expires > now()"'),
+        ('"WHERE s.digest = %s AND s.revoked IS NULL AND s.expires > now() AND u.disabled IS NULL"', '"WHERE s.digest = %s AND s.expires > now() AND u.disabled IS NULL"'),
     "C4 an expired session still signs in":
-        ('"WHERE s.digest = %s AND s.revoked IS NULL AND s.expires > now()"', '"WHERE s.digest = %s AND s.revoked IS NULL"'),
+        ('"WHERE s.digest = %s AND s.revoked IS NULL AND s.expires > now() AND u.disabled IS NULL"', '"WHERE s.digest = %s AND s.revoked IS NULL"'),
     "C5 the sign-in email is not normalised (an account added as Owner@ can't sign in as owner@)":
         ("    row = await run(_account, norm_email(email))", "    row = await run(_account, email)"),
 }

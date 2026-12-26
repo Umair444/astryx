@@ -28,9 +28,9 @@ MUTANTS = {
         ('                retired_notice(conn, agent, t["name"], f.name, tomb)\n',
          ''),
     'said every minute once delivered (only the pending-coalesce left)':
-        ('"AND ts >= %s LIMIT 1", (agent, f"[trigger {key}]%", since)).fetchone():',
-         '"AND ts >= %s LIMIT 0", (agent, f"[trigger {key}]%", since)).fetchone():'),
+        ('"AND ts >= %s LIMIT 1", (to, HEADER, header, since)).fetchone():',
+         '"AND ts >= %s LIMIT 0", (to, HEADER, header, since)).fetchone():'),
     "said once EVER (a fresh retire earns no notice)":
-        ('"AND ts >= %s LIMIT 1", (agent, f"[trigger {key}]%", since)).fetchone():',
-         '"AND ts >= %s - interval \'100 years\' LIMIT 1", (agent, f"[trigger {key}]%", since)).fetchone():'),
+        ('"AND ts >= %s LIMIT 1", (to, HEADER, header, since)).fetchone():',
+         '"AND ts >= %s - interval \'100 years\' LIMIT 1", (to, HEADER, header, since)).fetchone():'),
     }

@@ -11,5 +11,5 @@ ENV = "SENSES_SRC"
 
 MUTANTS = {
     "B1 senses binds every interface by default again (the owner's SMS and OTPs on the LAN)":
-        ('host=os.environ.get("SENSES_HOST", "127.0.0.1")', 'host=os.environ.get("SENSES_HOST", "0.0.0.0")'),
+        ('host = os.environ.get("SENSES_HOST", "127.0.0.1")', 'host = os.environ.get("SENSES_HOST", "0.0.0.0")'),
 }

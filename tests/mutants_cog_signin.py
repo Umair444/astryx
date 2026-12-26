@@ -13,16 +13,15 @@ ENV = "OBS_FRONT_SRC"
 
 MUTANTS = {
     "F1 sign-in from any Origin (D7's configured-origin check dropped)":
-        ("    o = _origin(request, a)\n    if o is None:\n        return _nope(403, b'{\"error\":\"sign in from",
-         "    o = _origin(request, a) or 'http://fx-any.invalid'\n    if o is None:\n        return _nope(403, b'{\"error\":\"sign in from"),
+        ("password sign-in is off\"}')\n    o = _origin(request, a)\n", "password sign-in is off\"}')\n    o = _origin(request, a) or 'http://fx-any.invalid'\n"),
     "F2 no rate limit":
         ("    if _limited(ck, ak):", "    if False:"),
     "F3 failures counted per client only (an account is guessed from many addresses)":
         ("    _fails[ak].append(now)\n    _inflight += 1\n", "    _inflight += 1\n"),
     "F4 the session cookie is never Secure":
-        ('secure=origin.startswith("https://")', "secure=False"),
+        ('\n                 samesite="strict", secure=origin.startswith("https://")', '\n                 samesite="strict", secure=False'),
     "F5 the session cookie is SameSite=Lax":
-        ('samesite="strict", secure=o', 'samesite="lax", secure=o'),
+        ('\n                 samesite="strict", secure=o', '\n                 samesite="lax", secure=o'),
     "F6 the session cookie is readable by script":
         ('path="/", httponly=True,\n                 samesite="strict", secure=o', 'path="/", httponly=False,\n                 samesite="strict", secure=o'),
     "F7 a state-changing request from a foreign Origin still carries the identity":
@@ -31,7 +30,7 @@ MUTANTS = {
         ("    out.raw_headers = relay.response_headers(resp.headers.raw, org)",
          "    out.raw_headers = [(k, v) for k, v in resp.headers.raw if k.decode().lower() not in relay.HOP]"),
     "F9 the identity is minted for another org than the one routed to":
-        ("    return identity.mint(a.key, v[0], org, name=v[1])", "    return identity.mint(a.key, v[0], org + 'x', name=v[1])"),
+        ("    return identity.mint(a.key, v[0], org, name=v[1], email=", "    return identity.mint(a.key, v[0], org + 'x', name=v[1], email="),
     "F10 /auth/me holds the role itself (every room, as owner): a2 I1's authority moved to the front":
         ('return {"org": r["org"], "name": r["name"], "role": got} if got else None',
          'return {"org": r["org"], "name": r["name"], "role": "owner"}'),

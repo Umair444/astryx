@@ -12,9 +12,9 @@ MUTANTS = {
     "K1 no canary: reconcile goes straight to the per-file loop (plan-10224 B1's failure)":
         ("    err = astryx_canary()\n    if err:", "    err = None\n    if err:"),
     "K2 the canary alarms but the loop still runs (every file read as broken, every trigger disabled)":
-        ("            coalesce_key=\"astryx import\")\n        return False", "            coalesce_key=\"astryx import\")"),
+        ('{err}", conn)\n        return False', '{err}", conn)'),
     "K3 the alarm has no coalesce key (one per minute while broken)":
-        ("            coalesce_key=\"astryx import\")", "            coalesce_key=None)"),
+        ('every minute): {err}", conn)', 'every minute): {err}", conn, coalesce=False)'),
     "K4 tick still claims python checks while astryx won't import":
         ('            if not py_ok:  ', '            if False:  '),
     "K5 a shed heartbeat is shed only after the claim advanced its clock (its day lost, medic #62336)":

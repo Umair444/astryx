@@ -322,7 +322,7 @@ def main():
             rc, out = run("--reconcile", key, "--registry", str(o3), path=f"{dshim}:{os.environ['PATH']}",
                           windows="fxwin")
             outs.append(out)
-            check("no triggers, a Windows container here: all SIX go in (every state read before any write)",
+            check("no triggers, a Windows container here: all of them go in (every state read before any write)",
                   rc == 0 and seed3() == four | {"windows_idle_stop"}, f"{sorted(seed3())} {out[-300:]}")
             clear()
             (sd3 / "steward").mkdir(parents=True)
@@ -337,7 +337,7 @@ def main():
                   and "run_backup installed" in out, f"{sorted(seed3())} {out[-400:]}")
             clear()
             (sd3 / "x").mkdir(parents=True)
-            (sd3 / "x" / "blind.py").write_text("if True:\n    import os\n")
+            (sd3 / "x" / "blind.py").write_text("from astryx import trigger\nif True:\n    @trigger('0 3 * * *')\n    def maybe(ctx):\n        pass\n")
             rc, out = run("--reconcile", key, "--registry", str(o3))
             check("a blind file: every shim stands down (deferred), none written", rc == 0 and not seed3()
                   and "deferred" in out and "install trigger" not in out, f"{sorted(seed3())} {out[-300:]}")

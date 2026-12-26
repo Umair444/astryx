@@ -18,9 +18,10 @@ MUTANTS = {
     "O3 a crash judging the registry exits 1 (python's own), which every guard reads as one org":
         ("    except Exception as e:  # noqa: BLE001 — anything else REFUSES too",
          "    except ZeroDivisionError as e:  # noqa: BLE001 — anything else REFUSES too"),
-    'O1 two orgs read as one (an off-by-one threshold)':
-        ('    return reg is not None and len(reg) > 1',
-         '    return reg is not None and len(reg) > 2'),
+    # (Two orgs never read as one: at most one entry is the primary, so any two hold one that isn't.)
+    'O1 a cog whose one org is not the primary reads as a one-org host':
+        ('return reg is not None and (len(reg) > 1 or any(not e["primary"] for e in reg.values()))',
+         'return reg is not None and len(reg) > 1'),
     'O2 a malformed registry reads as ABSENT (fail open)':
         ('        raise RegistryError(f"org registry {p}: expected {{\\"orgs\\": {{name: {{home, db}}}}}}") from None',
          '        return None'),

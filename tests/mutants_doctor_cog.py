@@ -35,7 +35,7 @@ MUTANTS = {
     "M11 the restore-verify stamp read from the checkout":
         ('  if [ -f "$ORGH/backups/.last-restore-ok" ]; then', '  if [ -f backups/.last-restore-ok ]; then'),
     "M12 the routes read from the checkout":
-        ('  for rf in "$ORGH"/bridges/routes-*.json; do', '  for rf in bridges/routes-*.json; do'),
+        ('routes agents --estate "$ORGH"', 'routes agents --estate .'),
     "M13 the dep groups derived from the checkout's channels":
         ('    DGROUPS=$(active_dep_groups "$ORGH")', '    DGROUPS=$(active_dep_groups)'),
     "M14 the docker host address read from the checkout's .env":

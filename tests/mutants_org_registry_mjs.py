@@ -20,7 +20,7 @@ MUTANTS = {
     "M3 any org name passes":
         ("    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(o) || !e", "    if (!e"),
     "M4 an array of orgs reads as a registry":
-        ("Array.isArray(orgs) || ", ""),
+        (" || Array.isArray(orgs))", ")"),
     "M5 two orgs may share a port (S3b 5/n)":
         ("      if (ports.has(n)) throw", "      if (false) throw"),
     "M6 an org may take a COG-scoped unit's port (ruling 3(a))":

@@ -36,7 +36,7 @@ MUTANTS = {
     "the tick never normalizes":
         ("        normalize(conn)\n        py_ok = reconcile(conn)", "        py_ok = reconcile(conn)"),
     "an unread wake swallows a deadline":
-        ('                    elif once:                     # a one-shot', '                    elif False:                     # a one-shot'),
+        ('conn, coalesce=not once, refresh=', 'conn, coalesce=True, refresh='),
     "a swallowed wake's rows are recorded as told (F1h)":
         ('                        if not sent and "_swallowed" in t:', '                        if False:'),
     "storm doesn't turn the row off":

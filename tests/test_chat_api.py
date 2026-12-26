@@ -184,12 +184,20 @@ def main(tmp: Path, url: str):
     import tempfile as _tf
     if _sh.which("soffice") or _sh.which("libreoffice"):
         with _tf.TemporaryDirectory() as td:
-            src = Path(td) / "deck.txt"
-            src.write_text("Quarterly review\nSlide text\n")
+            # each from a source of its own kind (a flat ODF text and presentation): a text file doesn't open as slides
             made = {}
-            for ext in ("docx", "pptx"):
+            for ext, kind, body in (
+                    ("docx", "text", "<text:p>Quarterly review</text:p>"),
+                    ("pptx", "presentation", '<draw:page draw:name="p1"><draw:frame svg:width="10cm" svg:height="3cm" svg:x="1cm" '
+                     'svg:y="1cm"><draw:text-box><text:p>Quarterly review</text:p></draw:text-box></draw:frame></draw:page>')):
+                src = Path(td) / f"deck.{'fodt' if ext == 'docx' else 'fodp'}"
+                ns = "urn:oasis:names:tc:opendocument:xmlns:"
+                src.write_text(f'<?xml version="1.0"?><office:document xmlns:office="{ns}office:1.0" xmlns:text="{ns}text:1.0" '
+                               f'xmlns:draw="{ns}drawing:1.0" xmlns:svg="{ns}svg-compatible:1.0" office:version="1.2" '
+                               f'office:mimetype="application/vnd.oasis.opendocument.{kind}"><office:body><office:{kind}>{body}'
+                               f'</office:{kind}></office:body></office:document>')
                 _sp.run([_sh.which("soffice") or _sh.which("libreoffice"), f"-env:UserInstallation=file://{td}/p",
-                         "--headless", "--convert-to", ext if ext == "docx" else "pptx:Impress MS PowerPoint 2007 XML",
+                         "--headless", "--convert-to", ext,
                          "--outdir", td, str(src)], capture_output=True, timeout=180)
                 f = Path(td) / f"deck.{ext}"
                 if f.is_file():

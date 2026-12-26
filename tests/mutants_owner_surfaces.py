@@ -7,13 +7,14 @@ REPO = Path(__file__).resolve().parents[1]
 SUBJECT = REPO / "bridges" / "owner_surfaces.py"
 ORACLE = REPO / "tests" / "test_observatory_thread_read.py"
 ENV = "OWNER_SURFACES_SRC"
+LIKE = 'thread_like_sql("thread")'      # the channels' threads, from the one channel table (core/channels.py)
 MUTANTS = {
     "S1 forgets whatsapp's t- threads": (" OR thread LIKE 't-%'", ""),
-    "S2 forgets whatsapp's wa: threads": (" OR thread LIKE 'wa:%'", ""),
-    "S3 forgets telegram": (" OR thread LIKE 'tg:%'", ""),
-    "S4 forgets discord": ("\"OR thread LIKE 'dc:%' OR", "\"OR"),
-    "S5 forgets canvas": (" OR thread LIKE 'cv:%'", ""),
-    "S6 forgets tier- threads": (" OR thread LIKE 'tier-%'", ""),
+    "S2 forgets whatsapp's wa: threads": (LIKE, LIKE + ".replace(\"thread LIKE 'wa:%'\", \"false\")"),
+    "S3 forgets telegram": (LIKE, LIKE + ".replace(\"thread LIKE 'tg:%'\", \"false\")"),
+    "S4 forgets discord": (LIKE, LIKE + ".replace(\"thread LIKE 'dc:%'\", \"false\")"),
+    "S5 forgets canvas": (LIKE, LIKE + ".replace(\"thread LIKE 'cv:%'\", \"false\")"),
+    "S6 forgets tier- threads": ("OR thread LIKE 'tier-%' OR", "OR"),
     "S7 forgets the ear": (" OR thread LIKE 'ear-%'", ""),
-    "S8 forgets a release on a named thread": ("\"OR delivery->'release' IS NOT NULL)\"", "\")\""),
+    "S8 forgets a release on a named thread": (" OR delivery->'release' IS NOT NULL)", ")"),
 }

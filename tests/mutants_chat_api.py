@@ -53,5 +53,5 @@ MUTANTS = {
     "W3 (D4) the done-marks are shown as work":
         ('QUIET = ("tool_done", "heartbeat", "response")', 'QUIET = ("heartbeat",)'),
     "D1 dictation mints without asking whether it may":
-        ("why = await V.unavailable(pool)", 'why = ""'),
+        ("why = await V.unavailable(pool, user, limit, charge)", 'why = ""'),
 }

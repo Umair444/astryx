@@ -8,8 +8,7 @@ ORACLE = REPO / "tests" / "test_bridge_door.py"
 ENV = "TG_SRC"
 MUTANTS = {
     "T1 the predicate never selects this bridge's releases (they sit pending forever)":
-        ("             \"OR (to_agent='owner' AND thread LIKE 'tier-%' AND delivery->'release'->>'channel' = 'telegram')\",",
-         "             \"\","),
+        ("\"OR (to_agent='owner' AND thread LIKE 'tier-%' AND delivery->'release'->>'channel' = 'telegram')\"", "\"\""),
     "T2 deliver() skips the org-route check":
         ("        if not await door_org_ok(pool, row, \"telegram\", routes(), chat):", "        if False:"),
     "T3 the live_steps job starts on any route that asks":

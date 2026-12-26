@@ -61,7 +61,7 @@ MUTANTS = {
     "V18 the primary's units gain the orgenv prefix (every one of its services rewritten and restarted)":
         ('then UEXEC=""; fi', 'then :; fi'),
     "V19 `./init.sh units` refuses in a cog like every other verb (no production way to write a cog's units)":
-        ('if [ -e "${ASTRYX_COG_REGISTRY:-/etc/astryx/cog.json}" ] && [ "${1:-}" != units ]; then', 'if [ -e "${ASTRYX_COG_REGISTRY:-/etc/astryx/cog.json}" ]; then'),
+        ('] && [ "${1:-}" != units ] && [ "${1:-}" != https ]; then', '] && [ "${1:-}" != https ]; then'),
     "V20 every verb runs in a cog (setup re-inits whichever org it guesses)":
-        ('if [ -e "${ASTRYX_COG_REGISTRY:-/etc/astryx/cog.json}" ] && [ "${1:-}" != units ]; then', 'if false; then'),
+        ('if [ -e "${ASTRYX_COG_REGISTRY:-/etc/astryx/cog.json}" ] && [ "${1:-}" != units ] && [ "${1:-}" != https ]; then', 'if false; then'),
 }

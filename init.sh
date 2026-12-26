@@ -1649,12 +1649,19 @@ if [ "${1:-}" = "doctor" ]; then
   # leg (does the JID/chat still exist on the platform) needs the platform API and
   # stays a live reconciler; this is the org-authored half we CAN assert offline.
   routebad=""
-  while read -r ch a; do                                  # the owner's enabled routes, from the route table
-    [ -z "$a" ] && continue
-    venv/bin/python src/astryx/core/charter.py "$a" >/dev/null 2>&1 || routebad="$routebad $ch→$a"
-  done < <(venv/bin/python -m astryx.core.routes agents --estate "$ORGH" 2>/dev/null)
-  [ -z "$routebad" ] && ok "every enabled route targets a real agent" \
-    || bad "enabled routes to UNKNOWN agents (mis-route risk):$routebad"
+  routes_err=$(mktemp)
+  if routes_on=$(venv/bin/python -m astryx.core.routes agents --estate "$ORGH" 2>"$routes_err"); then
+    while read -r ch a; do                                # the owner's enabled routes, from the route table
+      [ -z "$a" ] && continue
+      venv/bin/python src/astryx/core/charter.py "$a" >/dev/null 2>&1 || routebad="$routebad $ch→$a"
+    done <<< "$routes_on"
+    [ -z "$routebad" ] && ok "every enabled route targets a real agent" \
+      || bad "enabled routes to UNKNOWN agents (mis-route risk):$routebad"
+  else
+    # python's own error line; anything before an @ is cut, since a refused DSN is quoted with its password
+    bad "routes not checked, the route table can't be read: $(grep -E '^[A-Za-z_.]+: ' "$routes_err" | tail -1 | sed 's/[^ "]*@/…@/g' | cut -c1-200)"
+  fi
+  rm -f "$routes_err"
   # the org's shared tables judged by their ONE authorities (src/astryx/cli.py org_checks: the routes by the bridges'
   # own validator, .env for a key held twice). Called, not copied: this is the one doctor, `astryx doctor` runs it.
   if [ -x venv/bin/python ]; then
