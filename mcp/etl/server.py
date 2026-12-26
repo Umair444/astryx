@@ -62,7 +62,7 @@ def _refuse() -> str | None:
 def _pf():
     """Prefect's database, read-only."""
     import psycopg
-    c = json.loads((REPO / "creds/database_creds.json").read_text())[CFG.get("ETL_PF_KEY", "pf")]
+    c = json.loads((paths.estate(__file__) / "creds" / "database_creds.json").read_text())[CFG.get("ETL_PF_KEY", "pf")]
     cn = psycopg.connect(host=c["host"], port=c["port"], dbname=c["database"], user=c["user"],
                          password=c["password"], connect_timeout=10, autocommit=True)
     cn.execute("SET default_transaction_read_only = on; SET statement_timeout = '60s'")
@@ -467,7 +467,7 @@ out["after"] = g("rev-parse", "HEAD").stdout.strip()
 out["ok"] = "error" not in out and out["after"] == ARGS["target"]
 print(json.dumps(out))
 """
-LOCAL = Path(CFG.get("ETL_LOCAL_REPO") or REPO / "homes" / "etl-architect" / "etl_system")
+LOCAL = Path(CFG.get("ETL_LOCAL_REPO") or paths.estate(__file__) / "homes" / "etl-architect" / "etl_system")
 BUNDLE_MAX = 20 * 2**20
 
 

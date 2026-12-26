@@ -53,10 +53,10 @@ for good in ["seed", "db", "abstractor-1", "ops_ai"]:
     arm(f"accepts {good}", W.interrupt_check(good, ROSTER) is None)
 
 print("argv")
-arm("single org", W.interrupt_argv("db", ["tmux"]) == ["tmux", "send-keys", "-t", "=ax-db:", "Escape"], W.interrupt_argv("db", ["tmux"]))
+arm("single org", W.interrupt_argv("db", ["tmux"]) == ["tmux", "send-keys", "-t", "=ax-db:", "Escape"], W.interrupt_argv("db", ["tmux"]))   # org-home: an argv under test; nothing is run
 arm("several orgs keep -L", W.interrupt_argv("abstractor-1", ["tmux", "-L", "ax-two"])
     == ["tmux", "-L", "ax-two", "send-keys", "-t", "=ax-abstractor-1:", "Escape"])
-arm("Escape is a key name, the last argv element, no -l", W.interrupt_argv("db", ["tmux"])[-1] == "Escape" and "-l" not in W.interrupt_argv("db", ["tmux"]))
+arm("Escape is a key name, the last argv element, no -l", W.interrupt_argv("db", ["tmux"])[-1] == "Escape" and "-l" not in W.interrupt_argv("db", ["tmux"]))   # org-home: an argv under test; nothing is run
 
 
 # ---------------------------------------------------------------------------------------------------- the route
@@ -106,7 +106,7 @@ arm("the call is bounded by a timeout", calls and calls[0][1].get("timeout") == 
 arm("no shell", calls and not calls[0][1].get("shell"), calls)
 st, body = call("db", rc=1)
 arm("no session -> 409, tmux's stderr not echoed", st == 409 and "secret" not in json.dumps(body), (st, body))
-st, body = call("db", raise_=subprocess.TimeoutExpired(["tmux"], 5))
+st, body = call("db", raise_=subprocess.TimeoutExpired(["tmux"], 5))   # org-home: an argv under test; nothing is run
 arm("timeout -> 504", st == 504, (st, body))
 st, body = call("db", raise_=FileNotFoundError("tmux"))
 arm("no tmux binary -> 503", st == 503, (st, body))

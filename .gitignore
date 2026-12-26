@@ -65,7 +65,6 @@ harness/results/
 **/*.toxic.*
 
 # real-PII test fixtures — re-add only with certified-fake data (leak scrub 2026-07-27)
-mcp/contacts/test_server.py
 tier/
 store/
 # career tier (owner-directed 2026-08-28) — the job-application funnel and every career

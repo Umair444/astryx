@@ -18,12 +18,12 @@ echo "$SVC ALL=(root) NOPASSWD: /usr/local/sbin/astryx-org" > "$SUDO"
 visudo -cqf "$SUDO" && install -o root -g root -m 440 "$SUDO" /etc/sudoers.d/astryx-org
 rm -f "$SUDO"
 
-for u in astryx-observatory.service astryx-observatory-org@.service astryx-canvas@.service; do
+for u in astryx-observatory.service astryx-observatory-org@.service astryx-canvas@.service; do   # org-home: the cog's own units, one per host
   install -d "/etc/systemd/system/$u.d"
   printf '[Service]\nTimeoutStopSec=5\n' > "/etc/systemd/system/$u.d/stop-timeout.conf"
 done
 
-cat > /etc/systemd/system/astryx-cog-life.service <<U
+cat > /etc/systemd/system/astryx-cog-life.service <<U   # org-home: the cog's own units, one per host
 [Unit]
 Description=astryx cog: playground companies (meter tokens, pause the idle, shut down the long-paused)
 [Service]
@@ -33,7 +33,7 @@ WorkingDirectory=$ENGINE
 ExecStart=$ENGINE/venv/bin/python $ENGINE/src/astryx/cog_life.py tick
 TimeoutStartSec=300
 U
-cat > /etc/systemd/system/astryx-cog-life.timer <<'U'
+cat > /etc/systemd/system/astryx-cog-life.timer <<'U'   # org-home: the cog's own units, one per host
 [Unit]
 Description=astryx cog: playground companies, every minute
 [Timer]
@@ -44,5 +44,5 @@ AccuracySec=5s
 WantedBy=timers.target
 U
 systemctl daemon-reload
-systemctl enable --now astryx-cog-life.timer >/dev/null
+systemctl enable --now astryx-cog-life.timer >/dev/null   # org-home: the cog's own units, one per host
 echo "install.sh: astryx-org, its sudoers line, stop timeouts and astryx-cog-life.timer are in place"

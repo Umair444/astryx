@@ -24,6 +24,8 @@
 set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)   # the checkout this script lives in
 cd "$ROOT"
+# one org only: it starts THIS checkout's services, clock and residents; a cog's are its units'
+if [ -e "${ASTRYX_COG_REGISTRY:-/etc/astryx/cog.json}" ]; then _g=0; "$ROOT/venv/bin/python" "$ROOT/src/astryx/orgs.py" multi || _g=$?; if [ "$_g" != 1 ]; then echo "resume: several orgs on this host (or its org registry refuses): refusing" >&2; exit 3; fi; fi
 mkdir -p logs
 # Do NOT `source .env`: it holds non-shell lines (e.g. WA_CLI=docker exec ... wacli)
 # that would hijack the shell. The services self-load .env; we only need the DSN.

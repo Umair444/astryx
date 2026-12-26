@@ -20,7 +20,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="$ROOT/venv/bin/python"
 # one org only, as refresh.sh: in a cog of several orgs this refuses rather than guess which org's agent is meant
-if "$PY" "$ROOT/src/astryx/orgs.py" multi; then echo "rename: several orgs on this host: refusing"; exit 3; fi
+# (1 is the predicate's only "one org": a registry it can't judge refuses too)
+_g=0; "$PY" "$ROOT/src/astryx/orgs.py" multi || _g=$?; if [ "$_g" != 1 ]; then echo "rename: several orgs on this host (or its org registry refuses): refusing" >&2; exit 3; fi
 ORGH="$ROOT"
 . "$ROOT/scripts/org_tmux.sh"
 

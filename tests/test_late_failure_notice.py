@@ -76,7 +76,7 @@ arm("L9 sender(): an agent yes; a person, the pulse, nothing: no",
 server = (REPO / "channel" / "server.mjs").read_text()
 arm("L10 SEND_WAIT matches the send tool's receipt wait in channel/server.mjs", "Date.now() + 20_000" in server)
 
-dsn = os.environ.get("ASTRYX_DSN")
+dsn = os.environ.get("ASTRYX_DSN")   # org-home: the fixture's, when the caller gives one
 if dsn:
     import psycopg
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:

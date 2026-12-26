@@ -2,7 +2,6 @@
  "_": "plan-11324 S3a BC-S2 + the declared PARTITION (a4 #58453, a2 #58454): EVERY .gitignore entry, classed. org = the org's ESTATE (moves to its HOME; every read of it goes through the HOME); host = this machine's, shared by every org on it (under R1); build = regenerable output. An entry missing here fails tests/test_org_home_census.py, so an entry nobody has looked at is accused, never silently treated as either class.",
  "classes": {
   "venv/": "host",
-  "channel/node_modules/": "host",
   "homes/": "org",
   ".env": "org",
   "local.md": "org",
@@ -10,12 +9,9 @@
   "relations.md": "org",
   "owner.md": "org",
   "agents/*": "org",
-  "agents/seed/avatar.*": "org",
   "agents/.git/": "org",
   "/memory/": "org",
-  "observatory/web/node_modules/": "host",
   "observatory/web/dist/": "build",
-  "canvas/web/node_modules/": "host",
   "canvas/web/dist/": "build",
   "bridges/geoloc.py": "org",
   "mcp/geoloc/": "org",
@@ -44,6 +40,19 @@
   "var/": "org",
   "infra/pg/.env": "host",
   "infra/pg/data/": "host",
-  "mcp/phone/upstream/node_modules/": "host"
+  "mcp/phone/upstream/node_modules/": "host",
+  "channel/node_modules": "host",
+  "observatory/web/node_modules": "host",
+  "canvas/web/node_modules": "host",
+  "java/": "host",
+  "logs/": "host",
+  ".env.lock": "org",
+  "agents/seed/*": "org",
+  "agents/**/own.md": "org",
+  "/plugins/": "org",
+  "credentials.json": "org",
+  "creds/": "org",
+  "/data/": "org",
+  "mcp/manifest.local.json": "org"
  }
 }

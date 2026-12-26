@@ -15,7 +15,7 @@ import os
 import shlex
 from pathlib import Path
 
-PATH = Path(__file__).resolve().parent.parent / "data" / "cli_adapters.json"
+PATH = Path(__file__).resolve().parent.parent / "data" / "cli_adapters.json"   # org-home: the package's own data/, not an org's /data/
 ENV = "ASTRYX_CLI_ADAPTERS"          # the oracle's seam: another table (a fixture's), never set in a unit
 SLOTS = ("{cli}", "{resume}", "{model}", "{perm}", "{mcp}")
 

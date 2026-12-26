@@ -26,7 +26,7 @@ const BASE = opt('base', 'http://127.0.0.1:8092')
 const OUT = opt('out', '')
 const MINUTES = +opt('minutes', '20')
 const DEVSH = opt('dev-sh', '')
-const KEY = process.env.OBS_KEY || ''
+const KEY = process.env.OBS_KEY || ''   // org-home: a hand tool: the key of the org under test, given on purpose
 if (!KEY) { console.error('OBS_KEY is required (the owner key; it is never printed)'); process.exit(2) }
 const mask = (s) => String(s).replace(/key=[^&\s"]+/g, 'key=…').split(KEY).join('…')
 const log = (...a) => console.log(...a.map(mask))

@@ -45,8 +45,8 @@ def arm(name, ok, detail=""):
 
 def two_agents():
     """Two real charters in this tree (the fan-out needs agents that exist)."""
-    names = sorted({p.stem for p in (REPO / "agents").rglob("*.md")
-                    if p.stem == p.parent.name or p.parent == REPO / "agents"} - {"README", "seed"})
+    names = sorted({p.stem for p in (REPO / "agents").rglob("*.md")   # org-home: any two real charters of the tree under test
+                    if p.stem == p.parent.name or p.parent == REPO / "agents"} - {"README", "seed"})   # org-home: any two real charters of the tree under test
     return names[0], names[1]
 
 

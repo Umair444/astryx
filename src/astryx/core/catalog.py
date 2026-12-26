@@ -20,7 +20,7 @@ from pathlib import Path
 
 from astryx.core import cli_adapters
 
-PATH = Path(__file__).resolve().parent.parent / "data" / "providers.json"
+PATH = Path(__file__).resolve().parent.parent / "data" / "providers.json"   # org-home: the package's own data/, not an org's /data/
 FORMATS = ("anthropic", "openai", "gemini")
 URL = re.compile(r"https://[A-Za-z0-9.-]+(?::\d{1,5})?(?:/[A-Za-z0-9._~/-]*)?")
 MODEL = re.compile(r"[A-Za-z0-9._:/@-]{1,80}")

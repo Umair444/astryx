@@ -373,7 +373,7 @@ def main():
             prefix = "".join(text[:end + 1])
             pre_exec = [ln for ln in text[:gi] if ln.strip() and not ln.lstrip().startswith("#")]
             bad = [ln.strip() for ln in pre_exec if not re.match(
-                r"\s*(set -[euo]+|set -euo pipefail|ROOT=|REPO=|PY=|HERE=|_self=|_hops=|_t=|while |done|case |esac|"
+                r"\s*(set -[euo]+|set -euo pipefail|ROOT=|REPO=|PY=|HERE=|USER=|_self=|_hops=|_t=|while |done|case |esac|"
                 r"cd |unset |\[ |\{|\}|.*\) _self=|if \[ -e \"\$\{ASTRYX_COG_REGISTRY)", ln)]
             with tempfile.TemporaryDirectory() as wd:
                 f = Path(wd) / "prefix.sh"
@@ -395,12 +395,17 @@ def main():
                                          capture_output=True, text=True, timeout=30)
                 r_one = subprocess.run(["bash", str(f)], env={**env, "ASTRYX_COG_REGISTRY": str(Path(wd) / "none")},
                                        cwd=fr, capture_output=True, text=True, timeout=30)
+                (Path(wd) / "bad.json").write_text("{not json")
+                r_bad = subprocess.run(["bash", str(f)], env={**env, "ASTRYX_COG_REGISTRY": str(Path(wd) / "bad.json")},
+                                       cwd=fr, capture_output=True, text=True, timeout=30)
                 r_home = subprocess.run(["bash", str(f)], env={**env, "ASTRYX_COG_REGISTRY": str(reg),
                                                                "ASTRYX_HOME": str(Path(td) / "a")},
                                         cwd=fr, capture_output=True, text=True, timeout=60)
             check(f"{rel}: refuses under two orgs ({r_multi.returncode}), passes with none ({r_one.returncode}), "
                   "nothing but preamble before it", r_multi.returncode != 0 and r_one.returncode == 0 and not bad,
                   f"{bad} {r_multi.stderr[-200:]} {r_one.stderr[-200:]}")
+            check(f"{rel}: a registry that can't be judged refuses too ({r_bad.returncode}): only the predicate's 1 is one org",
+                  r_bad.returncode != 0, r_bad.stderr[-200:])
             sv = rel in res.get("serving_files", [])
             check(f"{rel}: with ASTRYX_HOME naming a registered org it {'SERVES (0)' if sv else 'still refuses'} "
                   f"({r_home.returncode})", (r_home.returncode == 0) == sv, r_home.stderr[-300:])

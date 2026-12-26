@@ -456,7 +456,8 @@ def org_names(root: Path) -> dict:
     # not org names, whatever a parser's shape suggests: the HOME class is set per process from the HOME (spawn,
     # orgenv), and PG* is libpq's own environment, which no org's .env defines and the built environment drops
     home = set(json.loads((root / "src/astryx/data/org_env.json").read_text())["classes"]["home"])
-    return {n: w for n, w in names.items() if n not in home and not n.startswith("PG")}
+    # a checkout base (_CANON: ROOT) is where the code is, whichever file fills a "$ROOT" (12-26: 155 false findings)
+    return {n: w for n, w in names.items() if n not in home and n not in _CANON and not n.startswith("PG")}
 
 
 def env_read(name: str) -> re.Pattern:
@@ -493,7 +494,7 @@ def env_sites(rel: str, lines, readers, names) -> list:
 # A shell file that REFUSES in a cog of several orgs before any estate read (THE predicate, then a non-zero exit, within
 # its first lines): its checkout-relative reads only ever run where the checkout IS the org's HOME. Listed as
 # `guarded`, never silent, and tests/test_org_home_census.py RUNS each one under a two-org registry to prove it.
-GUARD = re.compile(r"""orgs\.py\s+multi""")
+GUARD = re.compile(r"""orgs\.py["']?\s+multi""")
 GUARD_LINES = 40
 # A guard that SERVES a cog instead of refusing (plan-11324 S3f S4/S4b: it sources scripts/org_here.sh, or resolves the
 # org inline and sets COGH=1, as deploy.sh does) runs its estate reads FOR whichever org ASTRYX_HOME names, so the

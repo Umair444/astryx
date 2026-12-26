@@ -68,7 +68,7 @@ try:
     arm("C3 precondition: unsandboxed qalc reads the canary with `load \"…\"` (else the arm below is vacuous)",
         "424242" in plain, plain[:120])
     attacks = [f'load "{canary}"', f'load("{canary}")', 'command "id"', 'command("id")', 'command "sh" "-c" "echo 777"',
-               'load "/etc/hostname"', f'load "{REPO / ".env"}"']
+               'load "/etc/hostname"', f'load "{REPO / ".env"}"']   # org-home: a file the jail must not read; never opened here
     outs = []
     for e in attacks:
         try:

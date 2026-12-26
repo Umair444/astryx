@@ -94,7 +94,7 @@ else echo "  SKIP  real arun contract (ARUN_TEST_BIN unset)"; fi
 
 # the python resolver asks the same file: same answer on the same estate
 printf 'PG_CONTAINER=genesis-pg\n' > "$T/org/.env"
-export ARUN_BIN="$T/none"   # arun absent for the python arm: the .env's name
+export ARUN_BIN="$T/none"   # org-home: a label. arun absent for the python arm: the .env's name
 PY="$REPO/venv/bin/python"; [ -x "$PY" ] || PY=python3
 got=$(cd "$REPO" && env -u PG_CONTAINER -u ARUN_PG_CONTAINER ARUN_HOME="$T/arun" PYTHONPATH="$REPO/src:$REPO" "$PY" -c \
   'import sys; from astryx.pg.pgcontainer import resolve; print(resolve(sys.argv[1]))' "$T/org" 2>&1)

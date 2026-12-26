@@ -176,7 +176,7 @@ def main(tmp: Path, url: str):
     arm("M7 ...the owner reads butler's turn in full", [len(t["steps"]) for t in wo["turns"] if t["agent"] == "butler"] == [1], wo)
 
     print("M profile and charter")
-    seed_md = REPO / "agents" / "seed" / "seed.md"
+    seed_md = REPO / "agents" / "seed" / "seed.md"   # org-home: the shipped charter
     if seed_md.exists():
         pr = lambda h: cl.get("/api/agents/seed/profile", headers=h).status_code  # noqa: E731
         ch = lambda h: cl.get("/api/agents/seed/charter", headers=h).status_code  # noqa: E731

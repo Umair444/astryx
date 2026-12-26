@@ -53,6 +53,7 @@ def main() -> int:
     (d / "control.html").write_text(host(PAGE))
     web = subprocess.Popen([sys.executable, "-m", "http.server", "8771", "--bind", "127.0.0.1"], cwd=d,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # shared-on-purpose: a hand tool at fixed ports; no gate runs it, test_reachability only names it
     chrome = subprocess.Popen(["chromium", "--headless=new", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=9341",
                                f"--user-data-dir={d / 'prof'}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:

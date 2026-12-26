@@ -231,7 +231,7 @@ st, b, h = call("db", {"keys": ["2"]}, screen="Select model\n ❯ 1. opus\n   2.
 arm("a picker that isn't a permission question still takes a digit", st == 200 and "send-keys" in verbs(), (st, verbs()))
 st, b, h = call("db", {"text": "/cost"}, rc=1)
 arm("no session -> 409 after ONE call, tmux's stderr not echoed", st == 409 and len(calls) == 1 and "secret" not in json.dumps(b), (st, b, calls))
-st, b, h = call("db", {"text": "/cost"}, raise_=subprocess.TimeoutExpired(["tmux"], 5))
+st, b, h = call("db", {"text": "/cost"}, raise_=subprocess.TimeoutExpired(["tmux"], 5))   # org-home: an exception's argv; nothing is run
 arm("timeout -> 504", st == 504, (st, b))
 st, b, h = call("db", {"text": "/cost"}, raise_=FileNotFoundError())
 arm("no tmux -> 503", st == 503, (st, b))

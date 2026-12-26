@@ -14,18 +14,20 @@
 # observatory's. Idempotent: run it again after changing the domain. Secrets are never printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+ENVF=.env                                    # org-home: the host's own settings (one Caddy, one front), in the checkout's .env
+CADDYFILE="$PWD/var/https/Caddyfile"         # org-home: the host's, as its container is
 CADDY_IMAGE=caddy:2.10.2
 NAME=astryx-caddy
 say() { echo -e "\033[36m[astryx]\033[0m $*"; }
 die() { echo -e "\033[31m[astryx]\033[0m $*" >&2; exit 1; }
-[ -f .env ] || die "no .env here: run ./init.sh first"
+[ -f "$ENVF" ] || die "no .env here: run ./init.sh first"
 command -v docker >/dev/null || die "docker missing (the org's postgres needs it too)"
-envget() { grep "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- || true; }
+envget() { grep "^$1=" "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 envset() {  # in place (the file keeps its inode, owner and ACLs); one line per key
-  python3 - "$1" "$2" <<'PY'
+  python3 - "$ENVF" "$1" "$2" <<'PY'
 import sys
-k, v = sys.argv[1:]
-with open(".env", "r+") as f:
+envf, k, v = sys.argv[1:]
+with open(envf, "r+") as f:
     lines = [l for l in f.read().splitlines() if not l.startswith(k + "=")]
     lines.append(f"{k}={v}")
     f.seek(0); f.write("\n".join(lines) + "\n"); f.truncate()
@@ -58,8 +60,8 @@ else
   email=""
 fi
 
-mkdir -p var/https
-cat > var/https/Caddyfile <<EOF
+mkdir -p "${CADDYFILE%/*}"
+cat > "$CADDYFILE" <<EOF
 # written by scripts/https.sh ($mode); edit the domain with ./init.sh https <domain>, not here
 {
 	${email:+email $email}
@@ -91,7 +93,7 @@ done
 say "https: $mode, serving $sites (Caddy $CADDY_IMAGE)"
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" --restart unless-stopped --network host \
-  -v "$PWD/var/https/Caddyfile:/etc/caddy/Caddyfile:ro" -v astryx-caddy-data:/data -v astryx-caddy-config:/config \
+  -v "$CADDYFILE:/etc/caddy/Caddyfile:ro" -v astryx-caddy-data:/data -v astryx-caddy-config:/config \
   "$CADDY_IMAGE" >/dev/null
 
 envset ASTRYX_BIND 127.0.0.1

@@ -22,7 +22,7 @@ const opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args.splic
 const OUT = opt('--out') || mkdtempSync(join(tmpdir(), 'viewport-'))
 const ONLY = opt('--only')?.split(',')
 const WIDTHS = opt('--widths')?.split(',').map(Number)
-const envFile = process.env.OBS_ENV || join(REPO, '.env')
+const envFile = process.env.OBS_ENV || join(REPO, '.env')   // org-home: a hand tool against this checkout's dev app; OBS_ENV names another org's
 const envVal = (k) => existsSync(envFile) ? (readFileSync(envFile, 'utf8').split('\n').find((l) => l.startsWith(k + '=')) || '').slice(k.length + 1).trim() : ''
 const KEY = envVal('OBS_KEY')
 const ORG_NAME = envVal('ASTRYX_ORG')

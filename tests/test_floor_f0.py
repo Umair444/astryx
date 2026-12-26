@@ -126,13 +126,13 @@ def resolver_arms(tmp: Path):
         (d / "agents").mkdir(parents=True)
         for a in ("seed", "ledger"):
             (d / "agents" / f"{a}.md").write_text(f"# {a}\n")
-        with psycopg.connect(os.environ["ASTRYX_DSN"], autocommit=True) as c:     # the fixture's route table
+        with psycopg.connect(os.environ["ASTRYX_DSN"], autocommit=True) as c:     # the fixture's route table   # org-home: the fixture's, bound above
             c.execute("DELETE FROM route")
             for r_ in routes:
                 c.execute("INSERT INTO route (channel, chat, agent, purpose, rule, opened_by) VALUES ('whatsapp', %s, %s, "
                           "'standing', %s, 'owner')", (r_["chat"], r_["agent"], json.dumps({k: v for k, v in r_.items()
                                                                                              if k not in ("chat", "agent")})))
-        (d / ".env").write_text(env + f"ASTRYX_DSN={os.environ['ASTRYX_DSN']}\n")
+        (d / ".env").write_text(env + f"ASTRYX_DSN={os.environ['ASTRYX_DSN']}\n")   # org-home: the fixture's, bound above
         buf = io.StringIO()
         n = cli.org_checks(SimpleNamespace(root=d, home=d, ui=UI(stream=buf)))
         return n, buf.getvalue()
@@ -325,13 +325,13 @@ def app_arms(tmp: Path):
     import psycopg
     rows = [{"chat": G1, "agent": "seed", "enabled": True, "note": "Zeta group -> seed",
              "webhook": "https://example.invalid/hook"}]
-    with psycopg.connect(os.environ["ASTRYX_DSN"], autocommit=True) as c:
+    with psycopg.connect(os.environ["ASTRYX_DSN"], autocommit=True) as c:   # org-home: the fixture's, bound above
         c.execute("DELETE FROM route")
         c.execute("INSERT INTO route (channel, chat, agent, purpose, rule, opened_by) VALUES ('whatsapp', %s, 'seed', "
                   "'standing', %s, 'owner')", (G1, json.dumps({k: v for k, v in rows[0].items() if k not in ("chat", "agent")})))
 
     def stored():
-        with psycopg.connect(os.environ["ASTRYX_DSN"]) as c:
+        with psycopg.connect(os.environ["ASTRYX_DSN"]) as c:   # org-home: the fixture's, bound above
             return [(a_, r_) for a_, r_ in c.execute("SELECT agent, rule FROM route WHERE channel='whatsapp' AND purpose='standing'")]
     obs.agent_meta = lambda: {"seed": {}, "ledger": {}}
     db_cl = TestClient(obs.app)                 # WITH its lifespan: routes are rows, so these arms read the fixture DB
@@ -357,7 +357,7 @@ def app_arms(tmp: Path):
     async def bridge_sees():
         import asyncpg
         from bridges.common import Book
-        p_ = await asyncpg.create_pool(os.environ["ASTRYX_DSN"], min_size=1, max_size=1)
+        p_ = await asyncpg.create_pool(os.environ["ASTRYX_DSN"], min_size=1, max_size=1)   # org-home: the fixture's, bound above
         b_ = Book("whatsapp")
         await b_.refresh(p_)
         await p_.close()
@@ -418,7 +418,7 @@ def app_arms(tmp: Path):
 if __name__ == "__main__":
     try:
         with fixture_db() as fx, tempfile.TemporaryDirectory() as td:
-            os.environ["ASTRYX_DSN"] = fx["url"]
+            os.environ["ASTRYX_DSN"] = fx["url"]   # org-home: the fixture's, bound above
             os.environ["OBS_KEY"] = "test-owner-key"
             os.environ["ASTRYX_ORG"] = "fixture.example"
             os.environ["ASTRYX_GATEWAY_PORT"] = "9"

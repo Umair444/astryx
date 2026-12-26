@@ -30,7 +30,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
-from astryx import config, paths  # noqa: E402
+from astryx import config, orgs, paths  # noqa: E402
 from astryx.core import arun, charter  # noqa: E402
 
 ESTATE = paths.estate(__file__)
@@ -80,7 +80,7 @@ def ear_mode(pid: int) -> str:
 
 
 def tmux_alive(agent: str) -> bool:
-    return subprocess.run(["tmux", "has-session", "-t", f"=ax-{agent}"], capture_output=True).returncode == 0
+    return subprocess.run([*orgs.tmux(), "has-session", "-t", f"=ax-{agent}"], capture_output=True).returncode == 0
 
 
 def runtime() -> dict:
@@ -138,7 +138,7 @@ def eligible(name: str) -> str | None:
 def last_session(name: str) -> str | None:
     """The resident's newest Claude Code session whose transcript exists (what spawn.sh resumes)."""
     tdir = Path.home() / ".claude" / "projects" / str(ESTATE / "homes" / name).replace("/", "-")
-    dsn = env().get("ASTRYX_DSN")
+    dsn = config.dsn(ESTATE / ".env", env_first=False)
     sid = subprocess.run(["psql", dsn, "-Atqc", f"SELECT session_id FROM turns WHERE agent = '{name}' AND session_id IS NOT NULL "
                           "ORDER BY ended_at DESC NULLS LAST LIMIT 1"], capture_output=True, text=True).stdout.strip()
     if sid and (tdir / f"{sid}.jsonl").is_file():
@@ -185,7 +185,7 @@ def move(name: str):
     write_runtime(rt)                               # from here spawn.sh and agent_heal never start its tmux again
     print(f"  entry written; resume session: {sid or 'none (a fresh session)'}")
     if tmux_alive(name):
-        subprocess.run(["tmux", "kill-session", "-t", f"=ax-{name}"], check=False)
+        subprocess.run([*orgs.tmux(), "kill-session", "-t", f"=ax-{name}"], check=False)
     if not wait(lambda: not tmux_alive(name) and not ears(name), 30, "its tmux body and ear to go"):
         die(f"{name}: an ear is still alive ({ears(name)}); the entry stays (no tmux restarts it); look before retrying")
     print("  tmux body gone, no ear alive")
@@ -217,7 +217,7 @@ async def unconsumed_rows(name: str) -> list[int]:
     """astryx rows the ear handed to arun (delivery.via = arun, rt_id set) that no finished turn consumed: a stop
     mid-turn leaves them delivered here and pending there. They go back to pending so the tmux ear delivers them."""
     import asyncpg
-    db = await asyncpg.connect(env()["ASTRYX_DSN"])
+    db = await asyncpg.connect(config.dsn(ESTATE / ".env", env_first=False))
     try:
         rows = await db.fetch("SELECT id, (delivery->>'rt_id')::bigint AS rt FROM messages WHERE to_agent = $1 AND status = 'delivered' "
                               "AND delivery->>'via' = 'arun' AND delivery->>'rt_id' ~ '^[0-9]+$' AND delivered_at > now() - interval '14 days'", name)
@@ -310,7 +310,7 @@ def stop(name: str, force: bool = False):
     if rt[name].get("runtime") == "arun":
         print(f"  arun: {asyncio.run(hub().tool('agent', {'name': name, 'stop': True}))}")
     elif tmux_alive(name):
-        subprocess.run(["tmux", "kill-session", "-t", f"=ax-{name}"], check=False)
+        subprocess.run([*orgs.tmux(), "kill-session", "-t", f"=ax-{name}"], check=False)
     if not wait(lambda: not tmux_alive(name) and not ears(name), 60, "its body to go"):
         die(f"{name}: an ear is still alive ({ears(name)}); it is marked stopped, look before retrying")
     print(f"STOPPED: {name}")

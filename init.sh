@@ -106,7 +106,7 @@ units() {  # GENERATE systemd units from the org's declared sources of truth.
   mkdir -p "$UD"
   # the observatory and the gateway listen on every interface, unless HTTPS fronts them (scripts/https.sh sets
   # ASTRYX_BIND=127.0.0.1): then plain http is reachable from this machine only, and the world gets https
-  local UBIND; UBIND=$(grep '^ASTRYX_BIND=' .env 2>/dev/null | cut -d= -f2- || true); UBIND=${UBIND:-0.0.0.0}
+  local UBIND; UBIND=$(grep '^ASTRYX_BIND=' .env 2>/dev/null | cut -d= -f2- || true); UBIND=${UBIND:-0.0.0.0}   # org-home: OPEN GAP (abstractor-1 80692): this is the checkout's .env, an org's file; in a cog without one it binds every interface, unsaid
   [[ $UBIND =~ ^[0-9.:]+$ ]] || die "units: ASTRYX_BIND=$UBIND is not an address"
   # plan-11324 S3a: ORGH is the org these units serve (its HOME), UEXEC the built-environment prefix. One org (no host
   # registry): ORGH=$PWD and UEXEC is empty, so every unit is byte-identical. Several orgs: ORGH is the HOME the ONE

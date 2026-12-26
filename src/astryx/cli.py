@@ -170,7 +170,7 @@ def preflight() -> list[dict]:
     if WHICH("claude"):
         add("ok", "claude CLI")
         logged = (Path.home() / ".claude" / ".credentials.json").is_file() or \
-            bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))
+            bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))   # org-home: whether THIS shell is logged in, not which login an org uses
         add("ok" if logged else "skip", "claude login" if logged else "claude login not found",
             None if logged else "run `claude` once and log in (or set ANTHROPIC_API_KEY)", hard=False)
     else:
