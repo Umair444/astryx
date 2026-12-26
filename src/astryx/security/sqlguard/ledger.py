@@ -3,6 +3,7 @@
 
     venv/bin/python -m astryx.security.sqlguard.ledger seed <trace_dir>     # ONE-TIME seed, from a clean run's report
     venv/bin/python -m astryx.security.sqlguard.ledger admit <trace_dir> <site> '<reason>'   # the ONLY growth path
+    venv/bin/python -m astryx.security.sqlguard.ledger baseline <trace_dir>   # ONCE: freeze what was never exercised at this commit
     venv/bin/python -m astryx.security.sqlguard.ledger shrink <trace_dir>   # settle R-STALE: drop, or re-key a moved site
 
 Every site below RESPONSIVE in the seed run becomes a row: its debt rung (UNEXECUTED / EXECUTED / FIXTURE-DDL)
@@ -30,6 +31,7 @@ from pathlib import Path
 from astryx.security.sqlguard import evidence, judge
 from astryx.security.sqlguard import privacy
 from astryx.security.sqlguard.privacy import ledger_key, text_key
+from astryx.security.sqlguard.touched import fingerprint
 
 REPO = judge.REPO
 LEDGER = REPO / "src" / "astryx" / "security" / "sqlguard" / "ledger.json"
@@ -166,15 +168,45 @@ def admit(trace_dir: str, site: str, reason: str, path: Path = None) -> str:
         raise SystemExit("refusing: that site is RESPONSIVE, so there is no debt to admit")
     doc = json.loads(path.read_text())
     lk = ledger_key(key)
-    if lk in doc["rows"]:
-        raise SystemExit("refusing: already listed")
+    fn = fingerprint(key)
+    if lk in doc["rows"] and doc["rows"][lk].get("fn") in (None, fn):
+        raise SystemExit("refusing: already listed")            # listed and its function changed (R-TOUCHED): admitted anew
     doc["rows"][lk] = {"debt": "NOT-SEARCHED-AT-ADMIT" if rung == "NOT SEARCHED" else rung, "reason": reason,
-                       "admitted": datetime.date.today().isoformat(), "tk": text_key(key)}
+                       "admitted": datetime.date.today().isoformat(), "tk": text_key(key), "fn": fn}
     doc.setdefault("header", {})["debt_rows"] = len(doc["rows"])
     if rep.get("covering", {}).get(key):
         doc.setdefault("covering", {})[lk] = rep["covering"][key]
     path.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
     return lk
+
+
+def baseline(trace_dir: str, path: Path = None) -> int:
+    """ONCE: list every site this run saw below RESPONSIVE, as the debt of this commit, and give every row its function's
+    digest. From then on a row only leaves (shrink), and a new one is `admit`'s, with a reason: a second baseline would be
+    a way to take in new debt unseen, so it is refused (abstractor-1 80625 (a)). A NOT SEARCHED site is not listed: nobody
+    looked, and its own clock (R-CLOCK) says so. Returns the rows added."""
+    path = path or LEDGER
+    was = json.loads(path.read_text())["header"].get("baseline")
+    if was:
+        raise SystemExit(f"refusing: the baseline is {was['commit'][:10]} ({was['date']}); a new site is admitted, with a reason")
+    shrink(trace_dir, path)                       # its own refusals first: a run at this tuple, searched, privacy answered
+    rep, doc = _report(trace_dir), json.loads(path.read_text())
+    rows, n = doc["rows"], 0
+    for key, s in rep["sites"].items():
+        lk = ledger_key(key)
+        if lk not in rows and s["rung"] not in ("RESPONSIVE", "NOT SEARCHED"):
+            rows[lk] = {"debt": s["rung"], "reason": "seed", "tk": text_key(key)}
+            if rep.get("covering", {}).get(key):
+                doc.setdefault("covering", {})[lk] = rep["covering"][key]
+            n += 1
+        if lk in rows:
+            rows[lk]["fn"] = fingerprint(key)
+    if privacy.ERRORS:
+        raise SystemExit(f"refusing: privacy classification failed ({len(privacy.ERRORS)})")
+    doc["header"] |= {"debt_rows": len(rows), "baseline": {"commit": rep["stamp"]["commit"], "rows": len(rows),
+                                                            "date": datetime.date.today().isoformat()}}
+    path.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+    return n
 
 
 def shrink(trace_dir: str, path: Path = None) -> tuple:
@@ -233,6 +265,8 @@ if __name__ == "__main__":
         gone, moved = shrink(sys.argv[2])
         print(f"shrank {len(gone)} row(s), re-keyed {len(moved)}" + "".join(f"\n  - {g}" for g in gone)
               + "".join(f"\n  ~ {m}" for m in moved))
+    elif len(sys.argv) == 3 and sys.argv[1] == "baseline":
+        print(f"baseline: {baseline(sys.argv[2])} site(s) listed")
     elif len(sys.argv) == 5 and sys.argv[1] == "admit":
         print(f"admitted {admit(sys.argv[2], sys.argv[3], sys.argv[4])}")
     else:

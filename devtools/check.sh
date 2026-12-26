@@ -296,6 +296,7 @@ run "sqlguard site forms: a bare verb is no statement, every caller names its fo
 # a3 night-review 10-09: a range that re-texts a LISTED SQL literal without moving its ledger row is RED before
 # merge, statically (plan-4918 was backed out twice for exactly that). Hermetic, ~2s. Reviewers run the tool:
 #   venv/bin/python -m astryx.security.sqlguard.rekey <base> <head>
+run "sqlguard touched: a listed site is excused only while its function is the code that was listed; the list is frozen once" "$PY" tests/test_sqlguard_touched.py
 run "sqlguard rekey: a re-texted listed literal needs its ledger move" "$PY" tests/test_sqlguard_rekey.py
 # plan-11908 D1-D3. Mutants: tests/mutants_sqlguard_seal.py (a3, 13 caught).
 run "sqlguard seal: a grade is judged from sealed evidence, and every reader reads that seal" "$PY" tests/test_sqlguard_seal.py
@@ -304,7 +305,7 @@ run "sqlguard seen: enforce is read-only on the seen-set clocks unless it is the
 # plan-11908 D6: the land judge (hermetic half; the f46eb3e5 replay needs the fixture DB).
 # Mutants: tests/mutants_sqlguard_landjudge.py.
 run "sqlguard land judge: a range that adds SQL sites is graded before it pushes" "$PY" tests/test_sqlguard_landjudge.py
-run "sqlguard land judge replay: f46eb3e5 without its D4 arms is refused, with them it passes" "$PY" tests/test_sqlguard_landjudge_replay.py
+run "sqlguard land judge, whole: a range on today's tree is refused without its arm and passes with it" "$PY" tests/test_sqlguard_landjudge_e2e.py
 # seed #56874 / a3 #56878: a hashed absent row's R-STALE says its own admitted date and reason, every path-shaped
 # token masked when private. Hermetic. Mutants: tests/mutants_sqlguard_stale_reason.py.
 run "sqlguard stale reason: a hashed absent row names its ledger text, never a private path" "$PY" tests/test_sqlguard_stale_reason.py

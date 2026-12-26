@@ -392,7 +392,7 @@ class Life:
     async def remove(self, key: str) -> None:
         self.busy.add(key)
         try:
-            await tool("delete", key, timeout=300)
+            await tool("delete", key, timeout=300)          # not-sql: astryx-org's verb
             await self.db(_drop_row, key)
         finally:
             self.busy.discard(key)

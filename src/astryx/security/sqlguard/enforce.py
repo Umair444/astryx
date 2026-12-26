@@ -8,6 +8,8 @@ RED:
             then prints every run). EXCEPT EX3: a site capped at FIXTURE-DDL
             SOLELY because every covering gate belongs to a LISTED extractor still inside its window is REPORTED.
   R-STALE   a ledger row whose site climbed to RESPONSIVE, or no longer exists. This forces the shrink.
+  R-TOUCHED a listed site whose function's own lines changed since it was listed (touched.py), or a row with no such
+            digest once the ledger has a baseline: the list excuses old code, never edited code.
   R-BLIND   reverse agreement: runtime saw SQL the inventory doesn't know.
   R-CLOCK   a site NOT SEARCHED for more than NS_RUNS runs AND more than NS_DAYS days (per site, in
             sqlguard_seen).
@@ -46,6 +48,7 @@ from astryx.security.sqlguard import judge
 from astryx.security.sqlguard.fixture import live_dsn, run_id
 from astryx.security.sqlguard.privacy import handle, label, ledger_key, ignored, text_key
 from astryx.security.sqlguard.inventory import REPO
+from astryx.security.sqlguard.touched import fingerprint
 
 NS_RUNS, NS_DAYS = 7, 3                    # the per-site NOT SEARCHED clock (declared)
 LEAK_RUNS, LEAK_AGE = 3, datetime.timedelta(hours=1)
@@ -164,6 +167,9 @@ def enforce(trace_dir, ledger=None, dsn=None, rep=None, write_seen=False):
                            f"remove it from the list (shrink)")
             # else: a skipped or failed gate says nothing about absence (F-b), so leave it listed
 
+    base = ledger.get("header", {}).get("baseline")
+    if base:
+        report.append(f"{len(rows)} listed site(s) of {base['rows']} frozen at {base['commit'][:10]} ({base['date']}) and admitted since")
     ns_keys = []
     for key, s in rep["sites"].items():
         fn, _, text = key.partition("\x1f")
@@ -178,6 +184,10 @@ def enforce(trace_dir, ledger=None, dsn=None, rep=None, write_seen=False):
             continue
         if s["rung"] == "NOT SEARCHED":
             ns_keys.append(key)
+            continue
+        if row and (row.get("fn") or base) and row.get("fn") != fingerprint(key):
+            R(f"R-TOUCHED {ledger_key(key)}", f"R-TOUCHED {label(key)}: {s['rung']}, and its function changed since it was "
+                       f"listed. Make it RESPONSIVE, or admit it again: ledger admit <trace_dir> {handle(key)} '<reason>'")
             continue
         if row:
             if row.get("reason", "seed") != "seed":             # an ADMITTED row: its reason prints every run

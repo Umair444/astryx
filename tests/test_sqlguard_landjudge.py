@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Oracle for src/astryx/security/sqlguard/landjudge.py, the HERMETIC half (plan-11908 D6 + D7). No database: each arm
 builds a throwaway git repo with a SQL-bearing subject, so the trigger, the move rule and the verdict run for real.
-The replay of f46eb3e5 (the shipped case, which needs the fixture DB) is tests/test_sqlguard_landjudge_replay.py.
+The judge run whole, on a range built on today's tree, is tests/test_sqlguard_landjudge_e2e.py.
 
     venv/bin/python tests/test_sqlguard_landjudge.py
 

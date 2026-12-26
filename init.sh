@@ -851,11 +851,15 @@ _act_obskey() { echo "OBS_KEY=$(head -c 24 /dev/urandom | base64 | tr -dc 'a-zA-
 
 # https (scripts/https.sh): once an org is on https its plain ports are loopback-only, so a stopped Caddy is an org nobody
 # reaches. Doctor starts the container again (docker's own restart policy covers crashes and reboots; this covers a stop)
+# 0 on, 1 off, 2 the front's settings can't be read: "couldn't tell" is red, never "off" (abstractor-1 80698)
 _https_on() { local f="$PWD/.env"   # org-home: one org's checkout is its home; in a cog the front's settings are the cog's
-  [ ! -e "${ASTRYX_COG_REGISTRY:-/etc/astryx/cog.json}" ] || f=$(venv/bin/python src/astryx/orgs.py front-env) || return 1
+  [ ! -e "${ASTRYX_COG_REGISTRY:-/etc/astryx/cog.json}" ] || f=$(venv/bin/python src/astryx/orgs.py front-env) || return 2
   [ "$(sed -n 's/^ASTRYX_BIND=//p' "$f" 2>/dev/null | head -1)" = 127.0.0.1 ] && [ -f var/https/Caddyfile ]; }
-_chk_https() { ! _https_on || [ "$(docker inspect -f '{{.State.Running}}' astryx-caddy 2>/dev/null)" = true ]; }
-_act_https() { say "https: starting astryx-caddy again (the org's https front)"
+_chk_https() { local on=0; _https_on || on=$?
+  [ "$on" = 1 ] || { [ "$on" = 0 ] && [ "$(docker inspect -f '{{.State.Running}}' astryx-caddy 2>/dev/null)" = true ]; }; }
+_act_https() { local on=0; _https_on || on=$?
+  [ "$on" != 2 ] || { say "https: this host's front settings can't be read (said above): whether https is on is unknown"; return 1; }
+  say "https: starting astryx-caddy again (the org's https front)"
   docker start astryx-caddy >/dev/null 2>&1 || scripts/https.sh; }
 
 _chk_ident() { grep -q '^ASTRYX_ORG=' .env 2>/dev/null && grep -q '^ASTRYX_SECRET_KEY=' .env 2>/dev/null \
@@ -1551,7 +1555,7 @@ if [ "${1:-}" = "doctor" ]; then
       cmp -s "$GEN/$u" "units/$u" 2>/dev/null || stale="$stale $u"   # org-home: units/ is the CHECKOUT's render dir, every org's (scoped by _mine)
     done
     if diff <(echo "$gen_list") <(echo "$disk_list") >/dev/null 2>&1; then
-      [ -z "$stale" ] && ok "units/ ≡ generated set ($(echo "$gen_list" | grep -c .) units, no drift)"   # org-home: a message
+      [ -z "$stale" ] && ok "units/ ≡ generated set ($(echo "$gen_list" | grep -c .) units, no drift). That is units/, not what systemd has installed"   # org-home: a message
     else
       orphans=$(comm -23 <(echo "$disk_list") <(echo "$gen_list"))
       missing=$(comm -13 <(echo "$disk_list") <(echo "$gen_list"))

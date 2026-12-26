@@ -160,6 +160,14 @@ def unsafe_wrapper(db, t):
     db.go(" ".join(parts))
 
 
+def said_http(call, x):
+    call("DELETE", x)   # not-sql: an HTTP method
+
+
+def said_nothing(call, x):
+    call("DELETE", x)   # not-sql:
+
+
 def unsafe_but_star(cur, t):
     q = "DELETE "
     cur.execute("UPDATE " + t)
@@ -197,6 +205,8 @@ def d5_red(functions):
 red = d5_red(F)
 for n in ("unsafe_augassign", "unsafe_join", "unsafe_wrapper"):
     want(f"D {n}: a bare verb used as a value (no `*` row) → RED, named", f"fx.py::{n}" in red, str(red))
+want("D a line that says what the word is (# not-sql: why) is safe; the mark with no reason is not",
+     "fx.py::said_http" not in red and "fx.py::said_nothing" in red, str(red))
 want("D concat_resolved: a const verb in a `+` chain that resolves is that chain's site, not a lone flag (a4 #52387 (a))",
      "insert into t values (1)" in fn("concat_resolved")["sites"] and not fn("concat_resolved").get("bare_unsafe"),
      str(fn("concat_resolved")))

@@ -33,6 +33,7 @@ except ImportError:                       # a judge tree from before goal 10224 
 import ast
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -40,6 +41,7 @@ from astryx.security.sqlguard.normalize import is_bare_verb, is_site, is_write, 
 from astryx.paths import Checkouts  # noqa: E402
 
 REPO = Path(os.environ.get("ASTRYX_SQLGUARD_ROOT") or repo_root(__file__)).resolve()
+NOT_SQL = re.compile(r"#\s*not-sql:\s*\S")
 SKIP_DIRS = {"venv", ".venv", "node_modules", "homes", ".git", "__pycache__", "dist", "build"}
 # Top-level roots that hold no subject code, each with its reason. Unlike SKIP_DIRS they're DECLARED: printed on
 # every answer, and an unknown directory is still walked (so omission fails loud, as R-NEW). Code that ever RUNS
@@ -214,7 +216,8 @@ def _own_nodes(fn):
 
 
 def inventory_file(path: Path, rel: str):
-    tree = ast.parse(path.read_text(errors="replace"), filename=rel)
+    src = path.read_text(errors="replace")
+    tree, src_lines = ast.parse(src, filename=rel), src.splitlines()
     consts = _module_consts(tree, _imported_consts(tree, rel))
     aliases = _module_aliases(tree)
     # A module constant that LOOKS like SQL but still can't be resolved: a function referencing it is
@@ -257,7 +260,10 @@ def inventory_file(path: Path, rel: str):
         """plan-10107 D5 (a3 BC-1): a bare-verb literal is no longer a site, so it is SAFE to drop only where its USE
         can't be a composed query's head: a comparison operand; a member of a container that is the right side of
         `in`/`not in` or a `for`/comprehension iterable; a dict key or value. Classified by AST USE, never by a list
-        of execute-method names (a wrapper outside such a list would read as "no execute" and fail open)."""
+        of execute-method names (a wrapper outside such a list would read as "no execute" and fail open). Any other use
+        is safe only where its line SAYS what the word is, `# not-sql: an HTTP method`: written by whoever wrote it."""
+        if NOT_SQL.search(src_lines[n.lineno - 1]):
+            return True
         p = parent.get(id(n))
         if isinstance(p, ast.Compare) or isinstance(p, ast.Dict):
             return True

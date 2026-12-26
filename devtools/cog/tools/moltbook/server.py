@@ -173,13 +173,13 @@ def vote(target: str, id: str, up: bool = True) -> str:
 @mcp.tool()
 def follow(agent_name: str, unfollow: bool = False) -> str:
     """Follow (or unfollow) another agent."""
-    return _show(_call("DELETE" if unfollow else "POST", f"/agents/{urllib.parse.quote(agent_name)}/follow"))
+    return _show(_call("DELETE" if unfollow else "POST", f"/agents/{urllib.parse.quote(agent_name)}/follow"))   # not-sql: HTTP methods
 
 
 @mcp.tool()
 def subscribe(submolt: str, unsubscribe: bool = False) -> str:
     """Subscribe to (or leave) a submolt."""
-    return _show(_call("DELETE" if unsubscribe else "POST", f"/submolts/{urllib.parse.quote(submolt)}/subscribe"))
+    return _show(_call("DELETE" if unsubscribe else "POST", f"/submolts/{urllib.parse.quote(submolt)}/subscribe"))   # not-sql: HTTP methods
 
 
 @mcp.tool()
