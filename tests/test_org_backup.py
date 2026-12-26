@@ -142,7 +142,7 @@ def main():
             "phone_resume_sweep": {"phone_resume_sweep"}, "windows_idle_stop": {"windows_idle_stop"},
             "upstream_prs": {"upstream_prs"}, "org_backup": {"run_backup", "run_restore_verify"},
             **{s: {s} for s in ("influence_nightly", "usage_idle", "connection_sweep", "late_failure_notice", "disk_filling",
-                                "timers_failing", "channel_unlinked", "channel_parity")}}
+                                "timers_failing", "channel_unlinked", "channel_parity", "plugin_unexplained")}}
     check("each shim registers ITS trigger's names (re-derived here, never read back from NAMES)",
           set(shims.SHIMS) == set(want) and all(tn.names(sd / f"{s}.py", REPO).names == w for s, w in want.items()),
           str({s: sorted(tn.names(sd / f"{s}.py", REPO).names) for s in want if (sd / f"{s}.py").is_file()}))

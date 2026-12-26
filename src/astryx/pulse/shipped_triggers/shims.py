@@ -93,6 +93,11 @@ between a channel's platform and the wire, either way. To retire it:
 `trigger action=retire name=channel_parity` (a tombstone the pulse honours). Deleting this file does NOT retire it: init.sh would reinstall."""
 from astryx.pulse.shipped_triggers.channel_parity import channel_parity  # noqa: F401
 ''',
+    'plugin_unexplained': '''"""Live install of the shipped plugin watch (one writer: src/astryx/pulse/shipped_triggers/plugin_unexplained.py): names a plugin call
+nothing explains. To retire it:
+`trigger action=retire name=plugin_unexplained` (a tombstone the pulse honours). Deleting this file does NOT retire it: init.sh would reinstall."""
+from astryx.pulse.shipped_triggers.plugin_unexplained import plugin_unexplained  # noqa: F401
+''',
 }
 
 NAMES: dict[str, tuple[str, ...]] = {
@@ -111,6 +116,7 @@ NAMES: dict[str, tuple[str, ...]] = {
     'timers_failing': ('timers_failing',),
     'channel_unlinked': ('channel_unlinked',),
     'channel_parity': ('channel_parity',),
+    'plugin_unexplained': ('plugin_unexplained',),
 }
 
 
