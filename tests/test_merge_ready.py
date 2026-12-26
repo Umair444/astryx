@@ -781,6 +781,21 @@ check("standing non-empty → re-nags after RENAG_S", m.decide(s, S1, N1, now=t0
 s2 = {}
 m.decide(s2, [], N1, now=t0)
 check("notices alone do NOT re-nag", not m.decide(s2, [], N1, now=t0 + 10 * m.RENAG_S))
+s3, AB = {}, [("bad:1:a", "l"), ("bad:2:b", "l")]
+m.decide(s3, [], AB, now=t0)
+check("a notice that left is no news", not m.decide(s3, [], AB[:1], now=t0 + 60))
+check("... nor is it when it comes back", not m.decide(s3, [], AB, now=t0 + 120))
+check("... but one never shown speaks at once", m.decide(s3, [], AB[:1] + [("bad:3:c", "l")], now=t0 + 180))
+s4, D = {}, [("dis:c1", "l")]
+m.decide(s4, [], AB + D, now=t0)
+check("a disagreement that cleared is no news", not m.decide(s4, [], AB, now=t0 + 60))
+check("... but its return is: an instrument went blind again", m.decide(s4, [], AB + D, now=t0 + 120))
+m.decide(s4, [("blind", "l")], [], now=t0 + 180)
+check("a blind run judged no notice: none left, so none comes back", s4["present"] == ["bad:1:a", "bad:2:b", "dis:c1"]
+      and not m.flips(s4["present"], [k for k, _ in AB + D]))
+check("what flips is named by kind and id", m.flips(["bad:1:words", "dis:c1"], ["bad:1:words", "unres:9:words"])
+      == "notices +1: unres:9; -1: dis:c1" and m.flips(["a:1"], ["a:1"]) == "")
+check("a state from before 'present' starts from its own list", not m.decide({"standing": [], "notice": ["bad:1:a", "bad:2:b"]}, [], AB, now=t0))
 check("a changed set speaks at once", m.decide(s, S1 + [("passed:z", "l")], N1, now=t0 + m.RENAG_S + 2))
 check("lost state re-alarms (the loud side)", m.decide({}, S1, [], now=t0))
 check("all clear → silent", not m.decide({"standing": ["passed:x"]}, [], [], now=t0))
