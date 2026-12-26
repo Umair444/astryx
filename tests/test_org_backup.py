@@ -25,6 +25,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -107,6 +108,24 @@ def main():
     (homes["a"] / "backups" / "astryx-fx.dump").write_text("PGDMP")
     o3 = child(homes["a"], cog)
     check("a fresh dump in HOME/backups: no backup alarm", o3.get("backup") is None, str(o3))
+    (homes["a"] / "backups" / ".last-backup").write_text("INCOMPLETE 20260101T040000: local.md\n")
+    o5 = child(homes["a"], cog)
+    check("the last run said INCOMPLETE: the alarm says so and what is gone, and the next run is still launched",
+          (o5.get("backup") or "").startswith("[fxorg-a] the last org backup is INCOMPLETE") and "local.md" in o5["backup"]
+          and any(x["cmd"][-1].endswith("backup.sh") for x in o5["rec"]), str(o5))
+    dump, stamp = homes["a"] / "backups" / "astryx-fx.dump", homes["a"] / "backups" / ".last-backup"
+    ago = lambda p, h: os.utime(p, (time.time() - h * 3600,) * 2)       # noqa: E731
+    ago(dump, 50)
+    both = child(homes["a"], cog).get("backup") or ""
+    check("...and it never hides a STALE dump: both are said", "INCOMPLETE" in both and "org backup is STALE" in both, both)
+    ago(dump, 1)
+    stamp.write_text("RUNNING 20260101T040000\n")
+    check("a run still going is no alarm", child(homes["a"], cog).get("backup") is None)
+    ago(stamp, 20)
+    died = child(homes["a"], cog).get("backup") or ""
+    check("a run that never reached its verdict is said to have died", "never finished" in died and "STALE" not in died, died)
+    stamp.write_text("OK 20260101T040000\n")
+    check("...and OK is silent", child(homes["a"], cog).get("backup") is None)
     (homes["a"] / "backups" / "astryx-fx.dump").unlink()
     o4 = child(homes["b"], cog)
     check("org b, no dump of ITS own: its alarm names [fxorg-b] (a's HOME is not its)",

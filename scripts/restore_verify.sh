@@ -131,6 +131,16 @@ else
   fi
 fi
 
+# the plugins' own databases (a WhatsApp store): unpacked from the artifact and opened. Not their sessions: snapshot.py says why
+if [ -d plugins ] && [ -f "$state" ]; then   # org-home: relative to the org's HOME (cd above)
+  if psaid=$(PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}" "$ROOT/venv/bin/python" -m astryx.plugins.snapshot verify "$state" 2>&1); then
+    echo "  ✓ plugins: ${psaid:-none installed}"
+  else
+    echo "  ✗ plugins: $psaid" >&2
+    fail=1
+  fi
+fi
+
 # ---- the DISASTER path: an empty data dir, initdb's placeholder, the restored pgpass (#5497, seed #44479) ----------
 # Everything above restores into the LIVE cluster, where the role already holds its real password, so it cannot see the
 # seam an empty-data-dir restore has. scripts/restore_drill.sh rehearses that world on a throwaway server (docs/restore.md).

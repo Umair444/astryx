@@ -78,6 +78,7 @@ REGENERABLE = {
     "mcp/phone/upstream/node_modules/": "npm ci --ignore-scripts from the tracked package-lock.json "
                                         "(scripts/android_setup.sh install)",
     "mcp/manifest.local.json":       "mcp/scan.py writes it from the org's own servers",
+    ".env.lock":                      "config.py makes this empty lock file when it writes .env",
     "units/":                         "init.sh units() regenerates from runners.conf",
     "backups/":                       "the artifact itself — capturing it would recurse",
     "homes/":                         "spawn.sh regenerates .mcp.json/settings.json; "
@@ -114,6 +115,18 @@ def covered_by(path: str, captured: set) -> bool:
     return False
 
 
+def uncovered(path: str, captured: set, others) -> list[str]:
+    """What of an ignored path the backup misses. git names a whole ignored folder (infra/) where the backup may take one
+    file of it: such a folder is judged by what is in it, never waved through."""
+    p = path.rstrip("/")
+    if covered_by(p, captured) or is_regenerable(path) or others(p):
+        return []
+    if (REPO / p).is_dir() and any(c.startswith(p + "/") for c in captured):
+        return [x for c in sorted((REPO / p).iterdir())
+                for x in uncovered(f"{p}/{c.name}" + ("/" if c.is_dir() else ""), captured, others)]
+    return [path]
+
+
 def main():
     print("backup captures every gitignored INPUT (goal: the class, not the instance)\n")
 
@@ -144,7 +157,8 @@ def main():
     if worktrees:
         print(f"  REGENERABLE (another checkout of this repo, git's own): {worktrees}")
     inputs = [p for p in ignored if not is_regenerable(p) and p not in worktrees]
-    uncaptured = sorted(p for p in inputs if not covered_by(p, captured))
+    others = lambda p: co.holds_only_others(REPO / p)            # noqa: E731
+    uncaptured = sorted(x for p in inputs for x in uncovered(p, captured, others))
     check("every gitignored INPUT is in backup.sh's capture set",
           not uncaptured,
           "UNCAPTURED — authored state that no repo and no backup holds:\n        "
@@ -191,7 +205,7 @@ def main():
         except Exception as e:
             skip("the newest real artifact carries the inputs", f"unreadable: {type(e).__name__}")
             return verdict()
-        missing = sorted(p for p in inputs + must_rel if not covered_by(p, names))
+        missing = sorted({x for p in inputs for x in uncovered(p, names, others)} | {p for p in must_rel if not covered_by(p, names)})
         check(f"the newest artifact ({arts[-1].name}) carries every input",
               not missing, "missing from the tarball: " + ", ".join(missing))
 

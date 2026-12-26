@@ -4,7 +4,8 @@ A backup is a set of three in `backups/`, sharing a timestamp: `astryx-<ts>.dump
 `astryx-<ts>.state.tgz` (the gitignored estate the dump can't carry: `triggers/`, `memory/`, `~/.pgpass`, … — see
 `scripts/backup.sh`), and `astryx-<ts>.roles.sql` (the cluster's roles: `pg_dumpall --roles-only
 --no-role-passwords`, names and attributes, no password material). This is
-the path for an EMPTY server: a new disk, a lost data dir, a new host.
+the path for an EMPTY server: a new disk, a lost data dir, a new host. `backups/` is on the same disk as what it copies:
+for a new disk or a new host, these files must have been copied off this one first.
 
 ## Two seams: the role's password, and the roles themselves
 
@@ -28,6 +29,10 @@ exist`, while the rows still come back. Step 5 restores them first.
 2. **The estate.** Unpack the paired `.state.tgz`: its repo paths into the repo, its `$HOME`-relative members
    (`.pgpass`, `.claude/projects/*/memory`) into `$HOME`; `bash scripts/backup.sh --list-state` names which is which.
    Keep `~/.pgpass` at mode 0600 (libpq ignores a looser one).
+   **Plugins** come back switched off from the network: the copy holds no acceptance, so install each one's code again and
+   have the owner Review and Accept it. NEVER accept a restored plugin while the machine it came from still runs it: two
+   clients on one session can end the session. The weekly check proves its databases open; a WhatsApp link either still
+   holds or needs one scan of the QR.
 3. **Prove the seam is there:** `venv/bin/python -m astryx.security.pg_role_sync check` fails with "the server's verifier and
    the pgpass value disagree". (If it passes, the data dir wasn't empty; stop and look.)
 4. **The roles.** Apply the paired roles file, minus the bootstrap role's own CREATE (initdb already made it):

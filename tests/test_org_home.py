@@ -36,7 +36,10 @@ Exit 0 · 1 · 77 (no DB / no git).
 """
 import json
 import os
+import sqlite3
 import subprocess
+import tarfile
+import time
 import sys
 from pathlib import Path
 
@@ -275,6 +278,18 @@ def arms(fx):
                 f.write_text(f"old {o} {i}\n")
                 os.utime(f, (1577836800 + i, 1577836800 + i))
         olds[o] = {f.name: (f.stat().st_size, f.stat().st_mtime_ns) for f in bk.iterdir()}
+    # A has a plugin: running (its database open, with a row still in the -wal), accepted, with something it can fetch again
+    (A / "local.md").write_text("# the law of fixture org a\n")           # H5 took it away; an org without one is INCOMPLETE
+    pl = A / "plugins"
+    (pl / "zzfx" / "data" / "cache").mkdir(parents=True)
+    (pl / "zzfx" / "data" / "cache" / "big").write_text("x" * 2_000_000)
+    entry = {"id": "zzfx", "version": "1.0.0", "enabled": True, "accepted": {"pin": "p"}, "manifest": {"id": "zzfx"}}
+    (pl / "installed.json").write_text(json.dumps({"plugins": [entry], "home": ""}))
+    (pl / "zzfx" / "secrets.json").write_text('{"token": "fx-token"}')
+    pdb = sqlite3.connect(pl / "zzfx" / "data" / "store.db", isolation_level=None)
+    pdb.execute("PRAGMA journal_mode=WAL")
+    pdb.execute("CREATE TABLE m (t)")
+    pdb.execute("INSERT INTO m VALUES ('kept')")
     userhome = fx.t / "userhome"          # the backup tars $HOME's agent memory: never the real user's, here
     userhome.mkdir()
     r = subprocess.run(["bash", str(co / "scripts" / "backup.sh"), "3"], cwd="/", capture_output=True, text=True,
@@ -302,6 +317,48 @@ def arms(fx):
     check("B's dumps are untouched (every name, size and mtime)", now_b == olds["b"],
           f"{len(now_b)} vs {len(olds['b'])}")
     check("the checkout gets no backups/ (it holds no org's state)", not (co / "backups").exists())
+    art = next(f for f in bka.glob("astryx-*.state.tgz") if not f.name.startswith("astryx-2020"))
+    check("what it wrote is 0600, and it leaves no staging folder", not [f.name for f in bka.iterdir()
+          if not f.name.startswith("astryx-2020") and (f.stat().st_mode & 0o077 or f.name.startswith(".stage"))],
+          str(sorted(f.name for f in bka.iterdir())))
+    check("the stamp says OK, and the output that it is on this disk only", (bka / ".last-backup").read_text().startswith("OK ")
+          and "THIS DISK ONLY" in r.stdout, r.stdout[-300:])
+    check("the plugin's cache is left out aloud", "zzfx: data/cache not kept (2 MB" in r.stdout, r.stdout[-400:])
+    with tarfile.open(art) as t:
+        names = set(t.getnames())
+        t.extract("plugins/zzfx/data/store.db", fx.t / "back", filter="data")
+        kept = json.load(t.extractfile("plugins/installed.json"))["plugins"][0]
+    check("A's plugin rides in the state artifact: its entry, secrets and data", {"plugins/installed.json", "plugins/zzfx/secrets.json",
+          "plugins/zzfx/data/store.db"} <= names and not [n for n in names if "cache" in n or n.endswith("-wal")], str(sorted(names)))
+    back = sqlite3.connect(fx.t / "back" / "plugins" / "zzfx" / "data" / "store.db")
+    held = back.execute("SELECT name FROM sqlite_master").fetchall() and back.execute("SELECT t FROM m").fetchall()
+    check("...the row its running database still held in the -wal is in the copy", held == [("kept",)], str(held))
+    check("...and the copy carries no acceptance: restored, it has no network until the owner accepts it", "accepted" not in kept, str(kept))
+
+    def run():
+        time.sleep(1.1)                   # the artifacts are named by the second
+        return subprocess.run(["bash", str(co / "scripts" / "backup.sh"), "9"], cwd="/", capture_output=True, text=True,
+                              timeout=300, env=fx.env(ASTRYX_HOME=str(A), HOME=str(userhome), BACKUP_DB_WAIT_S="0",
+                                                      PATH=f"{shim}:{os.environ.get('PATH', '/usr/bin:/bin')}"))
+    (A / "local.md").rename(A / "local.md.off")
+    (pl / "zzfx" / "data" / "torn.db").write_bytes(b"SQLite format 3\0" + b"\1" * 5000)
+    n = len(list(bka.glob("astryx-*.dump")))
+    r = run()
+    said = (bka / ".last-backup").read_text()
+    check("a source every org has is gone, and a plugin's file can't be read: INCOMPLETE, naming both, non-zero; the rest is "
+          "still published", r.returncode == 3 and said.startswith("INCOMPLETE ") and "local.md" in said
+          and "plugins/zzfx/data/torn.db" in said and len(list(bka.glob("astryx-*.dump"))) == n + 1, f"rc {r.returncode} {said}")
+    (A / "local.md.off").rename(A / "local.md")
+    (shim / "pg_dump").rename(shim / "pg_dump.off")
+    (shim / "pg_dump").write_text('#!/bin/sh\n[ "$1" = --version ] && { echo "pg_dump (PostgreSQL) 99"; exit 0; }\nexit 1\n')
+    (shim / "pg_dump").chmod(0o755)
+    r = run()
+    check("a run that dies on the way leaves RUNNING, never the verdict before it", r.returncode not in (0, 3)
+          and (bka / ".last-backup").read_text().startswith("RUNNING "), f"rc {r.returncode} {(bka / '.last-backup').read_text()}")
+    (shim / "pg_dump.off").rename(shim / "pg_dump")
+    (pl / "zzfx" / "data" / "torn.db").unlink()
+    run()
+    pdb.close()
 
     print("\nH10 RESTORE-VERIFY IS THE ORG'S (scripts/restore_verify.sh for org A)")
     rlog = fx.t / "pg.calls"

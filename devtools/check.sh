@@ -1261,6 +1261,7 @@ run "plugins: the owner's page (only the owner signed in decides, never the mach
 run "plugins: install (off and not accepted; a process from outside refused; a link out refused; review containers have no network; a git pin is where it came from)" "$PY" tests/test_plugin_install.py
 run "plugins: the agent's door over stdio (only granted, accepted, on; read-only answers as data; an effect waits for the owner, then the SAME call runs once; a stranger lists nothing)" "$PY" tests/test_plugin_agent_door.py
 run "plugins: cards step 1 (a card-less plugin pins as before; card pages bounded and exact, unreadable fails closed; an unserved page fails the pin; an agent's card call is recorded)" "$PY" tests/test_plugin_cards.py
+run "plugins: the backup keeps each one's data (a running database whole, no link followed, no acceptance), and proves it opens" "$PY" tests/test_plugin_snapshot.py
 run "plugins: the reconciler (every ledger row says what let it run; plugin_unexplained is empty after every legitimate call and shows every forged one)" "$PY" tests/test_plugin_reconcile.py
 if "$PY" -c 'import av' 2>/dev/null; then
   run "media in-process decode"        "$PY" src/astryx/core/media_probe.py

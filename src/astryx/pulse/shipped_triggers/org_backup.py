@@ -32,6 +32,7 @@ from astryx import trigger
 
 REPO = repo_root(__file__)
 RENAG_H = 24
+RUN_MAX_H = 3                         # a backup takes minutes; one RUNNING longer is dead
 
 
 def _estate() -> Path:
@@ -73,6 +74,21 @@ def _newest_dump_age_h(estate: Path) -> float | None:
     return min(ages) if ages else None
 
 
+def _last(estate: Path) -> str | None:
+    """What is wrong with the last backup, by its own stamp (backup.sh), or None: it was INCOMPLETE, or it is still RUNNING
+    past any run's length, so it died."""
+    p = estate / "backups" / ".last-backup"
+    try:
+        said, age = p.read_text().strip()[:500], _age_h(p) or 0
+    except OSError:
+        return None
+    if said.startswith("INCOMPLETE"):
+        return f"the last org backup is {said}. The rest of it is good; find why these are gone."
+    if said.startswith("RUNNING") and age > RUN_MAX_H:
+        return f"the last org backup never finished ({said}): read var/runners/backup.log."
+    return None
+
+
 def _stale(ctx, key: str, artifact_age_h: float | None, max_age_h: float, what: str) -> str | None:
     """Standing-condition alarm: re-nags every RENAG_H while stale, re-arms on recovery."""
     if artifact_age_h is not None and artifact_age_h <= max_age_h:
@@ -91,8 +107,10 @@ def _stale(ctx, key: str, artifact_age_h: float | None, max_age_h: float, what: 
                            "detached); artifact-staleness alarm at 48h, naming the org")
 def run_backup(ctx):
     est = _estate()
+    last = _last(est)                              # read before the launch: what the previous run said
     _launch(est, "backup", "backup.sh")
-    return _stale(ctx, "backup_nag", _newest_dump_age_h(est), 48, f"[{_org(est)}] org backup is STALE")
+    stale = _stale(ctx, "backup_nag", _newest_dump_age_h(est), 48, f"[{_org(est)}] org backup is STALE")
+    return "\n".join(x for x in (last and f"[{_org(est)}] {last}", stale) if x) or None      # both: neither hides the other
 
 
 @trigger("0 3 * * 0", note="weekly restore-verify of THIS org's newest dump into a scratch database named for its "
