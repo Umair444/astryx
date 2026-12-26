@@ -268,7 +268,7 @@ def test_unknown_recipient_render_never_says_restart():
     assert "DEAF RECIPIENT" not in out and "kill-session" not in out, out
 
 
-def _run_with_roster(roster, sender="seed", to="abstractor-3", to_org="local", cands=()):
+def _run_with_roster(roster, sender="seed", to="abstractor-3", to_org="local", cands=(), off=()):
     """The real entrypoint on one 30h-pending row, with BOTH roster derivations forced to `roster`. `cands` =
     rows the later-rows query returns ({stuck, cand, resend}); every other query gets the stuck row."""
     import types
@@ -277,14 +277,21 @@ def _run_with_roster(roster, sender="seed", to="abstractor-3", to_org="local", c
     rows = [{"id": 901, "ts": _dt.now(_tz.utc) - _td(hours=30), "to_agent": to,
              "to_org": to_org, "status": "pending", "from_agent": sender, "external_handle": to_org != "local",
              "bridge_delivered": False, "awaiting_peer_pickup": False, "last_pickup": None}]
-    real_t, real_r = ch.roster_of_type, ch.roster
+    real_t, real_r, real_on = ch.roster_of_type, ch.roster, ch.is_on
+    ch.is_on = lambda n, *a, **k: n not in off
     ch.roster_of_type = lambda kind, *a, **k: list(roster)
     ch.roster = lambda *a, **k: list(roster)
     try:
         return _MOD["outbound_stuck"](types.SimpleNamespace(
             state={}, sql=lambda q, p=(): [] if "AS copy" in q else list(cands) if "AS cand" in q else rows)) or ""
     finally:
-        ch.roster_of_type, ch.roster = real_t, real_r
+        ch.roster_of_type, ch.roster, ch.is_on = real_t, real_r, real_on
+
+
+def test_a_row_to_an_agent_who_is_off_waits_and_is_no_fault():
+    """Switched off on purpose: the remedy "restart the recipient" would undo the owner's word (12-26)."""
+    assert _run_with_roster(["seed", "abstractor-3"], off=("abstractor-3",)) == ""
+    assert "DEAF" in _run_with_roster(["seed", "abstractor-3"], off=("seed",)), "one who is on is still deaf"
 
 
 def test_empty_roster_is_unread_so_a_real_resident_stays_deaf():
