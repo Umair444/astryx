@@ -124,7 +124,7 @@ def main():
             r = subprocess.run(["bash", "init.sh", "units"], cwd=co, capture_output=True, text=True, timeout=180,
                                env={**e, "UNITS_DIR": str(units)})
             if r.returncode:
-                check(f"setup: {who}'s units render into units/", False, r.stderr[-300:])
+                check(f"setup: {who}'s units render into units/", False, f"rc {r.returncode} {(r.stdout + r.stderr)[-500:]}")
                 return 1
         names = sorted(p.name for p in units.iterdir())
         foreign = [n for n in names if "@" in n] + [n for n in ("astryx-gateway.service", "astryx-observatory.service")
@@ -218,8 +218,9 @@ def main():
         (co / "backups").mkdir(exist_ok=True)
         (co / "backups" / "astryx-fxprim.dump").write_text("")
         (co / "backups" / ".last-restore-ok").write_text("FAILED 2026-10-20\n")
-        route = json.dumps([{"agent": "fxnobody", "enabled": True}])
-        (co / "bridges" / "routes-discord.json").write_text(route)   # the checkout's channel: not the other org's
+        kept_env = (co / ".env").read_text() if (co / ".env").exists() else None
+        with open(co / ".env", "a") as f:                       # the checkout's channel: not the other org's
+            f.write("DISCORD_BOT_TOKEN=fx-checkout\n")
         aenv = (A / ".env").read_text()
         (A / ".env").write_text(aenv + "ASTRYX_DOCKER_HOST_IP=10.250.250.250\n")
         subprocess.run(["tmux", "-L", osock, "kill-session", "-t", "=ax-seed"], capture_output=True)
@@ -245,15 +246,14 @@ def main():
             check("...and no file of the primary's nor the cog's is named its orphan", not named, str(named))
             check("its server: only the primary's ax-seed lives, so its seed is NOT resident",
                   "seed not resident" in out and "seed resident alive" not in out)
-            check("its routes: the checkout's route to an unknown agent is not its", "UNKNOWN agents" not in out)
             check("its dep groups: the checkout's discord channel adds none", "discord" not in deps_line(out),
                   deps_line(out))
             check("its .env's ASTRYX_DOCKER_HOST_IP is the docker host address", "10.250.250.250" in out)
             (A / "local.md").rename(A / "local.md.fxoff")
             (A / "backups").mkdir(exist_ok=True)
             (A / "backups" / "astryx-fxother.dump").write_text("")
-            (A / "bridges").mkdir(exist_ok=True)
-            (A / "bridges" / "routes-discord.json").write_text(route)
+            with open(A / ".env", "a") as f:
+                f.write("DISCORD_BOT_TOKEN=fx-own\n")
             subprocess.run(["tmux", "-L", osock, "new-session", "-d", "-s", "ax-seed", "sleep 600"], capture_output=True)
             rc, out, err = doctor(env(ASTRYX_HOME=str(A)))
             check("positive control: its local.md gone, 'local.md missing' (the checkout's is present)",
@@ -262,12 +262,11 @@ def main():
             check("...its seed alive on ITS server: 'seed resident alive'", "seed resident alive" in out)
             check("...its dump never restore-verified (the checkout's FAILED stamp is not its)",
                   "never restore-verified" in out and "restore-verify FAILED" not in out)
-            check("...its own route to an unknown agent IS named", "UNKNOWN agents" in out)
             check("...and its own discord channel adds the group", "discord" in deps_line(out), deps_line(out))
         finally:
             (A / ".env").write_text(aenv)
             shutil.rmtree(A / "bridges", ignore_errors=True)
-            (co / "bridges" / "routes-discord.json").unlink(missing_ok=True)
+            (co / ".env").unlink() if kept_env is None else (co / ".env").write_text(kept_env)
             if (A / "local.md.fxoff").exists():
                 (A / "local.md.fxoff").rename(A / "local.md")
             shutil.rmtree(A / "backups", ignore_errors=True)

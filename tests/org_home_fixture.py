@@ -122,7 +122,8 @@ class OrgHomes:
             hostpart = parts.get("host", "127.0.0.1") + (f":{parts['port']}" if parts.get("port") else "")
             self.dsn[o] = f"postgresql://{parts['user']}@{hostpart}/{db}"
             (h / ".env").write_text(f"ASTRYX_DSN={self.dsn[o]}\nPEOPLE_SALT=salt-{o}\nASTRYX_ORG=fxorg-{o}\n"
-                                    f"WA_CLI=echo wa-{o}\n")
+                                    f"WA_CLI=echo wa-{o}\nASTRYX_ORG_BUDGET_TOKENS=1000000\n"            # no budget, or no login of
+                                    f"CLAUDE_CODE_OAUTH_TOKEN=fx-login-{o}\n")            # its own: no one runs
             if o in self.local_md:
                 (h / "local.md").write_text(f"# the law of fixture org {o}\nonly org {o} is bound by this.\n")
             (h / "agents").mkdir()

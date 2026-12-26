@@ -196,7 +196,7 @@ if __name__ == "__main__":       # shell's door to the table: `python -m astryx.
     from astryx import config, paths
     ap = argparse.ArgumentParser(prog="astryx.core.channels")
     ap.add_argument("cmd", choices=["wired", "plugins"])
-    ap.add_argument("--env", default=str(paths.estate(__file__) / ".env"))
+    ap.add_argument("--env", help="the .env to read (default: this org's)")
     a = ap.parse_args()
-    print("\n".join(wired(config.read_env(a.env)) if a.cmd == "wired" else [c.name for c in plugins()]))
+    print("\n".join(wired(config.read_env(a.env or paths.estate(__file__) / ".env")) if a.cmd == "wired" else [c.name for c in plugins()]))
     sys.exit(0)

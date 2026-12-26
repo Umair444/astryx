@@ -241,7 +241,7 @@ def arms(fx):
 
     print("\nH8 ONE ORG:")
     one = fx.t / "one.json"
-    one.write_text(json.dumps({"orgs": {"fxa": {"home": str(A), "db": fx.db["a"]}}}))
+    one.write_text(json.dumps({"orgs": {"fxa": {"home": str(co), "db": fx.db["a"], "primary": True}}}))   # the checkout's own
     for label, regpath in (("no registry file", fx.t / "absent.json"), ("a ONE-entry registry", one)):
         r = py(fx, "from astryx import orgs\nprint('MULTI', orgs.multi())\n" + HOME_PROBE,
                fx.env(ASTRYX_COG_REGISTRY=str(regpath)), str(co))
@@ -300,7 +300,8 @@ def arms(fx):
     print("\nH10 RESTORE-VERIFY IS THE ORG'S (scripts/restore_verify.sh for org A)")
     rlog = fx.t / "pg.calls"
     for name, body in (("psql", f'printf "%s\\n" "$*" >> {str(rlog)!r}; case "$*" in *count*) echo 5 ;; esac; exit 0'),
-                       ("pg_restore", f'printf "pg_restore %s\\n" "$*" >> {str(rlog)!r}; exit 0'),
+                       ("pg_restore", f'printf "pg_restore %s\\n" "$*" >> {str(rlog)!r}; '
+                                     'case "$*" in --version) echo "pg_restore (PostgreSQL) 99.0" ;; esac; exit 0'),
                        ("docker", "exit 1")):
         (shim / name).write_text(f"#!/bin/sh\n{body}\n")
         (shim / name).chmod(0o755)

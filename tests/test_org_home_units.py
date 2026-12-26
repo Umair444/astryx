@@ -139,8 +139,8 @@ def main():
         (co / "units_fx.sh").write_text("die() { echo \"$*\" >&2; exit 1; }\n_docker_host_ip() { echo 172.17.0.1; }\n"
                                         + block + "\nUNITS_DIR=\"$1\" units\necho \"UED=[$UNITS_EXPECT_DISABLED]\"\n")
         # B carries a chat route (a port-binding unit it would get) and a runner (a per-org port-free one)
-        (B / "bridges").mkdir(exist_ok=True)
-        (B / "bridges" / "routes-whatsapp.json").write_text("{}\n")
+        with open(B / ".env", "a") as f:                    # wired: the bridge's secret is in its .env
+            f.write("WA_WEBHOOK_SECRET=fx-hook\n")
         (B / "sensors" / "fxagent").mkdir(parents=True, exist_ok=True)   # a sensor: senses' presence signal
         (B / "sensors" / "fxagent" / "fxsense.py").write_text("def read():\n    return {}\n")
         # a growbot grant with a REMOTE body: the unit is written and declared installed-but-NOT-enabled, by its FILE name
@@ -235,8 +235,8 @@ def main():
         se = bf.get(f"astryx-senses@{ob}.service", b"").decode()
         check(f"senses@B's description names B's port :{pb['astryx-senses']}", f":{pb['astryx-senses']})" in se, se[:200])
         pa = fx.ports["a"]
-        (A / "bridges").mkdir(exist_ok=True)
-        (A / "bridges" / "routes-whatsapp.json").write_text("{}\n")
+        env_a = (A / ".env").read_text()
+        (A / ".env").write_text(env_a + "WA_WEBHOOK_SECRET=fx-hook\n")
         both2 = fx.t / "u_ab2"
         ra, rb = render(fx.env(ASTRYX_HOME=str(A)), both2), render(fx.env(ASTRYX_HOME=str(B)), both2)
         ab2 = files(both2)
@@ -245,7 +245,7 @@ def main():
         check("one directory: A's whatsapp on A's port, B's on B's, never one port",
               f"--port {pa['astryx-whatsapp']}\n" in wa_a and f"--port {pb['astryx-whatsapp']}\n" in wa_b,
               (wa_a[-120:] + " | " + wa_b[-120:] + (ra.stderr + rb.stderr)[-200:]))
-        (A / "bridges" / "routes-whatsapp.json").unlink()
+        (A / ".env").write_text(env_a)
         # B's entry without its whatsapp port: B wants whatsapp (its routes), so units() REFUSES
         reg = json.loads(fx.reg.read_text())
         reg["orgs"][ob]["ports"].pop("astryx-whatsapp")
