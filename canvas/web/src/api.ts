@@ -37,7 +37,7 @@ export const del = <T>(p: string) => call<T>('DELETE', p)
 /* ONE SIGN-IN with the workspace (owner 11-17: canvas "require obs key seperately"; "should seem like a part of whole
    astryx"): the workspace keeps the owner key in this origin's storage (observatory/web/src/api.ts obsKey, 'obs_key');
    canvas is served on the same origin, so a page that has it signs in with it instead of asking again. Painted pages
-   can't read it: they render in the opaque-origin sandbox (CanvasView SANDBOX: no allow-same-origin). Signing out of
+   can't read it: they render in an opaque-origin sandbox (CanvasView SANDBOX). Signing out of
    canvas holds it off for this tab. */
 const SIGNED_OUT = 'cv.signedout'
 export function workspaceKey(): string {

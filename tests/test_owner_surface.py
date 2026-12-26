@@ -316,6 +316,9 @@ EXPECTED_SITES = sorted([
     ("observatory/api/federation.py", "_audit"),     # cog-rebuild P4: the owner's introduce/trust act, told to seed
     ("observatory/api/plugins.py", "_card_call"),    # plan-12922 §8b: a card's effect that ran or waits, told to its agent
     ("observatory/api/plugins.py", "_decide"),       # plan-12922: the owner's verdict on an agent's approval, told to it
+    ("observatory/api/main.py", "wire_connection_end"),   # the owner ends a connection: its agent is told
+    ("observatory/api/main.py", "go"),               # my_channel_link/_confirm: a person joins their own account (core/connect)
+    ("observatory/api/mind.py", "go"),               # mind_tick: the owner runs the mind's tick, which wakes an agent
 ])
 
 # ── G3 ───────────────────────────────────────────────────────────────────────────────────────────────────────────

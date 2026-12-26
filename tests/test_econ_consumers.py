@@ -79,6 +79,8 @@ MANIFEST = {
     "src/astryx/influence/shell.py": {"type": "reporter",
                                       "rest": "tool_call coverage = econ's tool_gdp coverage; under 50% the kind weighs 0",
                                       "stage": "goal 11324 S2: econ's ledger reader feeds the influence graph's tool kind"},
+    "src/astryx/econ/system.py": {"type": "reporter", "rest": "the mirror's value or {}; a view, nothing acts on it",
+                                  "stage": "the observatory's Economy page (owner 11-15)"},
     "triggers/steward/econ_rollup.py": {"type": "writer", "rest": "archives what compute() returns",
                                         "stage": "runs the authority, detached (`-m astryx.econ.econ`, 10-10)"},
     "triggers/steward/market_decay.py": {"type": "detector", "rest": "reports rent, no retire verb",
@@ -115,6 +117,7 @@ def derive_identifiers(econ_src: str, schema_src: str):
         for r in ast.walk(f):
             if isinstance(r, ast.Return) and isinstance(r.value, ast.Dict):
                 keys |= {k.value for k in r.value.keys if isinstance(k, ast.Constant)}
+    keys -= {"version"}                       # the row's stamp, not a value; every plugin and package has one too
     cols = set()
     for t in ("goals", "econ"):
         m = re.search(rf"CREATE TABLE IF NOT EXISTS {t} \((.*?)\n\);", schema_src, re.S)

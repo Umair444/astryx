@@ -223,7 +223,6 @@ try:
     (home / "agents" / "plain.md").write_text("# plain\nGrants: gmail\n")
     (home / "agents" / "peer.md").write_text("# peer\n")
     (home / "bridges").mkdir()
-    (home / "bridges" / "routes-whatsapp.json").write_text(json.dumps([ROUTE]))
     write_env(True)
 
     print("H0. the door the staged server runs is the fixture's:")
@@ -236,6 +235,9 @@ try:
         raise SystemExit(1)
 
     db = psycopg.connect(FX["dsn"], autocommit=True, connect_timeout=5)
+    db.execute("INSERT INTO route (channel, chat, agent, purpose, rule, opened_by) VALUES ('whatsapp', %s, %s, 'standing', "
+               "%s::jsonb, 'owner')", (ROUTE["chat"], ROUTE["agent"],
+                                       json.dumps({k: v for k, v in ROUTE.items() if k not in ("chat", "agent")})))
 
     def nrows() -> int:
         return db.execute("SELECT count(*) FROM messages").fetchone()[0]

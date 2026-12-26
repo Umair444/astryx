@@ -77,6 +77,7 @@ REGENERABLE = {
     "canvas/web/tsconfig.tsbuildinfo": "tsc build artifact",
     "mcp/phone/upstream/node_modules/": "npm ci --ignore-scripts from the tracked package-lock.json "
                                         "(scripts/android_setup.sh install)",
+    "mcp/manifest.local.json":       "mcp/scan.py writes it from the org's own servers",
     "units/":                         "init.sh units() regenerates from runners.conf",
     "backups/":                       "the artifact itself — capturing it would recurse",
     "homes/":                         "spawn.sh regenerates .mcp.json/settings.json; "

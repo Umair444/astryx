@@ -305,8 +305,9 @@ _TAIL = r'''
 import json, os, ntpath
 q = ARGS["path"]
 # checked as TEXT before anything touches it: realpath opens its path on Windows, and a UNC path (\\host\share) would
-# make the box authenticate to that host first (medic 14956). Relative, no drive, no '..' segment, or nothing
-bad = (not q or ntpath.isabs(q) or ntpath.splitdrive(q)[0] or q.startswith(("\\\\", "//"))
+# make the box authenticate to that host first (medic 14956). Relative, no drive, no leading slash (since Python 3.13
+# isabs says a rooted \Windows isn't absolute), no '..' segment, or nothing
+bad = (not q or ntpath.isabs(q) or ntpath.splitdrive(q)[0] or q.startswith(("\\", "/"))
        or any(s in (".", "..") for s in q.replace("/", "\\").split("\\")))
 root = os.path.realpath(ARGS["root"]) if not bad else ""
 p = os.path.realpath(os.path.join(root, q)) if not bad else ""

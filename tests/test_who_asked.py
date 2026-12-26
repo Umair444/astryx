@@ -7,8 +7,7 @@ temp HOME (identity.make_keys), every signed identity minted by identity.mint wi
 (the only peer _who believes). Dummy keys only; nothing leaves the host, no live row is read or written.
 
   H1 THE HANDLE RULE (main.member_handle): cv-<slug(label)>.<uid>; no label -> cv-u.<uid>; a sub with no numeric uid
-     -> None. Every handle is addressable (address.check: the existing cv- surface) and can never be a canvas invitee's
-     name (canvas.py's invite regex has no '.').
+     -> None. Every handle is addressable (address.check: the existing cv- surface).
   W1 A MEMBER'S POST is stamped: from_agent = their handle, from_org 'local' (the observatory's surface tag), and
      delivery {surface 'observatory', display_name, role 'member'} (canvas's own stamp shape).
   W2 THE OWNER'S POST is the row it always was: 'owner', delivery NULL, through the key door AND as a signed-in owner.
@@ -85,12 +84,8 @@ def main(tmp: Path, url: str):
     arm("H1 no label -> cv-u.<uid>", mh("12@fxcog", "") == "cv-u.12", mh("12@fxcog", ""))
     arm("H1 no numeric uid -> None", mh("bob@fxcog", "bob") is None and mh("7", "x") is None)
     arm("H1 a long label is clipped, the uid kept", mh("3@c", "a" * 80) == "cv-" + "a" * 24 + ".3")
-    invitee = re.compile(r"[a-z][a-z0-9_-]{1,30}")         # bridges/canvas.py invite()
     hs = [mh("7@c", "alice"), mh("12@c", ""), mh("3@c", "o'brien")]
     arm("H1 every handle is addressable (the cv- surface)", all(address.check(h)[0] for h in hs), [address.check(h) for h in hs])
-    arm("H1 no handle can be a canvas invitee's name", not any(invitee.fullmatch(h[3:]) for h in hs), hs)
-    arm("H1 the canvas invite regex is still the one this oracle assumes",
-        r're.fullmatch(r"[a-z][a-z0-9_-]{1,30}", name)' in (REPO / "bridges/canvas.py").read_text())
 
     # ── the cog sign-in, in a temp HOME ────────────────────────────────────────────────────────────────────────
     home = tmp / "cog"

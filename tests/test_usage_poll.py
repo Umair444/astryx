@@ -226,7 +226,7 @@ finally:
 # ── READ census (PRIMARY): every gauge reader on the authority, none on the raw query ─
 READER_SITES = {
     "hooks/usage.py": "the per-agent status line",
-    "src/astryx/pulse/pulse.py": "the load-shed gauge",
+    "src/astryx/econ/energy.py": "the load-shed gauge: the pulse asks energy.by_agent",
     "mcp/org/server.py": "the org-MCP usage field",
     "observatory/api/main.py": "the dashboard series/latest + /api/usage",
 }

@@ -16,6 +16,7 @@ Exit 0 pass · 1 fail · 77 no psycopg / no fixture DB.
 import importlib.util
 import io
 import json
+from datetime import datetime, timezone
 import os
 import sys
 import tempfile
@@ -180,7 +181,7 @@ try:
                             "(%s,'whatsapp',%s,'wa:101@s.whatsapp.net','hi','delivered') RETURNING id",
                             (inbound_from, agent)).fetchone()[0]
             t = root / f"t-{agent}-{mid}.jsonl"
-            now = "2026-10-11T00:00:00Z"
+            now = datetime.now(timezone.utc).isoformat()        # a turn just asked: its length fits the column
             t.write_text("\n".join(json.dumps(e) for e in [
                 {"type": "user", "timestamp": now, "message": {"role": "user", "content":
                     f'<channel source="astryx" from="owner" thread="wa:101@s.whatsapp.net" msg_id="{mid}">hi'

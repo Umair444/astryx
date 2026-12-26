@@ -304,8 +304,11 @@ def app_arms(tmp: Path):
     arm("E1: a public GET never opens its POST (POST /api/messages, POST /api/agents are 403 anonymously)",   # org-home: an API path in words, not the estate's agents/
         cl.post("/api/messages", json={"to": "seed", "body": "x"}).status_code == 403
         and cl.post("/api/agents", json={}).status_code == 403)   # org-home: an API route, not the estate's agents/
-    arm("E1: the only public non-GET is POST /api/vega", {m for m, _ in obs.PUBLIC} <= {"GET", "POST"}
-        and [p for m, p in obs.PUBLIC if m != "GET"] == ["/api/vega"], obs.PUBLIC)
+    # the card doors: a person's link to one card. Their only key is the signed token (test_plugin_cards: forged, expired
+    # or another card's is a 404), so they are public as routes and shut to anyone without one
+    arm("E1: the only public non-GETs are POST /api/vega and the three card doors", {m for m, _ in obs.PUBLIC} <= {"GET", "POST"}
+        and sorted(p for m, p in obs.PUBLIC if m != "GET") == ["/api/cards/call", "/api/cards/decide", "/api/cards/open", "/api/vega"],
+        obs.PUBLIC)
     ws = sorted(r.path for r in obs.app.routes if isinstance(r, APIWebSocketRoute))
     arm("E1: the websocket routes are the declared, self-gated set", ws == ["/api/hands/{agent}/vnc"], ws)
     on_public = sorted(f"{m} {r.path}" for r in obs.app.routes if isinstance(r, APIRoute) and r.path in obs.PUBLIC_PATHS

@@ -167,7 +167,7 @@ def main(url):
             cl.get("/api/tools/compose/nope", headers=O).status_code == 404
             and cl.get("/api/tools/nope/x", headers=O).status_code == 404
             and cl.get("/api/tools/..%2F..%2Fetc/x", headers=O).status_code == 404)
-        wt = cl.get("/api/tools/astryx (the wire)/send", headers=O).json()
+        wt = cl.get("/api/tools/astryx/send", headers=O).json()
         arm("a wire tool opens with its arguments", [a["name"] for a in wt["args"]][:2] == ["to", "body"], wt)
         us = cl.get("/api/tools/usage", params={"server": "compose"}, headers=O).json()
         arm("a server's usage counts calls per tool and who made them",

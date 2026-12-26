@@ -90,6 +90,9 @@ from bridges.providers import email as P  # noqa: E402
 from bridges import email as B, embed_root as E  # noqa: E402
 from bridges.routing import Routes  # noqa: E402
 
+P.env = lambda k, default="": os.environ.get(k, default)      # this process's settings alone: an empty one never falls back
+# to the org's .env, whose real mailbox password would then go to the login
+
 fails = []
 
 

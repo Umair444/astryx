@@ -23,7 +23,12 @@ CMP = re.compile(r"""(?:[!=]==\s*['"]owner['"])|(?:['"]owner['"]\s*[!=]==)""")
 # file -> the substrings of a line that may hold the literal: each is the OWNER as a fixed role, never "the viewer"
 ALLOW: dict[str, tuple[str, ...]] = {
     "types.ts": ("export const isHuman", "export const humanName"),          # the definitions themselves
-    "components/AdminView.tsx": ("you === 'owner'", "r !== 'owner'", "i.role !== 'owner'"),   # ROLE names, not wire names
+    "components/AdminView.tsx": ("you === 'owner'", "you !== 'owner'", "r !== 'owner'",            # ROLE names, not wire names
+                                 "i.role !== 'owner'",
+                                 "if (role === 'owner') return { on: true", "orgRole(u) !== 'owner'",
+                                 "u.role !== 'owner'", "activity.a.scope === 'owner'"),
+    "me.ts": ("hereOrg(me)?.role === 'owner'",),                             # a ROLE
+    "chat/canvas/CanvasPanel.tsx": ("byMember={meta.user !== 'owner'}",),          # who MADE the canvas, whoever looks
     "components/PeopleGraph.tsx": ("n.kind === 'owner'", "node.kind === 'owner'"),          # a graph node KIND
 }
 
