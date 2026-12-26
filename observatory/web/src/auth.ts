@@ -248,17 +248,23 @@ export const cogReject = (id: number, note: string) => authCall<{ state: string 
 
 /* THE WAYS IN the super admin turned on (front.py /auth/methods; src/astryx/cogsettings.py): a password, a code by
    email, Google. A front without the endpoint is the password alone, as before. */
-export interface Methods { password: boolean; code: boolean; google: boolean; signup: boolean; playground: boolean; tokenCap: number | null }
+/* a dollar figure to the cent ($3, $1.25) */
+export function dollars(n: number): string {
+  return n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })
+}
+
+export interface Methods { password: boolean; code: boolean; google: boolean; signup: boolean; playground: boolean; tokenCap: number | null; usdCap: number | null; capKind: 'tokens' | 'dollars' }
 export async function readMethods(): Promise<Methods> {
   try {
     const r = await fetch('/auth/methods', { credentials: 'same-origin' })
     if (r.ok) {
       const j = await r.json()
       return { password: j.password !== false, code: j.code === true, google: j.google === true, signup: j.signup === true,
-        playground: j.playground === true, tokenCap: typeof j.token_cap === 'number' ? j.token_cap : null }
+        playground: j.playground === true, tokenCap: typeof j.token_cap === 'number' ? j.token_cap : null,
+        usdCap: typeof j.usd_cap === 'number' && j.usd_cap > 0 ? j.usd_cap : null, capKind: j.cap_kind === 'dollars' ? 'dollars' : 'tokens' }
     }
   } catch { /* the password form, as before */ }
-  return { password: true, code: false, google: false, signup: false, playground: false, tokenCap: null }
+  return { password: true, code: false, google: false, signup: false, playground: false, tokenCap: null, usdCap: null, capKind: 'tokens' }
 }
 
 /* A CODE BY EMAIL: /auth/code/send says "sent" for any address (it never tells who has an account), then /auth/code
@@ -322,6 +328,7 @@ export interface Company {
   key?: string; name?: string; state: 'none' | 'creating' | 'running' | 'paused' | 'stopped' | 'failed'
   stop_reason?: string | null; note?: string | null; pct?: number; agents?: number; live?: number; awake?: number
   staff?: { name: string; model: string }[]; pages?: boolean; tokens?: number; cap?: number; tokens_out?: boolean
+  usd?: number; usd_cap?: number; cap_kind?: 'tokens' | 'dollars'
   login?: 'own' | 'shared'; idle_min?: number; refused?: 'full' | 'tokens_out' | 'busy'
 }
 export async function company(path = 'state', body?: unknown): Promise<{ status: number; data: Company | null; error?: string }> {
