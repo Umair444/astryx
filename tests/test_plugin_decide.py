@@ -54,6 +54,15 @@ def refused(m, needle):
     return any(needle in e for e in M.validate(m))
 
 
+READS = {"astryx_contacts", "astryx_chats", "astryx_history"}
+QR = {"schema": 2, "id": "w", "channel": {"capabilities": ["inbound", "contacts"]}, "login": {"kind": "qr"}}
+arm("a manifest and a server that agree on core's questions", M.unkept(QR, READS | {"astryx_sign_in", "send"}) == [])
+arm("a promise the server doesn't keep is named, call by call", [("astryx_chats" in w, "astryx_contacts" in w) for w in
+    M.unkept(QR, {"astryx_contacts", "astryx_history", "astryx_sign_in"})] == [(True, False)])
+arm("an answer the manifest never declared is named: core would never ask", len(M.unkept({"schema": 2, "id": "w"}, READS | {"astryx_sign_in"})) == 2)
+arm("a plugin with neither owes nothing, and a question this core doesn't know is no fault", M.unkept({"schema": 2, "id": "w"}, {"astryx_later", "x"}) == [])
+
+
 print("D1 MANIFEST")
 arm("a hosted plugin is valid", M.validate(FP) == [])
 arm("#34's schema-1 echo reads as a schema-2 channel", M.validate(ECHO) == [] and M.is_channel(ECHO)

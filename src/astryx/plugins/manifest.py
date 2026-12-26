@@ -75,6 +75,7 @@ WIRE_OWN = {"obs": "observatory/api/workspace.py", "chat": "observatory/api/main
 CHANNEL_TOOLS = {"send": "always", "edit": "edit", "unsend": "unsend", "typing": "typing", "react": "react",
                  "poll": "poll"}
 CORE = "astryx_"           # core's own questions to a plugin (gateway.ask) are named astryx_*; never one of its tools
+ANSWERS = {"contacts": ("astryx_contacts", "astryx_chats", "astryx_history"), "sign-in": ("astryx_sign_in",)}   # by promise
 
 
 def normalize(m):
@@ -392,6 +393,23 @@ def validate(m) -> list[str]:
             if m.get("inbound", "none") == "none" and "inbound" in caps:
                 err("channel: it takes messages in, so inbound is webhook or connection")
     return errs
+
+
+def unkept(m: dict, answered) -> list[str]:
+    """Where the manifest and the server disagree on core's own questions (`answered`: the names it lists). Core asks only
+    what a manifest promises, so either way round a feature is dead with no error: the owner is told, not left to find out."""
+    m, answered = normalize(m), set(answered)
+    promised = {"contacts": "contacts" in ((m.get("channel") or {}).get("capabilities") or ()),
+                "sign-in": (m.get("login") or {}).get("kind") == "qr"}
+    says = {"contacts": "the `contacts` capability", "sign-in": "`login: qr`"}
+    out = []
+    for what, names in ANSWERS.items():
+        missing, there = [n for n in names if n not in answered], [n for n in names if n in answered]
+        if promised[what] and missing:
+            out.append(f"its manifest declares {says[what]}, but its server doesn't answer {', '.join(missing)}")
+        elif there and not promised[what]:
+            out.append(f"its server answers {', '.join(there)}, but its manifest doesn't declare {says[what]}")
+    return out
 
 
 def is_channel(m: dict) -> bool:

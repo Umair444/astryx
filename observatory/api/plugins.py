@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 import segno
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -53,10 +53,20 @@ def _err(msg: str, status: int = 400):
 
 
 async def _listed(entry: dict) -> tuple[list[dict], str]:
-    """(what its server lists now, the pin of that and of its card pages: gateway.pin_now, the one pin)."""
-    async with G.session(G.transport(entry, runtime.sock_of(entry))) as s:
-        tools = G._tools(await s.list_tools())
-        return tools, (await G.pin_now(s, tools))[0]
+    """(what its server lists now, the pin of that and of its card pages: gateway.pin_now, the one pin). Refused (an
+    HTTPException saying why) when the owner can't decide on it: no answer, a card that can't be read, a promise unkept."""
+    try:
+        async with G.session(G.transport(entry, runtime.sock_of(entry))) as s:
+            offered = await s.list_tools()
+            tools = G._tools(offered)
+            unkept, pin = M.unkept(entry["manifest"], (t.name for t in offered.tools)), (await G.pin_now(s, tools))[0]
+    except G.PinUnreadable as x:
+        raise HTTPException(502, f"its card page can't be read as it must be: {x}") from None
+    except Exception as x:  # noqa: BLE001 — the page says it couldn't ask, never guesses
+        raise HTTPException(502, f"its server didn't answer ({type(x).__name__})") from None
+    if unkept:
+        raise HTTPException(409, f"this version can't be accepted: {'; '.join(unkept)}. Its publisher has to fix it")
+    return tools, pin
 
 
 async def _restart(entry: dict) -> None:
@@ -98,10 +108,8 @@ async def review(request: Request, pid: str):
         return _err("no such plugin", 404)
     try:
         listed, now = await _listed(e)
-    except G.PinUnreadable as x:
-        return _err(f"its card page can't be read as it must be: {x}", 502)
-    except Exception as x:  # noqa: BLE001 — the page says it couldn't ask, never guesses
-        return _err(f"its server didn't answer ({type(x).__name__})", 502)
+    except HTTPException as x:
+        return _err(x.detail, x.status_code)
     return D.review(e["manifest"], listed, e.get("accepted") or {}, e.get("origin") or "sideload", now)
 
 
@@ -119,10 +127,8 @@ async def accept(request: Request, pid: str, body: Accept):
         return _err("no such plugin", 404)
     try:
         listed, now = await _listed(e)
-    except G.PinUnreadable as x:
-        return _err(f"its card page can't be read as it must be: {x}", 502)
-    except Exception as x:  # noqa: BLE001
-        return _err(f"its server didn't answer ({type(x).__name__})", 502)
+    except HTTPException as x:
+        return _err(x.detail, x.status_code)
     why = D.acceptable(e["manifest"], listed, body.pin, body.classes, now)
     if why:
         return _err(why, 409)

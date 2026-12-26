@@ -119,6 +119,16 @@ try:
         rv = await c.get("/api/plugins/echo/review", headers=H("owner"))
         pin = rv.json().get("pin", "")
         allc = {t["name"]: "send" for t in rv.json().get("tools", [])}
+        whole = store.get("echo", base)
+        man_ = json.loads(json.dumps(whole["manifest"]))
+        man_["channel"]["capabilities"].remove("contacts")
+        store.put({**whole, "manifest": man_}, base)
+        both = [await c.get("/api/plugins/echo/review", headers=H("owner")),
+                await c.post("/api/plugins/echo/accept", json={"pin": pin, "classes": allc}, headers=H("owner"))]
+        store.put(whole, base)
+        arm("a version whose server answers what its manifest doesn't declare can't be reviewed or accepted, and says why",
+            [r.status_code for r in both] == [409, 409] and all("contacts" in r.json()["error"] for r in both)
+            and not (store.get("echo", base).get("accepted") or {}).get("pin"), [r.text for r in both])
         for role in ("member", "key"):
             codes = [(await c.post("/api/plugins/echo/accept", json={"pin": pin, "classes": allc, "owner": True}, headers=H(role))).status_code,
                      (await c.post("/api/plugins/echo/enable", json={"on": True, "entity": "owner"}, headers=H(role))).status_code,

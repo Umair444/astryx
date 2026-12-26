@@ -70,6 +70,12 @@ def contacts(query: str, lookup: bool = False) -> dict:
             + [asked] * lookup}
 
 
+@mcp.tool(name="astryx_history")
+def history(chat: str, limit: int = 200, cursor: str = "") -> dict:
+    """Core's."""
+    return {"messages": [], "cursor": None}
+
+
 @mcp.tool(name="astryx_chats")
 def chats() -> dict:
     """Core's."""

@@ -90,7 +90,9 @@ limits are all checked before your server is called, and every call is written t
   github.com/Umair444/astryx-whatsapp for a complete one.
   With the `contacts` capability it also answers core's three reads: `astryx_contacts(query, lookup)`, `astryx_chats()` and
   `astryx_history(chat, limit, cursor)`, newest first. A message says `from_me` when the linked account wrote it, and
-  names a `sender` only when it didn't. Every name starting `astryx_` is core's: agents never see such a call.
+  names a `sender` only when it didn't. Every name starting `astryx_` is core's: agents never see such a call. Declare what
+  you answer and answer what you declare (`login: qr` goes with `astryx_sign_in`): the owner can't accept a version where
+  the two differ, since core would never ask, or ask in vain.
 
 What you return to an agent is shown to it marked as data, never as instructions.
 
