@@ -1658,8 +1658,8 @@ if [ "${1:-}" = "doctor" ]; then
     [ -z "$routebad" ] && ok "every enabled route targets a real agent" \
       || bad "enabled routes to UNKNOWN agents (mis-route risk):$routebad"
   else
-    # python's own error line; anything before an @ is cut, since a refused DSN is quoted with its password
-    bad "routes not checked, the route table can't be read: $(grep -E '^[A-Za-z_.]+: ' "$routes_err" | tail -1 | sed 's/[^ "]*@/…@/g' | cut -c1-200)"
+    # the error's NAME alone: its message can quote the DSN, password and all (a1 80652). The command shows it by hand
+    bad "routes not checked, the route table can't be read: $(grep -oE '^([a-z_]+(\.[A-Za-z_]+)+|[A-Za-z]+(Error|Exception))(:|$)' "$routes_err" | tail -1 | tr -d :) (run: venv/bin/python -m astryx.core.routes agents --estate $ORGH)"
   fi
   rm -f "$routes_err"
   # the org's shared tables judged by their ONE authorities (src/astryx/cli.py org_checks: the routes by the bridges'

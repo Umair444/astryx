@@ -255,7 +255,7 @@ def main():
             check("its .env's ASTRYX_DOCKER_HOST_IP is the docker host address", "10.250.250.250" in out)
             unread = next((ln for ln in out.splitlines() if "routes not checked" in ln), "")
             check("its routes can't be read (its database isn't there): RED with the reason, never 'every enabled route targets "
-                  "a real agent'", "✗" in unread and "OperationalError: " in unread and rc != 0 and "targets a real agent" not in out,
+                  "a real agent'", "✗" in unread and "psycopg.OperationalError (run: " in unread and rc != 0 and "targets a real agent" not in out,
                   f"rc {rc} {unread}")
             (A / "local.md").rename(A / "local.md.fxoff")
             (A / "backups").mkdir(exist_ok=True)
@@ -277,11 +277,17 @@ def main():
                               "('telegram', '1', 'zzgone', 'standing', '{\"enabled\": true}', 'owner')")
                 (A / ".env").write_text(aenv.replace(fx.dsn["a"], db["url"]))
                 rc, out, err = doctor(env(ASTRYX_HOME=str(A)))
-                (A / ".env").write_text(aenv.replace(fx.dsn["a"], "postgresql//u:fx-dummy-secret@h/astryx_fx_none"))
-                _, said, saiderr = doctor(env(ASTRYX_HOME=str(A)))
-                check("a DSN that doesn't parse: the reason never quotes its password", "routes not checked" in said
-                      and "fx-dummy-secret" not in said + saiderr,
-                      "\n".join(ln for ln in (said + saiderr).splitlines() if "routes" in ln or "fx-dummy" in ln)[:600])
+                with psycopg.connect(db["url"], autocommit=True) as c:
+                    c.execute("ALTER TABLE route RENAME TO route_gone")
+                _, gone, _ = doctor(env(ASTRYX_HOME=str(A)))
+                check("no route table: the reason is the error's name", "psycopg.errors.UndefinedTable (run: " in gone,
+                      "\n".join(ln for ln in gone.splitlines() if "routes" in ln))
+                for form in ("fx-dummy-secret", "fx-dummy-secret X"):       # libpq quotes up to the space, so no @ to cut at
+                    (A / ".env").write_text(aenv.replace(fx.dsn["a"], f"postgresql//u:{form}@h/astryx_fx_none"))
+                    _, said, saiderr = doctor(env(ASTRYX_HOME=str(A)))
+                    check(f"a DSN that doesn't parse ({'a space in it' if ' ' in form else 'plain'}): its password is never printed",
+                          "ProgrammingError (run: " in said and "fx-dummy-secret" not in said + saiderr,
+                          "\n".join(ln for ln in (said + saiderr).splitlines() if "routes" in ln or "fx-dummy" in ln)[:600])
                 check("its enabled route to an agent it doesn't have is named (ITS route table, by its HOME's .env)",
                       "UNKNOWN agents" in out and "telegram→zzgone" in out,
                       "\n".join(ln for ln in out.splitlines() if "route" in ln))
