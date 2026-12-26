@@ -24,7 +24,7 @@ comments in both callers already argue correctly for their own bounds:
   * wedge_watch asks "is this agent wedged RIGHT NOW?", for which an unbounded later-turn
     clause is exactly INVERTED — a recovered agent is DEFINED by having taken a later
     turn — so it windows the clause to ABSORB_H.
-  * the escalation facility crosses TWO independently-written markers (turns AND steps),
+  * an alarm that accuses a reader crosses TWO independently-written markers (turns AND steps),
     because the turn-only form has a measured 44.6% false-positive floor over an
     outage-containing week (29% on a quiet day).
 

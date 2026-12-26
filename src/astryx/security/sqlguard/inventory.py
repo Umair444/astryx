@@ -165,7 +165,7 @@ def _consts_of(src):
 
 def _module_aliases(tree):
     """alias -> constants of a REPO module bound as a module object, at ANY depth (imports are often local):
-    `import astryx.core.escalation as esc`, `from astryx.core import escalation as esc`. So `esc.SQL` resolves."""
+    `import astryx.core.x as m`, `from astryx.core import x as m`. So `m.SQL` resolves."""
     out = {}
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
@@ -309,7 +309,7 @@ def inventory_file(path: Path, rel: str):
                 continue
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in aliases \
                     and n.attr in aliases[n.value.id]:
-                text = aliases[n.value.id][n.attr]         # esc.ORG_SILENCE_EPISODES_SQL
+                text = aliases[n.value.id][n.attr]         # m.SOME_SQL
             elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in consts:
                 text = consts[n.id]
             elif isinstance(n, (ast.Constant, ast.JoinedStr)) or (isinstance(n, ast.BinOp)

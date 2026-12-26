@@ -6,7 +6,6 @@ nucleus/charter.py	src/astryx/core/charter.py	astryx.core.charter
 nucleus/claude_bin.py	src/astryx/core/claude_bin.py	astryx.core.claude_bin
 nucleus/copies.py	src/astryx/core/copies.py	astryx.core.copies
 nucleus/deps.py	src/astryx/core/deps.py	astryx.core.deps
-nucleus/escalation.py	src/astryx/core/escalation.py	astryx.core.escalation
 nucleus/identity_commit.py	src/astryx/core/identity_commit.py	astryx.core.identity_commit
 nucleus/media_probe.py	src/astryx/core/media_probe.py	astryx.core.media_probe
 nucleus/orgname.py	src/astryx/core/orgname.py	astryx.core.orgname

@@ -137,6 +137,10 @@ EXEMPT = {
     # Hearing (plan-8674 S2): src/astryx/hearing/hear_pool.py starts the worker inside bwrap at runtime, the path riding a
     # --ro-bind argument, so no committed launcher names it. tests/test_hearing.py runs it through the pool.
     "src/astryx/hearing/hear_worker.py":  "invoked by src/astryx/hearing/hear_pool.py at runtime (bwrap, one per opted-in agent's hear.py); runs no SQL",
+    # the observatory starts it by a path held in a name (RUNNER), which this scanner doesn't follow
+    "src/astryx/federation/introduce_run.py": "invoked by observatory/api/federation.py (a child process); its oracle is test_observatory_federation.py",
+    "devtools/card_browser_proof.py": "manual: measures a card's walls in a real Chromium, with network (docs/design/plugins.md §8b)",
+    "devtools/deploy_web.sh": "manual: builds the web fronts and proves the kit a canvas loads is in the build",
     "devtools/esc_latency.py":  "manual: MIN_QUIET_H calibration measurement, run on demand; reports and never recommends, so a timer would only manufacture noise",
     "scripts/growbot_flash.sh": "manual: operator flash step — copies the body firmware "
         "onto the Pico over USB; run once per firmware change, documented in docs/growbot.md",
@@ -563,6 +567,8 @@ def invocations(path, texts):
     site_dir = os.path.dirname(path) if base in _AUTOLOADED else None
     pypath = (re.compile(rf"(?:^|[\s\"'=:/}}]){re.escape(site_dir)}/?(?=[\s\"':$;]|$)")
               if site_dir else None)
+    names = [x for x in (base, stem, dotted, site_dir) if x]
+    named = lambda line: any(x in line for x in names)       # noqa: E731
     hits = []
     for label, text in texts:
         if label == path:
@@ -576,11 +582,12 @@ def invocations(path, texts):
             except SyntaxError:
                 UNPARSEABLE.add(label)
             continue
+        if not named(text):               # the whole file first: every script asks every surface, and few name it
+            continue
         is_conf = label.endswith(".conf")
         for raw in text.splitlines():
             line = _strip_comment(raw, is_conf)
-            if not line or (base not in line and not (stem and stem in line)
-                            and not (dotted and dotted in line) and not (site_dir and site_dir in line)):
+            if not line or not named(line):
                 continue
             if is_conf:
                 # runner row: name | agent | schedule | script | note

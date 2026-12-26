@@ -5,6 +5,7 @@ For each row of devtools/reorg/map.tsv whose module moved:
   R1  it imports, and its REPO / ROOT / LIVE (where it has one) equals the checkout root (astryx.paths.repo_root());
   R2  its source computes no root from `Path(__file__)...parents[n]` / `.parent.parent` (the one helper does it);
   S1  `import nucleus.<x>` returns the SAME module object as `import astryx.<sub>.<x>` (an alias, never a copy);
+  S0  every map row's module exists, and every stub is some row's: a removed module leaves neither behind;
   S2  a stub run as a script and with -m behaves as the moved module does (same stdout, same rc);
   S3  a sourced shell stub sources its target, and an exec'd one runs it with the same argv.
 Exit 0 pass, 1 fail, 77 when the reorg isn't applied in this tree (the map's new paths are absent).
@@ -33,13 +34,19 @@ for line in MAP.read_text().splitlines():
         old, new, mod = line.split("\t")
         if not old.endswith("/"):
             rows.append((old, new, None if mod == "-" else mod))
-if not all((REPO / n).exists() for _, n, _ in rows):
-    print("SKIP: the reorg map is not applied in this tree")
-    sys.exit(77)
-
 from astryx.paths import repo_root  # noqa: E402
 
 fails = []
+# S0: a module and its stub go together. A removed module takes its map row and its stub with it: a row left behind points
+# at nothing, and so does a stub no row names (escalation.py's, 12-26: this passed over it)
+fails += [f"S0 {MAP.name}: {n} is gone; remove its row and its stub {o}" for o, n, _ in rows if not (REPO / n).exists()]
+rows = [r for r in rows if (REPO / r[1]).exists()]
+named = {o for o, _, _ in rows}
+tracked = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z"], capture_output=True, text=True).stdout.split("\0")
+stubs = [f for f in tracked if f and (REPO / f).is_file() and f"MOVED: {f} -> " in (REPO / f).read_text(errors="ignore")[:400]]
+fails += [f"S0 {f}: a stub whose module the map no longer names; delete it" for f in stubs if f not in named]
+if len(stubs) < 50:
+    fails.append(f"S0 only {len(stubs)} stubs found: the census can't see them")
 root = repo_root()
 if root != REPO:
     fails.append(f"astryx.paths.repo_root() = {root}, not this checkout {REPO}")

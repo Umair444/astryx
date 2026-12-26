@@ -145,7 +145,7 @@ def judge(trace_dir, inv=None, covering=None, stored_covering=None, seal=None):
             oracle_own += 1
             continue
         if kind == "direct":
-            # e.g. a test executing esc.ORG_SILENCE_EPISODES_SQL itself. Crediting the owning site would be
+            # e.g. a test executing m.SOME_SQL itself. Crediting the owning site would be
             # text-only credit (V3, the false-credit direction), so it earns nothing, and it isn't blind.
             direct.append({"t": r["t"][:120], "frame": (r.get("frames") or [["?", "?", 0]])[0]})
             continue
