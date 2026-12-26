@@ -425,6 +425,7 @@ def owner_lines(p: dict, a) -> None:
     print(f"  sudo install -d -m 755 /etc/astryx && sudo install -m 644 {a.out} /etc/astryx/cog.json")
     print(f"  ASTRYX_HOME={ROOT} ./init.sh units          # ours: plain names, today's units but the observatory")
     print(f"  ASTRYX_HOME={p['home']} ./init.sh units     # {a.key}'s: astryx-<stem>@{a.key}.*")
+    print("  # the cog's own run reads its front's settings from the \"cog\" home's .env (src/astryx/cogauth.py init): ASTRYX_BIND there")
     print("  env -u ASTRYX_HOME ./init.sh units          # the cog's own: the gateway, the front")
     print(f"  ASTRYX_HOME={ROOT} scripts/deploy.sh units && ASTRYX_HOME={p['home']} scripts/deploy.sh units "
           "&& scripts/deploy.sh units --cog")

@@ -3,7 +3,7 @@
 # front of the observatory (:8090) and the federation gateway (:8845); both then bind 127.0.0.1, so plain http is
 # reachable from this machine only. Run from the org's checkout: ./init.sh https [domain]
 #
-#   a domain       (the argument, else ASTRYX_DOMAIN in .env) whose DNS points here, ports 80 and 443 open: a real
+#   a domain       (the argument, else ASTRYX_DOMAIN in the front's settings: orgs.py front-env) whose DNS points here, ports 80 and 443 open: a real
 #                  Let's Encrypt certificate, renewed by Caddy. ASTRYX_URL becomes https://<domain> (federation)
 #   a public IP    and no domain: <ip with dashes>.sslip.io, a public name for the IP, so the same real certificate
 #   neither        (a laptop, a LAN box, NAT): Caddy's own local certificate authority for this machine's names and
@@ -14,13 +14,14 @@
 # observatory's. Idempotent: run it again after changing the domain. Secrets are never printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ENVF=.env                                    # org-home: the host's own settings (one Caddy, one front), in the checkout's .env
+say() { echo -e "\033[36m[astryx]\033[0m $*"; }
+die() { echo -e "\033[31m[astryx]\033[0m $*" >&2; exit 1; }
+[ -x venv/bin/python ] || die "no venv here: run ./init.sh first"
+ENVF=$(venv/bin/python src/astryx/orgs.py front-env) || die "this host's front has no settings file (said above)"   # one front per host
 CADDYFILE="$PWD/var/https/Caddyfile"         # org-home: the host's, as its container is
 CADDY_IMAGE=caddy:2.10.2
 NAME=astryx-caddy
-say() { echo -e "\033[36m[astryx]\033[0m $*"; }
-die() { echo -e "\033[31m[astryx]\033[0m $*" >&2; exit 1; }
-[ -f "$ENVF" ] || die "no .env here: run ./init.sh first"
+[ -f "$ENVF" ] || die "$ENVF is missing: run ./init.sh first"
 command -v docker >/dev/null || die "docker missing (the org's postgres needs it too)"
 envget() { grep "^$1=" "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 envset() {  # in place (the file keeps its inode, owner and ACLs); one line per key
@@ -99,7 +100,9 @@ docker run -d --name "$NAME" --restart unless-stopped --network host \
 envset ASTRYX_BIND 127.0.0.1
 if [ "$mode" = public ]; then
   envset ASTRYX_DOMAIN "$domain"
-  if [ -z "$(envget ASTRYX_RELAY)" ]; then envset ASTRYX_URL "https://$domain"; fi
+  if [ "$ENVF" != "$PWD/.env" ]; then   # org-home: which file is this host's front's: in a cog, never an org's
+    say "in a cog each org's public address is its own: set ASTRYX_URL=https://$domain/o/<org> in that org's .env"
+  elif [ -z "$(envget ASTRYX_RELAY)" ]; then envset ASTRYX_URL "https://$domain"; fi
 fi
 
 # the proof: the observatory answers through Caddy (a public certificate can take a minute to be issued)

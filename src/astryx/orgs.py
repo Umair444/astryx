@@ -177,6 +177,20 @@ def cog(env=None) -> dict | None:
     return {"id": e["id"], "home": h}
 
 
+def front_env(env=None) -> Path:
+    """The .env that holds the HOST's own front settings (ASTRYX_BIND, ASTRYX_DOMAIN, ASTRYX_TLS_EMAIL: one front per host,
+    whoever's rooms it serves). One org: the checkout's, which is that org's. Several: the cog's, never an org's; a registry
+    that names no cog home has nowhere to keep them, so it RAISES."""
+    if not multi(env):
+        from astryx import paths
+        return paths.repo_root(__file__) / ".env"
+    c = cog(env)
+    if c is None:
+        raise RegistryError(f"org registry {path(env)}: no cog home, so this host's front has no settings of its own "
+                            "(src/astryx/cogauth.py init prints the \"cog\" block to add)")
+    return c["home"] / ".env"
+
+
 def primary(env=None) -> str | None:
     """The org that keeps the one-org names in a cog (seed #60780), or None."""
     return next((o for o, e in (load(env) or {}).items() if e["primary"]), None)
@@ -316,7 +330,7 @@ def name_clashes(env=None) -> dict[str, list[str]]:
 
 def _main(argv) -> int:
     """`python -m astryx.orgs multi` exits 0 in a cog of several orgs, 1 otherwise, 2 when the registry refuses.
-    `primary` prints the registry's primary org (exit 1 when none); `unit <stem> [suffix]` THIS org's unit file name.
+    `front-env` prints the .env with this host's front settings; `primary` prints the registry's primary org (exit 1 when none); `unit <stem> [suffix]` THIS org's unit file name.
     `socket` prints this org's tmux socket (`name` its name, `port <stem>` its unit's port) and exits 0 on several
     orgs, exits 1 on one, 2 when no registered HOME is carried (or, for `port`, the org declares none).
     `rooms` lists every org of a cog of several, `<org>\t<HOME>\t<tmux socket>` per line (exit 1 on one org). spawn.sh and init.sh ask THIS, so a shell copy of the predicate can never drift from it."""
@@ -338,6 +352,9 @@ def _main(argv) -> int:
             return 0
         if argv[:1] == ["unit"] and len(argv) in (2, 3):   # init.sh units(): THIS org's unit file name (exit 0)
             print(unit(argv[1], *argv[2:]))              # the ONE authority for it (a2 #60794): never rebuilt in bash
+            return 0
+        if argv[:1] == ["front-env"]:         # init.sh, scripts/https.sh: the file with this host's front settings (exit 0)
+            print(front_env())
             return 0
         if argv[:1] == ["primary"]:           # init.sh units(): the registry's primary org (exit 0); 1 when none
             o = primary()

@@ -104,10 +104,6 @@ units() {  # GENERATE systemd units from the org's declared sources of truth.
   # doctor reconciles the enabled set against this same derivation, bidirectionally.
   local UD=${UNITS_DIR:-units}
   mkdir -p "$UD"
-  # the observatory and the gateway listen on every interface, unless HTTPS fronts them (scripts/https.sh sets
-  # ASTRYX_BIND=127.0.0.1): then plain http is reachable from this machine only, and the world gets https
-  local UBIND; UBIND=$(grep '^ASTRYX_BIND=' .env 2>/dev/null | cut -d= -f2- || true); UBIND=${UBIND:-0.0.0.0}   # org-home: OPEN GAP (abstractor-1 80692): this is the checkout's .env, an org's file; in a cog without one it binds every interface, unsaid
-  [[ $UBIND =~ ^[0-9.:]+$ ]] || die "units: ASTRYX_BIND=$UBIND is not an address"
   # plan-11324 S3a: ORGH is the org these units serve (its HOME), UEXEC the built-environment prefix. One org (no host
   # registry): ORGH=$PWD and UEXEC is empty, so every unit is byte-identical. Several orgs: ORGH is the HOME the ONE
   # resolver gives (ASTRYX_HOME naming a registered org), and every ExecStart runs through astryx.orgenv, so the
@@ -142,6 +138,19 @@ print(" ".join(k for k, v in d.items() if v["scope"] == "cog" and v.get("cog_rea
     1) ;;
     *) die "units: the org registry refuses (python src/astryx/orgs.py multi)" ;;
   esac
+
+  # where the host's front (the observatory, the gateway) listens: ASTRYX_BIND in the front's settings. scripts/https.sh
+  # writes 127.0.0.1 (plain http reachable from this machine only, the world gets https). Unset is every interface ONLY on
+  # one org with no https; in a cog, or once https has run, an unset one is refused, never opened (abstractor-1 80692)
+  local UFRONT UBIND=""
+  if [ -z "$UORG" ]; then
+    UFRONT="$PWD/.env"                             # org-home: one org's checkout is its home
+    [ "$_mrc" = 1 ] || UFRONT=$(venv/bin/python src/astryx/orgs.py front-env) || die "units: this host's front has no settings file (said above)"
+    UBIND=$(sed -n 's/^ASTRYX_BIND=//p' "$UFRONT" 2>/dev/null | head -1) || UBIND=""
+    [ -n "$UBIND" ] || [ -n "$UCOGRUN" ] || [ -f "$PWD/var/https/Caddyfile" ] || UBIND=0.0.0.0   # org-home: the host's, as its Caddy is
+    [ -n "$UBIND" ] || die "units: ASTRYX_BIND isn't set in $UFRONT. Set it: 127.0.0.1 behind https (./init.sh https sets it), or 0.0.0.0 to serve plain http to every network this machine is on"
+    [[ $UBIND =~ ^[0-9.:]+$ ]] || die "units: ASTRYX_BIND=$UBIND in $UFRONT is not an address"
+  fi
 
   # S3b (data/org_units.json, seed #59954): the FILE a unit is written to, and the port it binds. One org:
   # "$UD/<stem>.<suffix>" and _UP empty, so every `${_UP:-<port>}` below is the fixed port: byte for byte as before,
@@ -842,7 +851,9 @@ _act_obskey() { echo "OBS_KEY=$(head -c 24 /dev/urandom | base64 | tr -dc 'a-zA-
 
 # https (scripts/https.sh): once an org is on https its plain ports are loopback-only, so a stopped Caddy is an org nobody
 # reaches. Doctor starts the container again (docker's own restart policy covers crashes and reboots; this covers a stop)
-_https_on() { [ "$(grep '^ASTRYX_BIND=' .env 2>/dev/null | cut -d= -f2-)" = 127.0.0.1 ] && [ -f var/https/Caddyfile ]; }
+_https_on() { local f="$PWD/.env"   # org-home: one org's checkout is its home; in a cog the front's settings are the cog's
+  [ ! -e "${ASTRYX_COG_REGISTRY:-/etc/astryx/cog.json}" ] || f=$(venv/bin/python src/astryx/orgs.py front-env) || return 1
+  [ "$(sed -n 's/^ASTRYX_BIND=//p' "$f" 2>/dev/null | head -1)" = 127.0.0.1 ] && [ -f var/https/Caddyfile ]; }
 _chk_https() { ! _https_on || [ "$(docker inspect -f '{{.State.Running}}' astryx-caddy 2>/dev/null)" = true ]; }
 _act_https() { say "https: starting astryx-caddy again (the org's https front)"
   docker start astryx-caddy >/dev/null 2>&1 || scripts/https.sh; }

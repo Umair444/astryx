@@ -339,7 +339,7 @@ def arms(fx):
         time.sleep(1.1)                   # the artifacts are named by the second
         return subprocess.run(["bash", str(co / "scripts" / "backup.sh"), "9"], cwd="/", capture_output=True, text=True,
                               timeout=300, env=fx.env(ASTRYX_HOME=str(A), HOME=str(userhome), BACKUP_DB_WAIT_S="0",
-                                                      PATH=f"{shim}:{os.environ.get('PATH', '/usr/bin:/bin')}"))
+                                                      PATH=f"{shim}:{os.environ.get('PATH', '/usr/bin:/bin')}"))   # own-env: the fixture's own (its registry), as every fx.env here
     (A / "local.md").rename(A / "local.md.off")
     (pl / "zzfx" / "data" / "torn.db").write_bytes(b"SQLite format 3\0" + b"\1" * 5000)
     n = len(list(bka.glob("astryx-*.dump")))

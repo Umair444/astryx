@@ -138,9 +138,13 @@ class OrgHomes:
         self.ports = {o: {k: v + off for k, v in fixed.items()} for o, off in (("a", 10000), ("b", 20000))}
         for o, off in (("a", 10000), ("b", 20000)):        # the org's own observatory behind the cog's front (S3c 3/n)
             self.ports[o]["astryx-observatory-org"] = 8100 + off
+        self.cog = self.t / "home-cog"                     # the cog's own home: this host's front settings, no org's
+        self.cog.mkdir()
+        (self.cog / ".env").write_text("ASTRYX_BIND=0.0.0.0\n")
         self.reg = self.t / "orgs.json"
         self.reg.write_text(json.dumps({"orgs": {self.org[o]: {"home": str(self.home[o]), "db": self.db[o],
-                                                               "ports": self.ports[o]} for o in ("a", "b")}}))
+                                                               "ports": self.ports[o]} for o in ("a", "b")},
+                                        "cog": {"id": "fixturecog", "home": str(self.cog)}}))
         return self
 
     def env(self, **over) -> dict:

@@ -126,7 +126,7 @@ In order, each line the owner's:
    /etc (forge #61077, found rendering from the real `--out`):
    - ours: `env -u ASTRYX_COG_REGISTRY ASTRYX_HOME=/home/umair/astryx ./init.sh units`. As the primary its units stay plain-named and byte-identical, except that `astryx-observatory.service` is no longer ours, and ours gains `astryx-observatory-org.service` on 8190.
    - lab's: `env -u ASTRYX_COG_REGISTRY ASTRYX_HOME=/home/umair/orgs/lab ./init.sh units`, giving `astryx-<stem>@lab.*`
-   - the cog's: `env -u ASTRYX_COG_REGISTRY -u ASTRYX_HOME ./init.sh units`, giving the gateway (with the registry in its env) and the front as `astryx-observatory.service`
+   - the cog's: `env -u ASTRYX_COG_REGISTRY -u ASTRYX_HOME ./init.sh units`, giving the gateway (with the registry in its env) and the front as `astryx-observatory.service`. Where they listen is `ASTRYX_BIND` in the `.env` of the home the registry's `"cog"` block names, never an org's: `127.0.0.1` behind https, `0.0.0.0` for plain http on every interface. Unset, or with no `"cog"` block, this run refuses.
 
    THE CHECK, before ANY install (this step's own, or `scripts/deploy.sh units --cog`, which copies these files from
    `units/` verbatim and renders nothing):

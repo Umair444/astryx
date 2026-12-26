@@ -334,6 +334,51 @@ def main():
               and "uvicorn bridges.gateway:app --host 0.0.0.0 --port 8845" in gw, gw)
         check("canvas is each org's own (S3c canvas): the cog's run neither writes it nor calls it the cog's",
               not any(n.startswith("astryx-canvas") for n in cf) and "astryx-canvas" not in r.stderr, r.stderr[-300:])
+        # WHERE THE FRONT LISTENS is the host's, never an org's, and never every interface by default in a cog (a1 80692)
+        (fx.cog / ".env").write_text("ASTRYX_BIND=127.0.0.1\n")
+        (co / ".env").write_text("ASTRYX_BIND=0.0.0.0\n")             # an org's file: not asked
+        render(cenv, fx.t / "u_bind")
+        b = files(fx.t / "u_bind")
+        check("both doors listen where the COG's .env says, whatever the checkout's says", all(
+              b"--host 127.0.0.1 --port " + p in b.get(n, b"") for n, p in (("astryx-gateway.service", b"8845"),
+                                                                           ("astryx-observatory.service", b"8090"))), str(sorted(b)))
+        (fx.cog / ".env").write_text("ASTRYX_DSN=x\n")
+        r = render(cenv, fx.t / "u_nobind")
+        check("no ASTRYX_BIND there: REFUSED, naming the file and the two values; no door is written", r.returncode != 0
+              and str(fx.cog / ".env") in r.stderr and "0.0.0.0" in r.stderr and not files(fx.t / "u_nobind"), r.stderr[-300:])
+        check("...an org's own run doesn't need it (no door of the host's is an org's)",
+              render(fx.env(ASTRYX_HOME=str(B)), fx.t / "u_orgrun").returncode == 0)
+        (fx.cog / ".env").write_text("ASTRYX_BIND=0.0.0.0\n")
+        shims = fx.t / "https-shims"                                    # scripts/https.sh itself, touching no docker and no net
+        shims.mkdir()
+        for name, body in (("docker", "exit 0"), ("ss", "exit 0"), ("curl", "printf 200")):
+            (shims / name).write_text(f"#!/bin/sh\n{body}\n")
+            (shims / name).chmod(0o755)
+        orgs_env = {o: (fx.home[o] / ".env").read_text() for o in fx.home}
+        r = subprocess.run(["bash", "scripts/https.sh", "cog.example.com"], cwd=co, capture_output=True, text=True, timeout=120,
+                           env={**cenv, "PATH": f"{shims}:{os.environ['PATH']}", "UNITS_DIR": str(fx.t / "u_https_cog")})
+        said = (fx.cog / ".env").read_text()
+        b = files(fx.t / "u_https_cog")
+        check("https.sh in a cog writes the COG's .env and no org's, and the doors it renders are loopback", r.returncode == 0
+              and "ASTRYX_BIND=127.0.0.1\n" in said and "ASTRYX_DOMAIN=cog.example.com\n" in said and "ASTRYX_URL" not in said
+              and (co / ".env").read_text() == "ASTRYX_BIND=0.0.0.0\n"
+              and all((fx.home[o] / ".env").read_text() == t for o, t in orgs_env.items())
+              and b"--host 127.0.0.1" in b.get("astryx-gateway.service", b""), f"rc {r.returncode} {(r.stdout + r.stderr)[-400:]} {sorted(b)}")
+        (co / "var" / "https" / "Caddyfile").unlink(missing_ok=True)
+        (fx.cog / ".env").write_text("ASTRYX_BIND=0.0.0.0\n")
+        nocog = json.loads(fx.reg.read_text())
+        nocog.pop("cog")
+        (fx.t / "nocog.json").write_text(json.dumps(nocog))
+        r = render({**cenv, "ASTRYX_COG_REGISTRY": str(fx.t / "nocog.json")}, fx.t / "u_nocog")
+        check("a registry that names no cog home: REFUSED, saying so", r.returncode != 0 and "no cog home" in r.stderr
+              and not files(fx.t / "u_nocog"), r.stderr[-300:])
+        (co / ".env").unlink()
+        (co / "var" / "https").mkdir(parents=True, exist_ok=True)
+        (co / "var" / "https" / "Caddyfile").write_text("")
+        r = render(one, fx.t / "u_https")
+        check("one org on https whose ASTRYX_BIND is gone: REFUSED, never opened again", r.returncode != 0
+              and "ASTRYX_BIND isn't set" in r.stderr, r.stderr[-300:])
+        (co / "var" / "https" / "Caddyfile").unlink()
         r = render(fx.env(ASTRYX_HOME=str(fx.t / "not-a-registered-home")), fx.t / "u_unreg")
         check("a HOME named but not registered still refuses (rc != 0, nothing written)",
               r.returncode != 0 and not files(fx.t / "u_unreg"), f"rc {r.returncode} {r.stderr[-200:]}")

@@ -275,7 +275,9 @@ def main():
 
         print("\nR3 STEP 4.3, THE UNITS FROM THAT REGISTRY, THREE WAYS (`./init.sh units`, UNITS_DIR only)")
         etc.parent.mkdir(parents=True)
-        shutil.copy(out, etc)                                  # step 4.2's install, to the fixture's /etc
+        reg = json.loads(out.read_text())                      # step 4.2's install, to the fixture's /etc, with the cog's
+        reg["cog"] = {"id": "fixturecog", "home": str(fx.cog)}  # own home (its front's settings) named in it
+        etc.write_text(json.dumps(reg))
         r1, one = units({"ASTRYX_COG_REGISTRY": str(fx.t / "no-registry" / "cog.json")}, fx.t / "u_one")
         rp, pu = units({"ASTRYX_HOME": str(co)}, fx.t / "u_prim")
         rl, lu = units({"ASTRYX_HOME": str(home)}, fx.t / "u_lab")
