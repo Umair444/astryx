@@ -27,6 +27,8 @@ would prove only that the script agrees with itself.
 
 Exit 0 pass · 1 fail · 77 the gate could not run.
 """
+import os
+import tempfile
 import subprocess
 import sys
 import tarfile
@@ -115,20 +117,48 @@ def covered_by(path: str, captured: set) -> bool:
     return False
 
 
+def holds_nothing(d: Path) -> bool:
+    """Empty folders all the way down: no file, no link. A folder that can't be read is not known to be empty, so it isn't
+    (rglob skips one without a word: a1 80669)."""
+    def unread(e):
+        raise e
+    try:
+        return not any(files or any(os.path.islink(os.path.join(at, x)) for x in dirs)
+                       for at, dirs, files in os.walk(d, onerror=unread))
+    except OSError:
+        return False
+
+
 def uncovered(path: str, captured: set, others) -> list[str]:
     """What of an ignored path the backup misses. git names a whole ignored folder (infra/) where the backup may take one
     file of it: such a folder is judged by what is in it, never waved through."""
     p = path.rstrip("/")
     if covered_by(p, captured) or is_regenerable(path) or others(p):
         return []
-    if (REPO / p).is_dir() and any(c.startswith(p + "/") for c in captured):
-        return [x for c in sorted((REPO / p).iterdir())
+    d = REPO / p
+    if d.is_dir() and holds_nothing(d):
+        return []
+    if d.is_dir() and any(c.startswith(p + "/") for c in captured):
+        return [x for c in sorted(d.iterdir())
                 for x in uncovered(f"{p}/{c.name}" + ("/" if c.is_dir() else ""), captured, others)]
     return [path]
 
 
 def main():
     print("backup captures every gitignored INPUT (goal: the class, not the instance)\n")
+
+    with tempfile.TemporaryDirectory() as td:
+        t = Path(td)
+        (t / "empty" / "a" / "b").mkdir(parents=True)
+        (t / "locked" / "a").mkdir(parents=True)
+        (t / "locked" / "a" / "f").write_text("x")
+        (t / "locked" / "a").chmod(0)
+        (t / "link").mkdir()
+        (t / "link" / "l").symlink_to(t / "empty")
+        got = {n: holds_nothing(t / n) for n in ("empty", "locked", "link")}
+        (t / "locked" / "a").chmod(0o700)
+    check("only a folder read to the bottom and holding no file or link counts as empty (one it can't read doesn't)",
+          got == {"empty": True, "locked": False, "link": False}, str(got))
 
     # -z: core.quotePath would otherwise QUOTE a non-ASCII name ("P/\\303\\274.log"), which is no real path (a2 #54105)
     r = subprocess.run(["git", "status", "--ignored", "--porcelain", "-z"],
