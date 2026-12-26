@@ -65,7 +65,7 @@ OVERRIDE = {   # (table, column) -> value, where a CHECK or a FK decides
     ("hands_leases", "step_cap"): 1, ("hands_leases", "wall_cap_s"): 1, ("hearings", "span_start"): 0,
     ("hearings", "span_end"): 1, ("members", "role"): "viewer", ("signals", "priority"): 1,
     ("influence_edge", "dst"): "other", ("library.lexeme_df", "ndoc"): 1, ("library.passage", "len"): 0,
-    ("library.stats", "n"): 0, ("library.stats", "avgdl"): 0, ("member_feature", "feature"): "call",
+    ("library.stats", "n"): 0, ("library.stats", "avgdl"): 0, ("member_feature", "feature"): "call", ("plugin_cards", "uri"): "ui://leak/x",
 }
 FIRST = ["canvases", "goals", "turns", "dag_runs"]          # referenced by the others
 
@@ -79,6 +79,10 @@ def value(table, col, typ, k, refs):
         return refs["goals"]                      # goal ids are a GLOBAL serial: an org names its own
     if table in ("members", "member_feature") and col == "uid":
         return f"leak_{k}@x"
+    if (table, col) in (("plugin_cards", "key"), ("plugin_senses", "install")):
+        return f"leak_{k}".ljust(32, "x")
+    if (table, col) == ("limits", "entity"):
+        return f"agent:leak_{k}"
     if typ in ("text", "character varying", "name"):
         return f"leak_{k}"
     if typ in ("integer", "bigint", "smallint"):
@@ -107,7 +111,7 @@ def required(c, table):
 
 
 def insert(conn, table, k, refs, admin, tenant=None):
-    cols = required(admin, table)
+    cols = required(admin, table) + ([("cap_calls", "integer")] if table == "plugin_allowances" else [])   # its CHECK: one kind of cap
     names = [n for n, _ in cols]
     vals = [value(table, n, t, k, refs) for n, t in cols]
     if tenant is not None:
@@ -155,7 +159,8 @@ def l0_census(c, tables, keys):
     check(f"L0 every tenant table ({len(rels)}, {parts} day partitions) is ENABLE+FORCE with the one tenant policy "
           "and DEFAULT cog.tenant()", rels and parts >= 3 and not bad, "; ".join(bad[:4]))
     views = c.execute("SELECT c.oid::regclass::text, c.reloptions FROM pg_class c JOIN pg_namespace n "
-                      "ON n.oid = c.relnamespace WHERE c.relkind = 'v' AND n.nspname IN ('public', 'library', 'cog')").fetchall()
+                      "ON n.oid = c.relnamespace WHERE c.relkind = 'v' AND n.nspname IN ('public', 'library', 'cog') "
+                      "AND c.oid NOT IN (SELECT objid FROM pg_depend WHERE deptype = 'e' AND classid = 'pg_class'::regclass)").fetchall()
     check(f"L0 every view ({len(views)}) is security_invoker", views and all(
         o and "security_invoker=true" in o for _, o in views), str([v for v, o in views if not o]))
     defs = {f for (f,) in c.execute("SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n "

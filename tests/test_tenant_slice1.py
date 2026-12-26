@@ -46,7 +46,8 @@ TENANT_TABLES = {
                "influence_value", "influence_query", "peers", "social_person", "social_edge", "social_relation",
                "members", "canvases", "canvas_versions", "canvas_data", "canvas_threads", "canvas_users",
                "canvas_sessions", "canvas_voice_usage", "utterances", "voices", "hearings",
-               "identity", "identity_handle", "route", "member_feature"],
+               "identity", "identity_handle", "route", "member_feature", "link_pending", "quota", "limits", "arun_cursor",
+               "plugin_calls", "plugin_approvals", "plugin_allowances", "plugin_senses", "plugin_cards"],
     "library": ["passage", "lexeme_df", "stats"],
 }
 COG_TABLES = ["leases", "relay_orgs", "relay_mail", "usage_polls"]
@@ -151,7 +152,8 @@ def tenant_col(c, ns, rel):
 
 
 # ------------------------------------------------------------------ T4: the ON CONFLICT sites
-SITE = re.compile(r"INSERT\s+INTO\s+([A-Za-z_][\w.]*)(?:(?!INSERT\s+INTO).){0,2500}?ON\s+CONFLICT\s*\(([^)]*)\)",
+SITE = re.compile(r"INSERT\s+INTO\s+([A-Za-z_][\w.]*)(?:(?!INSERT\s+INTO).){0,2500}?ON\s+CONFLICT\s*\(([^)]*)\)"
+                  r"(?:[\s\"']*WHERE\s+((?:(?!\s+DO\s)[\w\s])+?)[\s\"']*\bDO\b)?",   # a partial index's own predicate
                   re.I | re.S)
 
 
@@ -181,7 +183,7 @@ def sites() -> list:
             cols = [x.strip().strip('"') for x in m.group(2).split(",") if x.strip()]
             if m.group(1).lower() in COG_STORE:
                 continue          # the cog store's own tables (cog_schema.sql, another database): no tenant there
-            out.append((f"{f.relative_to(REPO) if f.is_relative_to(REPO) else f}:{line}", m.group(1).lower(), cols))
+            out.append((f"{f.relative_to(REPO) if f.is_relative_to(REPO) else f}:{line}", m.group(1).lower(), cols, m.group(3)))
     return out
 
 
@@ -196,12 +198,9 @@ def unique_indexes(c, table: str) -> list:
 
 # ------------------------------------------------------------------ T2: the old shape
 def main_schema() -> str:
-    # the shape BEFORE this slice: pinned to the tag cut just before it merged (main now carries the slice itself)
-    old = "pre-cog-window:src/astryx/sql/schema.sql"
-    r = subprocess.run(["git", "-C", str(REPO), "show", old], capture_output=True, text=True)
-    if r.returncode != 0:
-        r = subprocess.run(["git", "-C", str(REPO), "show", old], capture_output=True, text=True, check=True)
-    return r.stdout
+    # the shape BEFORE this slice: the commit just before it (a tag that named it was never pushed, so no clone had it)
+    return subprocess.run(["git", "-C", str(REPO), "show", "16bc1975~1:src/astryx/sql/schema.sql"], capture_output=True,
+                          text=True, check=True).stdout
 
 
 SEED = [   # rows an old-shape database holds, through its OLD keys
@@ -300,7 +299,7 @@ def main():
                       "applied_at timestamptz NOT NULL DEFAULT now())")
             found = sites()
             unmatched, ran, run_fail = [], 0, []
-            for where, table, cols in found:
+            for where, table, cols, only in found:
                 t = table if "." in table else f"public.{table}"
                 if set(cols) not in unique_indexes(c, t):
                     unmatched.append(f"{where} {table} ({', '.join(cols)})")
@@ -309,17 +308,17 @@ def main():
                 try:
                     with c.transaction():
                         c.execute(f"INSERT INTO {table} SELECT * FROM {table} WHERE false "
-                                  f"ON CONFLICT ({', '.join(cols)}) DO NOTHING")
+                                  f"ON CONFLICT ({', '.join(cols)}) {'WHERE ' + only if only else ''} DO NOTHING")
                     ran += 1
                 except psycopg.Error as e:
                     run_fail.append(f"{where}: {type(e).__name__}")
             print(f"    (info) {len(found)} ON CONFLICT sites with a column target: "
-                  + ", ".join(sorted({t for _, t, _ in found})))
+                  + ", ".join(sorted({t for _, t, _, _ in found})))
             check(f"T4a every ON CONFLICT (cols) site ({len(found)}) names a unique index of its table on exactly those "
                   "columns", found and not unmatched, unmatched)
             check(f"T4b every site's conflict target is accepted by the server ({ran}/{len(found)})", not run_fail, run_fail)
             widened_tables = {f"{ns}.{rel}" if ns != "public" else rel for ns, rel, _ in WIDENED}
-            stale = [w for w, t, cols in found if t in widened_tables and cols[:1] != ["tenant"]]
+            stale = [w for w, t, cols, _ in found if t in widened_tables and cols[:1] != ["tenant"]]
             check("T4c no site on a widened table still targets the old key", not stale, stale)
 
             # ------------------------------------------------------------ T5 members

@@ -371,7 +371,7 @@ EOF
   grep -q '^ARUN_CLIENT_TOKEN=.' "$ORGH/.env" 2>/dev/null && _uw astryx-arun service && cat > "$_UF" <<EOF
 [Unit]
 Description=astryx arun bridge — agents on the agents runtime, their mail over its MCP hub
-After=network.target
+After=network.target arun.service
 [Service]
 WorkingDirectory=$PWD
 ExecStart=${UEXEC}$PWD/venv/bin/uvicorn bridges.arun:app --host 127.0.0.1 --port ${_UP:-8487}

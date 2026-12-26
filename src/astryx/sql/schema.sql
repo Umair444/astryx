@@ -1832,7 +1832,7 @@ CREATE TABLE IF NOT EXISTS plugin_cards (
 -- the detection. A row here is a call nothing explains (an effect with no basis, an approval basis whose row wasn't
 -- approved and consumed for exactly this call, an allowance basis with no allowance for it), or an approval consumed
 -- with no call recorded. Empty is the only healthy state; a pulse watch on it wakes seed.
-CREATE OR REPLACE VIEW plugin_unexplained AS
+CREATE OR REPLACE VIEW plugin_unexplained WITH (security_invoker = true) AS
   SELECT 'call' AS kind, c.id, c.ts, c.caller, c.plugin, c.tool, coalesce(c.basis, 'none') AS basis
     FROM plugin_calls c
    WHERE c.tenant = cog.tenant() AND coalesce(c.class, 'ask') <> 'readonly' AND (

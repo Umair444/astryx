@@ -237,7 +237,7 @@ def r8_reapply(c, names, orgs):
     from astryx.security.sqlguard.fixture import SCHEMA
     c.execute(SCHEMA.read_text())
     bad = c.execute("SELECT c.relname FROM pg_class c WHERE c.relkind = 'v' AND c.relnamespace = 'public'::regnamespace "
-                    "AND c.relowner <> %s::regrole", (names.schema,)).fetchall()
+                    "AND c.relowner <> %s::regrole AND c.oid NOT IN (SELECT objid FROM pg_depend WHERE deptype = 'e' AND classid = 'pg_class'::regclass)", (names.schema,)).fetchall()
     check("R8 after a re-apply every view is the schema role's again", not bad, str(bad))
     with orgs["a"].connect() as a:
         try:
@@ -369,8 +369,8 @@ def r12_cogstore(names):
     with fixture_db(extra=((REPO / "src/astryx/sql/cog_schema.sql").read_text(),)) as fx, \
             psycopg.connect(fx["dsn"], autocommit=True) as cs:
         n = cr.provision_cogstore(cs, names)
-        bad = cs.execute("SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN "
-                         "('r','v','S') AND relowner <> %s::regrole", (names.cog,)).fetchall()
+        bad = cs.execute("SELECT relname FROM pg_class c WHERE relnamespace = 'public'::regnamespace AND relkind IN "
+                         "('r','v','S') AND relowner <> %s::regrole AND c.oid NOT IN (SELECT objid FROM pg_depend WHERE deptype = 'e' AND classid = 'pg_class'::regclass)", (names.cog,)).fetchall()
         priv = cs.execute("SELECT has_table_privilege(%s, 'users', 'SELECT') AND has_table_privilege(%s, 'links', "
                           "'INSERT') AND has_database_privilege(%s, current_database(), 'CONNECT') AND NOT "
                           "has_database_privilege('public', current_database(), 'CONNECT')",

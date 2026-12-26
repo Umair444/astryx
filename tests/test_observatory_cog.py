@@ -75,6 +75,7 @@ async def echo(path: str, request: Request):
          "cookie": request.headers.get("cookie"), "prefix": request.headers.get("x-forwarded-prefix"),
          "client": request.headers.get("x-astryx-front-client")}
     note(d)
+    d["owner"] = d["key"] == "fx-owner-key"
     r = JSONResponse(d, status_code=201 if path == "made" else 200, headers={"x-backend": tag})
     if path == "login":
         r.set_cookie("backend_session", "secret-" + tag)
@@ -190,10 +191,18 @@ def main():
         st, _, body = call(pf, "/api/cog")
         d = json.loads(body) if st == 200 else {}
         want = [{"org": oa, "name": na, "base": f"/o/{oa}/"}, {"org": ob, "name": nb, "base": f"/o/{ob}/"}]
-        check("both orgs, sorted, federation names from each HOME's .env, /o/<org>/ bases, home null, no port; no "
-              "door in a registry that names none (cog front parity: the default org, else null)",
-              d == {"cog": True, "home": None, "door": None, "orgs": want}, body[:300])
+        check("a stranger is told it is a cog and no more: no org, no home, no port", d.get("cog") is True and d.get("orgs") == []
+              and d.get("home") is None and d.get("door") is None and '"port"' not in body, body[:300])
         check("the front's own: no backend saw /api/cog", not lines(logs[oa]) and not lines(logs[ob]))
+        st, _, body = call(pf, "/api/cog", headers={"x-obs-key": "fx-owner-key"})
+        d = json.loads(body) if st == 200 else {}
+        check("the holder of an owner key sees the orgs that call him their owner: both here, sorted, federation names from "
+              "each HOME's .env, /o/<org>/ bases, no home, no port, no door", d.get("orgs") == want and d.get("home") is None
+              and d.get("door") is None and '"port"' not in body, body[:300])
+        check("...each org's backend judged the key itself", all(
+            [e["path"] for e in lines(logs[o])] == ["/api/whoami"] for o in (oa, ob)), str([lines(logs[o]) for o in (oa, ob)])[:300])
+        for lg in logs.values():
+            lg.write_text("")
 
         print("\nO2 /o/<a>/ IS A'S BACKEND, AND ONLY A'S")
         st, hd, body = call(pf, f"/o/{oa}/made?x=1&y=two", "POST", b"payload-bytes",

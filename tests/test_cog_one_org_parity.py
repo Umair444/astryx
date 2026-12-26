@@ -68,8 +68,8 @@ app = FastAPI()
 ME = os.environ["FX_ORG"]
 
 @app.get("/api/whoami")
-async def whoami():
-    return {"stub": ME}
+async def whoami(request: Request):
+    return {"stub": ME, "owner": request.headers.get("x-obs-key") == "fx-dummy-obskey-parity-0001"}
 
 @app.get("/ear/{path:path}")
 async def ear(path: str, request: Request):
@@ -348,7 +348,7 @@ def run(t, da, ds, procs):
     check("two orgs, no door, nothing chosen: 409 naming /api/cog (as before)", st == 409 and '"/api/cog"' in body, f"{st}")
     st, _, body = call(F2, "/api/whoami", headers={"cookie": "astryx_org=fx-nowhere"})
     check("a cookie naming no org of the cog: 409, never the default", st == 409, f"{st}")
-    doors = [jget(call(f, "/api/cog")[2], "door") for f in (F1, F2, F3)]
+    doors = [jget(call(f, "/api/cog", headers={"x-obs-key": KEY})[2], "door") for f in (F1, F2, F3)]   # his orgs, by his key
     check("/api/cog names the default as door: the only org, the door, none", doors == [O, P, None], str(doors))
 
     print("\nP2 BARE ROOT PATHS")

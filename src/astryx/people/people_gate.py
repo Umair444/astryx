@@ -78,6 +78,9 @@ def grant_main(conn, resident: str = RESIDENT, cleared: str = CLEARED) -> None:
             # the retired split's column grants go with it (the oracle's stale-grant arm; a column loop here was dead)
             conn.execute(sql.SQL("REVOKE ALL ON {} FROM {}").format(I(t), I(r)))
             conn.execute(sql.SQL("GRANT SELECT ON {} TO {}").format(I(t), I(r)))
+    # each table's row policy asks cog.tenant() whose rows these are, as its reader (an org role's own grant, cog.adopt)
+    conn.execute(sql.SQL("GRANT USAGE ON SCHEMA cog TO {}, {}").format(I(resident), I(cleared)))
+    conn.execute(sql.SQL("GRANT SELECT ON cog.orgs TO {}, {}").format(I(resident), I(cleared)))
     conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}, {}").format(I(db), I(resident), I(cleared)))
 
 
