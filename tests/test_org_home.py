@@ -19,6 +19,7 @@
      ImportEnvironment, no PG*, and no EnvironmentFile but B's own .env.
   H7 A MALFORMED REGISTRY FAILS, never reads as absent: config.dsn exits 1 (not a LookupError skip), home.mjs throws,
      spawn refuses, and the guards' predicate exits 2 even when judging it CRASHES (never 1, which reads one org).
+  H11 A CHECK IS ITS ORG'S FILE: pulse_run, started from the checkout, runs the file under the org's HOME.
   H8 ONE ORG: with no registry (and with a ONE-entry registry) orgs.multi is false and the resolver is the old one.
      One org that isn't the primary is a cog, never the checkout.
   H9 BACKUP IS THE ORG'S (BC-S2 arm b): scripts/backup.sh run for org A (pg_dump/pg_dumpall/pg_isready are PATH
@@ -36,6 +37,7 @@ Exit 0 · 1 · 77 (no DB / no git).
 """
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import tarfile
@@ -242,6 +244,26 @@ def arms(fx):
               r.returncode == 2, f"rc {r.returncode} {r.stderr[-200:]}")
     finally:
         fx.reg.write_text(good)
+
+    print("\nH11 A CHECK IS ITS ORG'S FILE:")
+    for home, word in ((co, "the checkout's"), (B, "B's")):
+        (home / "triggers" / "seed").mkdir(parents=True, exist_ok=True)
+        (home / "triggers" / "seed" / "fxhelp.py").write_text(f"WORD = {word!r}\n")
+        (home / "triggers" / "seed" / "fxboth.py").write_text("from triggers.seed.fxhelp import WORD\ndef fxboth(ctx):\n    return WORD\n")
+    (B / "triggers" / "seed" / "fxonly.py").write_text("def fxonly(ctx):\n    return 'only in B'\n")
+    (co / "triggers" / "seed" / "fxprimary.py").write_text("WORD = 1\n")
+    (B / "triggers" / "seed" / "fxlacks.py").write_text("def fxlacks(ctx):\n    try:\n        from triggers.seed import fxprimary\n"
+                                                        "    except ImportError:\n        return 'none'\n    return fxprimary.__file__\n")
+    said = {}
+    for n in ("fxboth", "fxonly", "fxlacks"):
+        r = subprocess.run([str(co / "venv" / "bin" / "python"), str(co / "src" / "astryx" / "pulse" / "pulse_run.py"),
+                            f"triggers/seed/{n}.py", n], input='{"state": {}}', cwd=co, capture_output=True, text=True, timeout=60,
+                           env=fx.env(ASTRYX_HOME=str(B)))
+        said[n] = json.loads(r.stdout)["fire"] if r.returncode == 0 else r.stderr[-200:]
+    check("org B's pulse runs B's file and B's helper where the checkout has one of the same name, and one only B has",
+          (said["fxboth"], said["fxonly"]) == ("B's", "only in B"), str(said))
+    check("a helper only the checkout has is no helper of B's: ImportError, never the primary's file", said["fxlacks"] == "none", str(said))
+    shutil.rmtree(co / "triggers", ignore_errors=True)
 
     print("\nH8 ONE ORG:")
     one = fx.t / "one.json"

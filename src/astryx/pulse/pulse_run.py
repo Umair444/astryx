@@ -20,6 +20,7 @@ import os
 import re
 import runpy
 import sys
+import types
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -98,8 +99,15 @@ class Ctx:
 def main():
     file, func = sys.argv[1], sys.argv[2]
     payload = json.load(sys.stdin)
+    # a check's file is the ORG's (its HOME's triggers/), as the pulse found it: from the checkout, another org of a cog ran the
+    # primary's file of that name, or none (12-29: lab's backup had not run since 10-20)
+    home = paths.estate(__file__)
     sys.path.insert(0, str(REPO))
-    mod = runpy.run_path(str(REPO / file))
+    # what it imports from triggers/ is its org's too, and ONLY its org's: triggers/ has no __init__.py, so on sys.path the two
+    # trees' would merge, and a helper this org lacks would quietly be the primary's (abstractor-1 81093)
+    sys.modules["triggers"] = own = types.ModuleType("triggers")
+    own.__path__ = [str(home / "triggers")]
+    mod = runpy.run_path(str(home / file))
     ctx = Ctx(payload.get("state") or {})
     fire = mod[func](ctx)             # durable wakes were already printed as they were queued
     print(json.dumps({"state": ctx.state,
