@@ -106,14 +106,22 @@ unset ASTRYX_PROC_VERSION
 printf '{"info":{"project_urls":{"Source":"https://github.com/someone-else/astryx"}}}\n' > "$T/pypi-other.json"
 printf '{"info":{"project_urls":{"Source":"https://github.com/Umair444/astryx"}}}\n' > "$T/pypi-ours.json"
 
-# D2: this box, as it is (whatever is installed), with sudo trapped. A deliberate tripwire: once the Python `astryx`
-# CLI is installed on this host, the hand-over arm below should read "$ astryx init" and this arm goes red; update it then.
+# D2: this box, as it is (whatever is installed), with sudo trapped
 out=$(PATH="$T/trap:$PATH" ASTRYX_PYPI_URL="file://$T/absent.json" ./install.sh --dry-run --dir "$T/home/astryx" </dev/null 2>&1); rc=$?
 arm   "(D2) dry-run on this box exits 0" "$rc" 0
 has   "(D2) says it is a dry run" "$out" "DRY RUN: printing every command, running none"
 has   "(D2) the dedicated-machine paragraph comes first" "$out" "agents get full control of this machine"  # org-home: message text, not a path
 has   "(D2) installs from git while PyPI has no astryx" "$out" "git clone https://github.com/Umair444/astryx $T/home/astryx"
-has   "(D2) hands over to ./init.sh (no CLI yet)" "$out" '$ ./init.sh'
+arm   "(D2) hands over to one of the two, whichever this box has" "$(grep -cE '\$ (astryx init|\./init\.sh)$' <<<"$out")" 1
+# ...and which one is pinned on homes of our own: a real astryx command, a link to init.sh (an old install's), and none
+for x in command link none; do mkdir -p "$T/ho-$x/.local/bin"; done
+printf '#!/bin/sh\n:\n' > "$T/ho-command/.local/bin/astryx"; chmod +x "$T/ho-command/.local/bin/astryx"
+printf '#!/bin/sh\n:\n' > "$T/ho-link/init.sh"; chmod +x "$T/ho-link/init.sh"; ln -s "$T/ho-link/init.sh" "$T/ho-link/.local/bin/astryx"
+handover() { HOME="$T/ho-$1" PATH="$T/trap:/usr/local/bin:/usr/bin:/bin" ASTRYX_PYPI_URL="file://$T/absent.json" \
+  ./install.sh --dry-run --dir "$T/home/astryx" </dev/null 2>&1 | grep -oE '\$ (astryx init|\./init\.sh)$'; }
+arm   "(D2a) an installed astryx command: astryx init" "$(handover command)" '$ astryx init'
+arm   "(D2b) an astryx that is only init.sh's link: ./init.sh" "$(handover link)" '$ ./init.sh'
+arm   "(D2c) no astryx at all: ./init.sh" "$(handover none)" '$ ./init.sh'
 arm   "(D2) nothing ran: no sudo/pipx call, no clone on disk" "$( [ -e "$T/RAN" ] || [ -e "$T/home" ]; echo $?)" 1
 
 # D3: a bare Ubuntu inside WSL2: apt, nothing else installed. A minimal PATH with only core utils.

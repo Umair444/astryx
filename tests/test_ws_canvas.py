@@ -38,13 +38,20 @@ def arm(name, ok, detail=""):
 
 # READ-ONLY
 methods = {(r.path, m) for r in M.router.routes for m in getattr(r, "methods", set())}
-arm("every route is a read (GET/HEAD only)", methods and all(m in ("GET", "HEAD") for _, m in methods), sorted(methods))
-arm("the four routes are there", {p for p, _ in methods} == {"/api/ws/canvases", "/api/ws/canvases/{cid}",
-                                                             "/api/ws/canvases/{cid}/render", "/api/ws/canvases/{cid}/data"},
+# one write, sharing with members (owner 11-17, medic 13018): its SQL touches shared_with alone, after cv.share_set judged it
+# (that order is read as text here, the belt; that a refusal STOPS the write is tests/test_member_access.py C3, on the real route)
+SHARE = "/api/ws/canvases/{cid}/share"
+arm("every route is a read (GET/HEAD only) but the share", methods and all(m in ("GET", "HEAD") or (p, m) == (SHARE, "POST") for p, m in methods),
+    sorted(methods))
+arm("the four reads and the share are there", {p for p, _ in methods} == {"/api/ws/canvases", "/api/ws/canvases/{cid}", SHARE,
+                                                                       "/api/ws/canvases/{cid}/render", "/api/ws/canvases/{cid}/data"},
     sorted({p for p, _ in methods}))
 src = SUBJECT.read_text()
-writes = [w for w in ("INSERT", "UPDATE ", "DELETE", "pg_notify", "NOTIFY") if w in src.split('"""', 2)[-1]]
-arm("no SQL write in the module's code", not writes, writes)
+code = src.split('"""', 2)[-1]
+ONE = '"UPDATE canvases SET shared_with=$2 WHERE id=$1"'
+writes = [w for w in ("INSERT", "UPDATE ", "DELETE", "pg_notify", "NOTIFY") if w in code.replace(ONE, "", 1)]
+arm("no SQL write in the module's code but the share's, and share_set comes before it", not writes
+    and 0 < code.find("cv.share_set(") < code.find(ONE), writes)
 
 # GATE
 main_src = (REPO / "observatory" / "api" / "main.py").read_text()
@@ -84,7 +91,7 @@ arm("an author's /kit/ ref is rewritten to the real kit", "https://h/canvas/kit/
 arm("the route renders through bridges.canvas_shell.render", "from bridges.canvas_shell import render" in src)
 
 # SHAPE
-row = {"id": 7, "title": "Pulse", "agent": "painter", "user_name": "owner", "tier": "org", "ver": 4, "brief": None,
+row = {"id": 7, "title": "Pulse", "agent": "painter", "user_name": "owner", "tier": "org", "ver": 4, "brief": None, "shared_with": ["7"],
        "updated_at": datetime(2026, 11, 11, tzinfo=timezone.utc)}
 s = M.shape(row)
 arm("a canvas names its thread cv:canvas-<id>", s["thread"] == "cv:canvas-7", s)
@@ -97,8 +104,10 @@ WEB = REPO / "observatory" / "web" / "src" / "chat"
 frame = (WEB / "canvas" / "CanvasFrame.tsx").read_text()
 arm("the frame's sandbox is canvas's (scripts + forms, never same-origin)",
     "const SANDBOX = 'allow-scripts allow-forms'" in frame and "allow-same-origin" not in frame)
-arm("the frame writes nothing: no POST/PUT/DELETE, no apiPost/apiSend in the canvas client",
-    not any(w in (WEB / "canvas" / f).read_text() for f in ("CanvasFrame.tsx", "CanvasPanel.tsx", "CanvasCard.tsx", "api.ts")
+SHARED = "apiSend<{ id: number; shared: string[] }>('POST', `/ws/canvases/${id}/share`, { shared })"
+client = lambda f: (WEB / "canvas" / f).read_text().replace("import { api, apiSend }", "", 1).replace(SHARED, "", 1)   # noqa: E731
+arm("the canvas client writes nothing but the share: no other POST/PUT/DELETE, apiPost or apiSend",
+    not any(w in client(f) for f in ("CanvasFrame.tsx", "CanvasPanel.tsx", "CanvasCard.tsx", "api.ts")
             for w in ("apiPost", "apiSend", "method: 'POST'", "'DELETE'", "'PUT'")))
 arm("the page's data.set stays in the frame's memory; ask is refused",
     "local.current = { ...local.current" in frame and "reply(false, undefined, 'Asking from the page works in canvas" in frame)

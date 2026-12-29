@@ -165,6 +165,9 @@ DEF_TXT = re.compile(r"^(\s*)(?:async\s+)?def\s+\w+")
 MOD_ENV_NAME = re.compile(r"""^([A-Za-z_]\w*)\s*(?::[^=]*)?=[^=].*["'](?:[^"'\n]*/)?\.env["']""")
 # DECLARED, never a silent skip: (file, def) -> why that site is not a config reader. A stale entry is RED.
 EXEMPT = {
+    ("src/astryx/orgs.py", "_main"):
+        "`orgs.py front-env` PRINTS the path of the .env with this host's front settings, for init.sh and scripts/https.sh to "
+        "read; this process never opens it",
     ("observatory/api/federation.py", "run_introduce"):
         "hands the home's .env PATH to the introduction child (src/astryx/federation/introduce_run.py --env), which "
         "reads it through introduce.load_env, i.e. config.read_env (E14); this process never opens it",

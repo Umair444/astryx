@@ -64,6 +64,7 @@ Exits 77 when there's no .env/DSN/psycopg/fixture DB: that means nothing was ver
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -132,7 +133,8 @@ def ddl(name):
     # The table's own closing ");" starts a line. A bare ");" search would also stop inside a
     # column comment, and turns has one.
     i = text.index(f"CREATE TABLE IF NOT EXISTS {name} (")
-    return text[i:text.index("\n);", i) + 3]
+    # ...and the columns it was given since: the hook writes the table as it is, not as it began
+    return text[i:text.index("\n);", i) + 3] + "\n" + "\n".join(re.findall(rf"^ALTER TABLE {name} ADD COLUMN IF NOT EXISTS [^;]*;", text, re.M))
 
 
 def tree(broken_toolreg=False):
