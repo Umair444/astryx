@@ -34,6 +34,7 @@ import os
 import runpy
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -175,6 +176,24 @@ check("_capability_removal_trace: grant:geoloc is TRACED (removed from tracked s
 check("_capability_removal_trace: mcp:geoloc STAYS traceless (gitignored source, "
       "the stale-commit fail-open bait)",
       _capability_removal_trace("mcp:geoloc") is False)
+# WHERE THE GRANTS ARE LISTED (12-29): they moved from spawn.sh to mcp/registry.json on 11-17, and a list that read as empty
+# watched nothing for six weeks. The watch's list is the registry's own, and an empty one is an error, never "no grants"
+_reg = json.loads((REPO / "mcp" / "registry.json").read_text())
+check("grant_servers is exactly the registry's granted servers, and there are some", set(mod["grant_servers"]()) ==
+      {n for n, e in _reg.items() if e.get("who") == "grant"} and len(mod["grant_servers"]()) > 3, mod["grant_servers"]())
+with tempfile.TemporaryDirectory() as _td:
+    _g, _was = mod["grant_servers"].__globals__, mod["grant_servers"].__globals__["REGISTRY"]
+    _g["REGISTRY"] = Path(_td) / "registry.json"
+    _g["REGISTRY"].write_text(json.dumps({"tools": {"who": "every"}}))
+    try:
+        mod["grant_servers"]()
+        _said = "nothing"
+    except RuntimeError as e:
+        _said = str(e)
+    _g["REGISTRY"] = _was
+check("a registry that grants nothing is an error, never an empty watch", "nothing watches them" in _said, _said)
+check("_capability_removal_trace: a grant removed when they lived in spawn.sh is still traced",
+      _capability_removal_trace("grant:contacts") is True)
 check("_capability_removal_trace: a still-present grant is not a removal",
       _capability_removal_trace("grant:channels") is False)
 check("_capability_removal_trace: an unknown kind falls to traceless (fail-safe)",
