@@ -203,8 +203,12 @@ def baseline(trace_dir: str, path: Path = None) -> int:
             rows[lk]["fn"] = fingerprint(key)
     if privacy.ERRORS:
         raise SystemExit(f"refusing: privacy classification failed ({len(privacy.ERRORS)})")
-    doc["header"] |= {"debt_rows": len(rows), "baseline": {"commit": rep["stamp"]["commit"], "rows": len(rows),
-                                                            "date": datetime.date.today().isoformat()}}
+    run = Path(trace_dir) / "run_id"              # the whole header is this run's: one ledger, one provenance (a1 81091)
+    doc["header"] = {k: v for k, v in doc["header"].items() if k == "extractors_listed"} | {
+        **rep["stamp"], "covering_sha": rep.get("covering_sha"), "run": run.read_text().strip() if run.exists() else "",
+        "generated_at": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"), "sites_total": len(rep["sites"]),
+        "counts": rep.get("counts"), "untraced_children": rep.get("untraced_children"), "debt_rows": len(rows),
+        "baseline": {"commit": rep["stamp"]["commit"], "rows": len(rows), "date": datetime.date.today().isoformat()}}
     path.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
     return n
 
