@@ -169,16 +169,19 @@ def main():
             ev = {"hook_event_name": "StopFailure", "error": "rate_limit", "transcript_path": str(tp), "session_id": "s2",
                   "last_assistant_message": "You've hit your session limit · resets 2:50pm (Asia/Karachi)"}
             S.dsn, stdin = (lambda: d["url"]), sys.stdin
+            os.environ["ASTRYX_RUN_ON"] = "work"
             sys.stdin = io.StringIO(json.dumps(ev))
             try:
                 S.main()
             finally:
                 sys.stdin = stdin
+                os.environ.pop("ASTRYX_RUN_ON")
         with psycopg.connect(d["url"]) as c2:
-            got = c2.execute("SELECT kind, content, meta->>'error', meta->'turn_msgs' FROM steps WHERE agent='seed' ORDER BY id DESC LIMIT 1").fetchone()
+            got = c2.execute("SELECT kind, content, meta->>'error', meta->'turn_msgs', meta->>'run_on' FROM steps WHERE agent='seed' ORDER BY id DESC LIMIT 1").fetchone()
             arm("T4 StopFailure: one 'stopped' step, Claude Code's words, its error and its turn's opening message",
                 got is not None and got[0] == "stopped" and got[1].startswith("You've hit your session limit") and got[2] == "rate_limit"
                 and got[3] == [mid], got)
+            arm("T4 ...and the key the session ran on", got[4] == "work", got)
 
 
 try:

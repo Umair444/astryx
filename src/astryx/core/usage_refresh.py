@@ -99,6 +99,16 @@ def extract(body: dict) -> dict:
     return out
 
 
+def ends() -> float | None:
+    """When the host's Claude sign-in ends for good (epoch seconds): past it no refresh renews it and every turn is refused
+    until a human signs in. None: there is no such sign-in here, or its file names no date. Nothing else of it leaves."""
+    try:
+        at = (json.loads(CRED.read_text()).get("claudeAiOauth") or {}).get("refreshTokenExpiresAt")
+        return float(at) / 1000 if at else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def snapshot(timeout: int = 4, token: str | None = None, credential: str | None = None) -> dict | None:
     """A wire-safe account-usage snapshot for the Stop hook to store on the turn row.
 

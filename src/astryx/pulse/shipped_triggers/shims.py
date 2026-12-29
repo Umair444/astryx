@@ -98,6 +98,11 @@ nothing explains. To retire it:
 `trigger action=retire name=plugin_unexplained` (a tombstone the pulse honours). Deleting this file does NOT retire it: init.sh would reinstall."""
 from astryx.pulse.shipped_triggers.plugin_unexplained import plugin_unexplained  # noqa: F401
 ''',
+    'login_ending': '''"""Live install of the shipped login watch (one writer: src/astryx/pulse/shipped_triggers/login_ending.py): tells the owner before
+the Claude login his agents run on ends, and when it has. To retire it:
+`trigger action=retire name=login_ending` (a tombstone the pulse honours). Deleting this file does NOT retire it: init.sh would reinstall."""
+from astryx.pulse.shipped_triggers.login_ending import login_ending  # noqa: F401
+''',
 }
 
 NAMES: dict[str, tuple[str, ...]] = {
@@ -117,6 +122,7 @@ NAMES: dict[str, tuple[str, ...]] = {
     'channel_unlinked': ('channel_unlinked',),
     'channel_parity': ('channel_parity',),
     'plugin_unexplained': ('plugin_unexplained',),
+    'login_ending': ('login_ending',),
 }
 
 

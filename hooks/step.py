@@ -530,15 +530,18 @@ def step_meta(base, msgs, sub=None, extra=None):
     """steps.meta: the ledger's (a Jsonb or None) plus the requests the step serves (turn_msgs), for a helper's step
     who it is, and the scope's other chats (waiting / acked / many / since, scope_extra). A body on arun that runs its
     threads apart is ONE conversation per session, and the runtime names it in the session's env (ARUN_THREAD, from
-    the runtime's harnesses.json session_meta): `thread` is then the runtime's record, never inferred from the transcript."""
-    thread = os.environ.get("ARUN_THREAD", "")
-    if not msgs and not sub and not extra and not thread:
+    the runtime's harnesses.json session_meta): `thread` is then the runtime's record, never inferred from the transcript.
+    `run_on`: the key this session runs on, when it isn't the org's own login (as turns.run_on)."""
+    thread, run_on = os.environ.get("ARUN_THREAD", ""), os.environ.get("ASTRYX_RUN_ON", "")
+    if not msgs and not sub and not extra and not thread and not run_on:
         return base
     try:
         from psycopg.types.json import Jsonb
         d = dict(base.obj) if base is not None else {}
         if thread:
             d["thread"] = thread
+        if run_on:
+            d["run_on"] = run_on
         if msgs:
             d["turn_msgs"] = msgs
         if sub:
@@ -950,7 +953,9 @@ def handle_stop(cur, agent, h, strip=None):
     try:
         if started_at:
             dt = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
-            duration_ms = int((datetime.now(timezone.utc) - dt).total_seconds() * 1000)
+            ms = int((datetime.now(timezone.utc) - dt).total_seconds() * 1000)
+            duration_ms = ms if ms < 2 ** 31 else None     # the column's width, 24 days: an old transcript taken up again has
+            #                                                no length worth keeping, and must not cost the turn its row
     except Exception:
         pass
 
