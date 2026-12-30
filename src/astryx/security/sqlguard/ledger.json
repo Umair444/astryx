@@ -69,6 +69,9 @@
    "branch_check prep: hardening precondition, template, repo, estate, env",
    "branch_check: differential verdict, prod witness, clean refusal"
   ],
+  "devtools/cog_add_org.py::make_db\u001finsert into schema_applied (id, sha) values (1, ?) on conflict (id) do update set sha = excluded.sha, applied_at = now()": [
+   "cog_add_org: an org's own setup path, every step judged first, nothing made on a dry-run (plan-11324 S3f S5)"
+  ],
   "devtools/cog_roles.py::_is_super\u001fselect rolsuper from pg_roles where rolname = current_user": [
    "cog-rls slice 2: roles (schema owner, org group, org_<key>), ownership sweep, org DML only, prefixed shared store + its guard, ear helpers, DSN census, registry role",
    "cog-rls slice 3: RLS on (ENABLE+FORCE, tenant policy, default cog.tenant()), security_invoker views, secret per-org NOTIFY tokens, tenant-keyed lock, no cross-org read/write/escape, census",
@@ -114,25 +117,23 @@
   "hooks/step.py::_labelled_auto_deliver\u001fupdate messages set turn_id=? where id=?": [
    "release seats: a labelled member writes only through the door"
   ],
-  "hooks/step.py::handle_stop\u001fselect id from turns where agent=? and session_id is not distinct from ? and started_at=?::timestamptz order by id desc limit 1": [
+  "hooks/step.py::handle_stop\u001fselect (regexp_match(thread, '^(?:plan|goal)-(\\d+)$'))[1]::bigint from messages where id=?": [
    "a turn a Stop hook made go on is ONE turn, and its continuation delivers nothing by itself (medic 12441)",
+   "release seats: a labelled member writes only through the door",
+   "session strip: a tier-labelled session's steps and turns carry metadata only, it starts no child session"
+  ],
+  "hooks/step.py::handle_stop\u001fupdate classifications set turn_id=? where agent=? and turn_id is null and (session_id is null or session_id = ?) and ts >= ?::timestamptz - interval '10 seconds'": [
+   "a turn a Stop hook made go on is ONE turn, and its continuation delivers nothing by itself (medic 12441)",
+   "doctor units-drift: a live orphan is not told to self-delete",
    "release seats: a labelled member writes only through the door",
    "session strip: a tier-labelled session's steps and turns carry metadata only, it starts no child session",
    "tool ledger: ids only, ledger authorship"
   ],
-  "hooks/step.py::handle_stop\u001fupdate classifications set turn_id=? where agent=? and turn_id is null and (session_id is null or session_id = ?) and ts >= ?::timestamptz - interval '10 seconds'": [
-   "doctor units-drift: a live orphan is not told to self-delete"
-  ],
-  "hooks/step.py::handle_stop\u001fupdate messages set turn_id=? where from_agent=? and from_org='local' and turn_id is null and ts >= ?::timestamptz": [
-   "doctor units-drift: a live orphan is not told to self-delete"
+  "hooks/step.py::handle_stop\u001fupdate turns set ended_at=now(), duration_ms=?, source=?, input_prompt=?, input_msg_id=?, num_responses=?, num_tools=?, char_count=?, tokens_in=?, tokens_out=?, model=?, stop_reason=?, raw_payload=?, usage_snapshot=?, goal_id=?, run_on=? where id=? returning id": [
+   "a turn a Stop hook made go on is ONE turn, and its continuation delivers nothing by itself (medic 12441)"
   ],
   "hooks/step.py::main\u001fselect ended_at from turns where agent=? order by id desc offset 1 limit 1": [
    "session strip: a tier-labelled session's steps and turns carry metadata only, it starts no child session"
-  ],
-  "hooks/step.py::usage_snapshot\u001fselect ended_at from turns where usage_snapshot is not null and usage_snapshot->>'credential' is not distinct from ? order by ended_at desc limit 1": [
-   "release seats: a labelled member writes only through the door",
-   "session strip: a tier-labelled session's steps and turns carry metadata only, it starts no child session",
-   "tool ledger: ids only, ledger authorship"
   ],
   "mcp/memory/resolvers.py::_run_cypher\u001f*": [
    "memory ask() hides tier-private data"
@@ -413,6 +414,9 @@
   ],
   "src/astryx/core/routes.py::standing_sync\u001fselect id, chat, agent, rule from route where channel = ? and purpose = 'standing' order by id": [
    "connect: an agent's connection to a person, opened, renewed, ended; links only by the person"
+  ],
+  "src/astryx/core/runtime_env.py::approved_budget\u001fselect allowance_tokens from org_requests where key = ? and state = 'approved' order by decided_at desc limit 1": [
+   "sign-up: a pending org a cog admin decides; a new email proves itself by a code"
   ],
   "src/astryx/core/wake_audit.py::consecutive_drops\u001fselect to_agent, id from messages m join (select distinct agent from turns) a on a.agent = m.to_agent where m.status='delivered' and m.ts > now() - make_interval(hours => ?) and m.ts < now() - make_interval(hours => 2) and (?::text is null or m.to_agent = ?) order by m.to_agent, m.id desc": [
    "wake-audit classifier"
@@ -727,31 +731,10 @@
    "plugins: the reconciler (every ledger row says what let it run; plugin_unexplained is empty after every legitimate call and shows every forged one)",
    "plugins: tool triggers through pulse (the closed core set, wakes from plugin:<id>, failures back off, walls)"
   ],
-  "src/astryx/pulse/alarm.py::ring_owner\u001fselect id, channel, chat, agent, purpose, rule, person from route where purpose = 'standing'": [
-   "plugins: the reconciler (every ledger row says what let it run; plugin_unexplained is empty after every legitimate call and shows every forged one)"
-  ],
-  "src/astryx/pulse/pulse.py::hold\u001fdelete from held_wakes where agent=? and trigger=? and to_agent=? and coalesce(thread,'')=coalesce(?,'') and not elided and supersede": [
-   "every trigger wake leaves through the pulse (4227 S1c)"
-  ],
-  "src/astryx/pulse/pulse.py::hold\u001finsert into held_wakes (agent, trigger, from_agent, from_org, to_agent, to_org, thread, intent, body, supersede) values (?,?,?,?,?,?,?,?,?,?)": [
-   "every trigger wake leaves through the pulse (4227 S1c)"
-  ],
-  "src/astryx/pulse/pulse.py::hold\u001fupdate held_wakes set elided = true where id in (select id from held_wakes where agent=? and trigger=? and to_agent=? and coalesce(thread,'')=coalesce(?,'') and not elided order by id desc offset ?)": [
-   "every trigger wake leaves through the pulse (4227 S1c)"
-  ],
   "src/astryx/pulse/pulse.py::post\u001fupdate messages set body=? where id=? and status='pending'": [
    "pulse canary: astryx won't import -> one alarm, every trigger stays enabled",
    "pulse: an alarm is never left with an agent nobody runs (to the seed, else the owner); an unread one says the newest too",
    "trigger: the expand, normalize, guarded read, one-shots, the tool's naive path (a4 plan-12214)"
-  ],
-  "src/astryx/pulse/pulse.py::release\u001fdelete from held_wakes where id = any(?)": [
-   "every trigger wake leaves through the pulse (4227 S1c)"
-  ],
-  "src/astryx/pulse/pulse.py::release\u001fselect count(*), min(raised_at) from held_wakes where agent=? and trigger=? and to_agent=? and coalesce(thread,'')=coalesce(?,'') and elided and released_at is null": [
-   "every trigger wake leaves through the pulse (4227 S1c)"
-  ],
-  "src/astryx/pulse/pulse.py::release\u001fupdate held_wakes set released_at = now() where agent=? and trigger=? and to_agent=? and coalesce(thread,'')=coalesce(?,'') and elided and released_at is null": [
-   "every trigger wake leaves through the pulse (4227 S1c)"
   ],
   "src/astryx/pulse/pulse.py::tick\u001fupdate triggers set last_eval=? where id=?": [
    "tests/test_trigger_tool.py"
@@ -790,6 +773,9 @@
   ],
   "src/astryx/security/sqlguard/canary.py::canary\u001fselect n, (mod(n, 2) = 0) as even from generate_series(1, 2) as n where n > ?": [
    "sqlguard canary: the shim observes through the real Ctx.sql"
+  ],
+  "src/astryx/security/sqlguard/enforce.py::enforce\u001fselect datname from pg_database where datname like 'astryx_fx_%'": [
+   "sqlguard seen: enforce is read-only on the seen-set clocks unless it is the timer"
   ],
   "src/astryx/security/sqlguard/fixture.py::_stamp_rels\u001fselect c.oid, quote_ident(n.nspname)||'.'||quote_ident(c.relname) from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p','v','m') and n.nspname not in ('pg_catalog','information_schema','ag_catalog','topology') and n.nspname not like 'pg_toast%%' and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')": [
    "agent heal arm two: its pending-rows SQL in a fixture",
@@ -898,63 +884,7 @@
    "windows on demand: claim before start, refuse naming the holder, idle stop only of its own starts"
   ]
  },
- "extractors": {
-  "tests/test_ear_store.py": {
-   "gates": [
-    "hearing: utterances retention (day partitions, DROP, TTL arm, trigger)"
-   ],
-   "listed_since": "2026-10-10",
-   "reason": "hearing S1 (a4 #43670): derived for CREATE TABLE \u2026 PARTITION OF utterances, not for a fixture of its own. The DB IS src/astryx/security/sqlguard/fixture.py's (fixture_db, schema.sql stamped); the creates are ear_store.maintain()'s run-time day partitions (the code under test) and the RED controls' planted partitions (an expired day, a DEFAULT, an overlapping manual one). Proposed fix in the judge, not here: a PARTITION OF a stamp-valid parent is part of that fixture",
-   "trip": {
-    "goal": 8674,
-    "state": "open"
-   }
-  },
-  "tests/test_funded_by.py": {
-   "gates": [
-    "3499 funded_by attribution + W-birth intact"
-   ],
-   "listed_since": "2026-09-29",
-   "reason": "B1: applies schema.sql WHOLE to a throwaway DB it never stamps (derived once _CREATE stopped anchoring at text start); migrate to src/astryx/security/sqlguard/fixture.py",
-   "trip": {
-    "goal": 4243,
-    "state": "done"
-   }
-  },
-  "tests/test_hearing.py": {
-   "gates": [
-    "hearing: hear() workers, pointer, span-fetch, fence"
-   ],
-   "listed_since": "2026-10-10",
-   "reason": "hearing S2: derived only for ear_store.maintain()'s run-time CREATE TABLE \u2026 PARTITION OF utterances (the day partitions the pointer arms need) inside src/astryx/security/sqlguard/fixture.py's stamped fixture_db; the same misclassification as tests/test_ear_store.py",
-   "trip": {
-    "goal": 8674,
-    "state": "open"
-   }
-  },
-  "tests/test_room_db.py": {
-   "gates": [
-    "the Room's SQL on a fixture schema: voiceprints, the router, the ear's speaker stamp, the speaker's claim/voice/ask"
-   ],
-   "listed_since": "2026-10-11",
-   "reason": "the Room (owner 10-11): derived only for ear_store.maintain()'s run-time CREATE TABLE \u2026 PARTITION OF utterances inside src/astryx/security/sqlguard/fixture.py's stamped fixture_db; the same misclassification as tests/test_ear_store.py and tests/test_hearing.py",
-   "trip": {
-    "goal": 8674,
-    "state": "open"
-   }
-  },
-  "tests/test_tool_ledger.py": {
-   "gates": [
-    "tool ledger: ids only, ledger authorship"
-   ],
-   "listed_since": "2026-09-29",
-   "reason": "seed: builds an UNSTAMPED fixture; migrate to src/astryx/security/sqlguard/fixture.py",
-   "trip": {
-    "goal": 4243,
-    "state": "done"
-   }
-  }
- },
+ "extractors": {},
  "header": {
   "baseline": {
    "commit": "29337031f7cd0155c280415138d376fe28f8f178",
@@ -970,7 +900,7 @@
    "UNEXECUTED": 254
   },
   "covering_sha": "9e12b05893173e1b378e8a5cbddd33d095db7e0dbb756448ad99365da3841564",
-  "debt_rows": 487,
+  "debt_rows": 477,
   "env": {
    "ASTRYX_COG_REGISTRY": "ff9cdb4508d76fc2",
    "ASTRYX_FIXTURE_ADMIN_DSN": null,
@@ -990,7 +920,7 @@
   "estate_code_hash": "9273345dcd56bae5f973fef780b843c12a2efd6f1168c2de8f4010d9f3612f92",
   "estate_files": 5101,
   "estate_hash": "98aa3e3cb331f6db70546cad2651dbc10c66e3e00bf452002d7bde067b39945e",
-  "extractors_listed": 5,
+  "extractors_listed": 0,
   "generated_at": "2026-12-29T14:43:32+00:00",
   "run": "r1798528940x11698",
   "seal": {
@@ -4611,6 +4541,13 @@
    "reason": "seed",
    "tk": "sha256t:e4f56d4e376611cf85f23148d24ca1693b95e119e01da43e2a8c6761b899cb33"
   },
+  "devtools/cog_add_org.py::make_db\u001finsert into schema_applied (id, sha) values (1, ?) on conflict (id) do update set sha = excluded.sha, applied_at = now()": {
+   "admitted": "2026-12-30",
+   "debt": "EXECUTED/FIXTURE-DDL",
+   "fn": "sha256f:f39fa583cc45564893c3471f83a0bf0221465ca7d76e0438e056389d5fa97d1e",
+   "reason": "graded for the first time on 12-30, once test_cog_add_org passed the trace on: it stamps the database the tool itself has just made, never a fixture_db one",
+   "tk": "sha256t:54dab97384da70d2e0b276267983e3501c23fe9601c4d733cdb791151c59cc57"
+  },
   "devtools/cog_roles.py::_is_super\u001fselect rolsuper from pg_roles where rolname = current_user": {
    "debt": "EXECUTED",
    "fn": "sha256f:6586b4692cdb82bced52850aef844d784be989ddb61a8700cef87789472f9357",
@@ -4796,40 +4733,31 @@
    "tk": "sha256t:49ee6a665c1289aa4d72b3ff31f8ed59208e53f00a28a67731e17be21dee12ff"
   },
   "hooks/step.py::handle_stop\u001finsert into steps (agent, kind, content) values (?,'error',?)": {
-   "admitted": "2026-10-18",
+   "admitted": "2026-12-30",
    "debt": "UNEXECUTED",
-   "fn": "sha256f:9dd93b36b60eb109da9873566b0899c18700f1527277ddc22ff7ee88e33fd776",
-   "reason": "fault path: written only when the secret cleaner is unavailable (clean_ok false, plan-5497 S1a); no traced gate makes redaction unavailable inside the hook (medic 10-18)",
+   "fn": "sha256f:32d6894ffaa8131f886e67e3b48fdfb00a9a3b5a520da2a6dfb3d55acbffb7ac",
+   "reason": "unchanged statement; handle_stop gained run_on on 12-29 (the turn's credential), so it is listed anew. Fault path: written only when the secret cleaner is unavailable (plan-5497 S1a); no traced gate makes redaction unavailable inside the hook",
    "tk": "sha256t:dcbb15d14a78c48ddaeb6a0c8c94f21395d9ba1050c10e325801178dc7693c83"
   },
   "hooks/step.py::handle_stop\u001fselect (regexp_match(thread, '^(?:plan|goal)-(\\d+)$'))[1]::bigint from messages where id=?": {
-   "debt": "NOT-SEARCHED-AT-SEED",
-   "fn": "sha256f:9dd93b36b60eb109da9873566b0899c18700f1527277ddc22ff7ee88e33fd776",
-   "reason": "seed",
+   "admitted": "2026-12-30",
+   "debt": "EXECUTED",
+   "fn": "sha256f:32d6894ffaa8131f886e67e3b48fdfb00a9a3b5a520da2a6dfb3d55acbffb7ac",
+   "reason": "unchanged statement; handle_stop gained run_on on 12-29 (the turn's credential), so it is listed anew. Reads a plan-/goal- number off the message a turn answered: only one answer is seen",
    "tk": "sha256t:18de4898d3209b446c984c31c569e404175d455749eef4a9652cbf91a18e4702"
   },
-  "hooks/step.py::handle_stop\u001fselect id from turns where agent=? and session_id is not distinct from ? and started_at=?::timestamptz order by id desc limit 1": {
-   "debt": "EXECUTED",
-   "fn": "sha256f:9dd93b36b60eb109da9873566b0899c18700f1527277ddc22ff7ee88e33fd776",
-   "reason": "seed",
-   "tk": "sha256t:befdca8d5f131c6be3aee2d8626ca35930f648004647070fa0ebe0639af12b91"
-  },
   "hooks/step.py::handle_stop\u001fupdate classifications set turn_id=? where agent=? and turn_id is null and (session_id is null or session_id = ?) and ts >= ?::timestamptz - interval '10 seconds'": {
+   "admitted": "2026-12-30",
    "debt": "EXECUTED",
-   "fn": "sha256f:9dd93b36b60eb109da9873566b0899c18700f1527277ddc22ff7ee88e33fd776",
-   "reason": "seed",
+   "fn": "sha256f:32d6894ffaa8131f886e67e3b48fdfb00a9a3b5a520da2a6dfb3d55acbffb7ac",
+   "reason": "unchanged statement; handle_stop gained run_on on 12-29 (the turn's credential), so it is listed anew. Runs in test_turn_once, whose fixtures hold no classification to stamp: only the zero-row answer is seen",
    "tk": "sha256t:be2059108f6d08874b25a2733f91fa3cf70b56189913e90486e320bf30477b80"
   },
-  "hooks/step.py::handle_stop\u001fupdate messages set turn_id=? where from_agent=? and from_org='local' and turn_id is null and ts >= ?::timestamptz": {
-   "debt": "EXECUTED",
-   "fn": "sha256f:9dd93b36b60eb109da9873566b0899c18700f1527277ddc22ff7ee88e33fd776",
-   "reason": "seed",
-   "tk": "sha256t:f09629621bb079493a9acd454057f9546e912b7a3e064a5752838f16ab02f466"
-  },
   "hooks/step.py::handle_stop\u001fupdate turns set ended_at=now(), duration_ms=?, source=?, input_prompt=?, input_msg_id=?, num_responses=?, num_tools=?, char_count=?, tokens_in=?, tokens_out=?, model=?, stop_reason=?, raw_payload=?, usage_snapshot=?, goal_id=?, run_on=? where id=? returning id": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:9dd93b36b60eb109da9873566b0899c18700f1527277ddc22ff7ee88e33fd776",
-   "reason": "seed",
+   "admitted": "2026-12-30",
+   "debt": "EXECUTED",
+   "fn": "sha256f:32d6894ffaa8131f886e67e3b48fdfb00a9a3b5a520da2a6dfb3d55acbffb7ac",
+   "reason": "unchanged statement; handle_stop gained run_on on 12-29 (the turn's credential), so it is listed anew. The replayed-turn UPDATE by id: test_turn_once only ever matches its one row, never none",
    "tk": "sha256t:6cbef88a67aa2a6caab2fe1e1308e608a672d7ed694e30065ebf69d5a5c05a0a"
   },
   "hooks/step.py::main\u001finsert into steps (agent, kind, content) values (?,'error',?)": {
@@ -4844,12 +4772,6 @@
    "fn": "sha256f:97b874b2cdc3eaeaecf7d4a6ab63f739e9c686ccdff3524fc258020bc52c77d2",
    "reason": "seed",
    "tk": "sha256t:48e2c635dedb6ff05a59b63fe344b9bd85b665328b63e6baf4a2f706dc021922"
-  },
-  "hooks/step.py::main\u001finsert into steps (agent, kind, content, meta) values (?,'stopped',?,?)": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:97b874b2cdc3eaeaecf7d4a6ab63f739e9c686ccdff3524fc258020bc52c77d2",
-   "reason": "seed",
-   "tk": "sha256t:1e3ffc9dfed1883e0a224a796ba9a76ea2e3d4b3e0842c23a46485815a1e8f28"
   },
   "hooks/step.py::main\u001finsert into steps (agent, kind, content, meta) values (?,'tool_done',?,?)": {
    "debt": "NOT-SEARCHED-AT-SEED",
@@ -4868,12 +4790,6 @@
    "fn": "sha256f:dfaac0ab56f242bba0197dd28750796aa0a411200e8b210a588d133e5e5ac660",
    "reason": "seed",
    "tk": "sha256t:7d3cfeae0832cb584410db21428b68f516d5158add38455ae048e9b295147184"
-  },
-  "hooks/step.py::usage_snapshot\u001fselect ended_at from turns where usage_snapshot is not null and usage_snapshot->>'credential' is not distinct from ? order by ended_at desc limit 1": {
-   "debt": "EXECUTED",
-   "fn": "sha256f:d982a7ab1b3246b6a90b47b5266e9e383459b198bd400d67b889b58fd8b81c60",
-   "reason": "seed",
-   "tk": "sha256t:276690cc25e7ba1026e3ed5733cd0bdf28bb57421f5969bcb5c08a4f2b86dd40"
   },
   "hooks/usage.py::<module>\u001fselect coalesce(max((raw_payload->'usage'->>'context')::bigint),0) from (select raw_payload from turns where agent=? order by id desc limit 200) t": {
    "admitted": "2026-10-11",
@@ -6385,6 +6301,13 @@
    "reason": "seed",
    "tk": "sha256t:b6830552c6580d22f7be93dd57c9bba50e1f03bd27e47cb8cefbef3500ad1edf"
   },
+  "src/astryx/core/runtime_env.py::approved_budget\u001fselect allowance_tokens from org_requests where key = ? and state = 'approved' order by decided_at desc limit 1": {
+   "admitted": "2026-12-30",
+   "debt": "EXECUTED/FIXTURE-DDL",
+   "fn": "sha256f:493dbaf6959b3c64ff3f9e6d755d4fa9a45d707308391c9244cf3722673f4d62",
+   "reason": "graded for the first time on 12-30, once test_signup passed the trace on: it reads the cog store, whose schema (cog_schema.sql) no stamped fixture carries",
+   "tk": "sha256t:7947fc5f3719df5fe3c9eb388c365e5b469734ed0f90145dae7a36d588f87b59"
+  },
   "src/astryx/core/toolreg.py::authorship\u001fselect distinct meta->>'registry_id' from steps where meta ? 'registry_id'": {
    "debt": "UNEXECUTED",
    "fn": "sha256f:cb7e536d8f6acceecd7cd61ef35fa0d6d3dc831ad6f08c591464fd849308766a",
@@ -7001,59 +6924,11 @@
    "reason": "seed",
    "tk": "sha256t:74acb8e89426b4ea0efcfbfdcd3419af927d94fa5fa9cfe5e8e18218c1da579f"
   },
-  "src/astryx/pulse/alarm.py::ring_owner\u001fselect id, channel, chat, agent, purpose, rule, person from route where purpose = 'standing'": {
-   "debt": "EXECUTED",
-   "fn": "sha256f:e550bc3b5a12d65f189eb7c64f37ea8d458526047d2327736aa319722f8d74b1",
-   "reason": "seed",
-   "tk": "sha256t:592fa3b70f44f8d8f92b21ee8eafde64e12e4308877b6abf13f40c8717ccaaea"
-  },
-  "src/astryx/pulse/pulse.py::hold\u001fdelete from held_wakes where agent=? and trigger=? and to_agent=? and coalesce(thread,'')=coalesce(?,'') and not elided and supersede": {
-   "debt": "EXECUTED/FIXTURE-DDL",
-   "fn": "sha256f:d6d4ddd6bd7df309513abcb270dea90ee73ff87be812192e12c3b067dd3255bb",
-   "reason": "seed",
-   "tk": "sha256t:cfd8289b8cb16a84efdaed60e2d392660b2b3cbf751a69b1d55a681d45acac51"
-  },
-  "src/astryx/pulse/pulse.py::hold\u001finsert into held_wakes (agent, trigger, from_agent, from_org, to_agent, to_org, thread, intent, body, supersede) values (?,?,?,?,?,?,?,?,?,?)": {
-   "debt": "EXECUTED/FIXTURE-DDL",
-   "fn": "sha256f:d6d4ddd6bd7df309513abcb270dea90ee73ff87be812192e12c3b067dd3255bb",
-   "reason": "seed",
-   "tk": "sha256t:7b47e8be2d33d8f7022c69c5b96c9371ba8ff3aebee5b4f5205094c49f69bc8f"
-  },
-  "src/astryx/pulse/pulse.py::hold\u001fupdate held_wakes set elided = true where id in (select id from held_wakes where agent=? and trigger=? and to_agent=? and coalesce(thread,'')=coalesce(?,'') and not elided order by id desc offset ?)": {
-   "debt": "EXECUTED/FIXTURE-DDL",
-   "fn": "sha256f:d6d4ddd6bd7df309513abcb270dea90ee73ff87be812192e12c3b067dd3255bb",
-   "reason": "seed",
-   "tk": "sha256t:ef5d2f4deca3a2f14231413a0a13e56be58ec1f1974bef1dcdb1743258c64ae5"
-  },
   "src/astryx/pulse/pulse.py::post\u001fupdate messages set body=? where id=? and status='pending'": {
    "debt": "EXECUTED",
    "fn": "sha256f:d1926e9508c07ae75396ce499e1230d5a73e970c0ae1b1fd5b8851a178478e14",
    "reason": "seed",
    "tk": "sha256t:f497040feeb7a51dd028a63ebdbb42d7c60ae1423b309d3342a869fb6ea46e4b"
-  },
-  "src/astryx/pulse/pulse.py::reconcile\u001fselect name from triggers where kind='python' and enabled and check_src like ? order by name": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:f4bb2b8fe06e0785841feea0f1382bc8b716a1f265f06f2c19a41a736bf146b4",
-   "reason": "seed",
-   "tk": "sha256t:6a83c638786c1932508fb11d23c86034b48df938ffa31985fa7d5dea3452c5fc"
-  },
-  "src/astryx/pulse/pulse.py::release\u001fdelete from held_wakes where id = any(?)": {
-   "debt": "EXECUTED/FIXTURE-DDL",
-   "fn": "sha256f:e535621544b509816dabc49053d3da553c3cb279468b96014ec7dbef6aca291d",
-   "reason": "seed",
-   "tk": "sha256t:45eb37e65c68e2d1b7cd3b14ec445fee2073f18ba635633ce0f5901cd982e0e4"
-  },
-  "src/astryx/pulse/pulse.py::release\u001fselect count(*), min(raised_at) from held_wakes where agent=? and trigger=? and to_agent=? and coalesce(thread,'')=coalesce(?,'') and elided and released_at is null": {
-   "debt": "EXECUTED/FIXTURE-DDL",
-   "fn": "sha256f:e535621544b509816dabc49053d3da553c3cb279468b96014ec7dbef6aca291d",
-   "reason": "seed",
-   "tk": "sha256t:12de68fab7c66dd8f35104151778182117a06a5cea7474c714f016311a771784"
-  },
-  "src/astryx/pulse/pulse.py::release\u001fupdate held_wakes set released_at = now() where agent=? and trigger=? and to_agent=? and coalesce(thread,'')=coalesce(?,'') and elided and released_at is null": {
-   "debt": "EXECUTED/FIXTURE-DDL",
-   "fn": "sha256f:e535621544b509816dabc49053d3da553c3cb279468b96014ec7dbef6aca291d",
-   "reason": "seed",
-   "tk": "sha256t:6c8ff6fb9589b5ac93a0ff2e8e2e18d9a24dc1838fe6ba491219c354d97a141d"
   },
   "src/astryx/pulse/pulse.py::tick\u001fupdate triggers set last_eval=? where id=?": {
    "admitted": "2026-11-08",
@@ -7203,16 +7078,18 @@
    "tk": "sha256t:c07af76af722bbef60efb4a73629d6dcd97e5311d9efee01c52e00093a384f26"
   },
   "src/astryx/security/sqlguard/enforce.py::enforce\u001fselect 1 from goals where id=? and state=?": {
+   "admitted": "2026-12-30",
    "debt": "UNEXECUTED",
-   "fn": "sha256f:705495ebad4fb9be5abd41e51e4cf9aba0a09482b90d3246295cf1874cd394c1",
-   "reason": "seed",
-   "tk": "sha256t:a6ee0037533a5ae975091fe036ef6f0226b3202f21936daf9137a3048f825676"
+   "fn": "sha256f:6de0e66fccdab083ceececf79c3c73931c6a3ce7f575bc5c9497902d9d29714c",
+   "reason": "unchanged statement; enforce()'s messages were reworded on 12-30. Asked only for a listed extractor's trip, and none is listed any more",
+   "tk": "sha256t:335e821a2e1f53c6b0fdff3f1488a1ad8b9529254f0dcd0d0293fb8e6d8c32f3"
   },
   "src/astryx/security/sqlguard/enforce.py::enforce\u001fselect datname from pg_database where datname like 'astryx_fx_%'": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:705495ebad4fb9be5abd41e51e4cf9aba0a09482b90d3246295cf1874cd394c1",
-   "reason": "seed",
-   "tk": "sha256t:79978b153539351884fcb4a8b49996e18cf12ba81fc663c86ba7e9b94eeca3b0"
+   "admitted": "2026-12-30",
+   "debt": "EXECUTED/FIXTURE-DDL",
+   "fn": "sha256f:6de0e66fccdab083ceececf79c3c73931c6a3ce7f575bc5c9497902d9d29714c",
+   "reason": "unchanged statement; enforce()'s messages were reworded on 12-30. Lists the server's fixture databases: a catalog read, never a fixture relation",
+   "tk": "sha256t:f97db62a8797eb50424dd5b4084584f21f8915b00d7215127d02785bc6ef9b1d"
   },
   "src/astryx/security/sqlguard/fixture.py::_stamp_rels\u001fselect c.oid, quote_ident(n.nspname)||'.'||quote_ident(c.relname) from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p','v','m') and n.nspname not in ('pg_catalog','information_schema','ag_catalog','topology') and n.nspname not like 'pg_toast%%' and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')": {
    "admitted": "2026-09-30",
