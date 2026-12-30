@@ -31,6 +31,7 @@ from mcp.server.fastmcp import FastMCP
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))   # astryx.paths: the org's estate (its HOME in a cog of several orgs), plan-11324 S3a
 from astryx import paths  # noqa: E402
+from astryx.security import jail  # noqa: E402
 ALLOWED_ROOT = Path(os.environ.get("DOCPDF_ROOT") or paths.estate(__file__) / "homes").resolve()
 RENDER_TIMEOUT = 60
 CHROMIUM_CANDIDATES = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable")
@@ -81,8 +82,7 @@ def _render(html: Path, out: Path) -> None:
     if not bwrap:
         raise DocError("bwrap is not installed; refusing to render unsandboxed")
     chromium = _chromium()
-    cmd = [bwrap, "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
-           "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/bin",
+    cmd = [bwrap, *jail.system(),
            "--ro-bind", "/etc/fonts", "/etc/fonts", "--proc", "/proc", "--dev", "/dev",
            "--tmpfs", "/tmp", "--dir", "/doc", "--ro-bind", str(html), f"/doc/{html.name}",
            "--bind", str(out.parent), "/out", "--unshare-all", "--die-with-parent",

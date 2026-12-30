@@ -226,9 +226,9 @@ def live_dsn() -> str:
             raise ValueError("ASTRYX_FIXTURE_ADMIN_DSN names a fixture database: the admin connection is the org's own")
         return v
     try:
-        return config.dsn(base / ".env", env_first=False)
+        return config.dsn(base / ".env", env_first=False)   # org-home: base is paths.estate() unless ASTRYX_SQLGUARD_ROOT names a tree
     except LookupError as e:
-        raise FixtureUnavailable(str(e)) from None   # org-home: base is paths.estate() unless ASTRYX_SQLGUARD_ROOT names a tree
+        raise FixtureUnavailable(str(e)) from None
 
 
 def file_sha() -> str:

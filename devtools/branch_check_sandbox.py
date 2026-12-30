@@ -225,9 +225,10 @@ def argv(repo: Path, run_tmp: Path, ro_extra=(), live: Path = LIVE, probe_src: P
     """The bwrap command prefix. `ro_extra` = live paths the prep linked (the private tier). `probe_src` is the
     TOOL's own copy of this file, bound read-only at PROBE_AT: the repo inside is the BRANCH's tree, and a verifier
     taken from the subject under test could be rewritten to lie."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))      # here, not above: a copy of this file runs alone inside
+    from astryx.security import jail
     a = ["bwrap",
-         "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
-         "--symlink", "usr/lib", "/lib64", "--symlink", "usr/bin", "/sbin",
+         *jail.system(),
          "--ro-bind", "/etc", "/etc", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
          "--ro-bind", str(live / "venv"), str(live / "venv")]
     nd = node_dir(node) if node else None

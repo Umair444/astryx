@@ -21,8 +21,7 @@ MUTANTS = {
     "K5 live writes into a linked path go unreported (a1 R2)":
         ('  [ -n "$wrote" ] && { echo "  LIVE WRITES', '  [ -z "x" ] && { echo "  LIVE WRITES'),
     "K6 the check runs in the FOREGROUND again (bash defers the trap until it ends: a TERM cleans nothing for an hour)":
-        ('(cd "$WT" && exec timeout 3600 bash -c "$CHECK") > "$LOG" 2>&1 &\n  cpid=$!\n  trap interrupted INT TERM HUP\n  wait "$cpid"; crc=$?',
-         'trap interrupted INT TERM HUP\n  (cd "$WT" && exec timeout 3600 bash -c "$CHECK") > "$LOG" 2>&1; crc=$?'),
+        ('> "$LOG" 2>&1 &\n  cpid=$!\n', '> "$LOG" 2>&1; crc=$?\n  true & cpid=$!\n'),
     "K7 an interrupt unlinks but leaves the check RUNNING (it goes on against a tree whose links vanished)":
         ('kill -TERM "$cpid" 2>/dev/null; wait "$cpid" 2>/dev/null; unlink_all', 'unlink_all'),
     "K8 an orphan is REMOVED (it may be another resident's run in progress)":

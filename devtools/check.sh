@@ -1202,6 +1202,7 @@ run "init units: senses, geoloc and growbot are declared (growbot's state follow
 # HEARING S2 (a4 #42048 D3 + D5): hear() runs in a bwrap'd worker (no DSN, no net, no /home, stdout/stderr null) with
 # a deadline; the dispatcher validates every pass; the wake carries a text-free pointer; ear_fetch returns the fenced
 # span to its own agent only; hooks/step.py redacts the fence. Fixture DB for the pointer and fetch arms.
+run "sandboxes start from the host's own system folders, on any distribution" "$PY" tests/test_jail.py
 run "hearing: hear() workers, pointer, span-fetch, fence" "$PY" tests/test_hearing.py
 run "voice orb: its confirm reaches the executor only on the native event (arms ii-v, forged, dwell after entrance), states, reduced motion" "$PY" tests/test_voice_orb.py
 run "gateway: name@surface replies re-addressed local" "$PY" tests/test_gateway_surface.py

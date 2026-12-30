@@ -19,6 +19,7 @@ if not __package__:  # run by path: the checkout root goes first on sys.path so 
     _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.realpath(__file__))))))
 from astryx.paths import repo_root  # noqa: E402
 from astryx import config, paths  # noqa: E402
+from astryx.security import jail  # noqa: E402
 
 import json
 import os
@@ -43,8 +44,7 @@ def hear_files(sensors: Path) -> dict[str, Path]:
 
 
 def bwrap_argv(hear: Path, fd: int) -> list[str]:
-    return ["bwrap", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
-            "--symlink", "usr/lib", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+    return ["bwrap", *jail.system(), "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
             "--ro-bind", str(WORKER), "/w/hear_worker.py", "--ro-bind", str(hear.parent), "/w/s",
             "--unshare-all", "--die-with-parent", "--new-session", "--chdir", "/w",
             "/usr/bin/python3", "-I", "/w/hear_worker.py", f"/w/s/{hear.name}", str(fd)]
