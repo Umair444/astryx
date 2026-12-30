@@ -12,13 +12,8 @@ and moved nothing FAILED: the next launch waits DUE_H doubled per failure in a r
 fails must not relaunch a heavy job hourly), and the agent hears of it at most every RENAG_S, until a compute lands.
 A graph older than STALE_H: a message, re-nagged every RENAG_S and re-armed by a fresh compute. The estate is the pulse's org (the checkout on one org, its HOME in a cog of several),
 handed to the job as ASTRYX_HOME.
-
-Install (init.sh's influence node and devtools/cog_add_org.py do, from astryx.pulse.shipped_triggers.shims):
-  from astryx.pulse.shipped_triggers.influence_nightly import influence_nightly  # noqa: F401
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path: no sys.path preamble and no import inside a
-# top-level conditional (org_backup.py says why)
 from astryx.paths import repo_root
 from astryx import orgs, paths
 

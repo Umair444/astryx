@@ -10,7 +10,7 @@ The pulse discovers triggers with cwd = the org root, so `import astryx` finds T
 package, and a process holds ONE `astryx` module and ONE `_registry` whichever path won. This file is
 SELF-SUFFICIENT for that: `_registry` and `trigger` below are a copy of src/astryx/__init__.py's (pinned identical
 by tests/test_astryx_registry.py), with no exec and no import of src/, so a checkout caught mid-write (this file
-written, src/astryx/ not yet) still loads every trigger, and trigger_names' static reader sees plain defs.
+written, src/astryx/ not yet) still loads every trigger.
 `__path__` points at src/astryx/ when it's there, so `astryx.paths`, `astryx.config` and `astryx.cli` resolve as
 the package's submodules; `__version__` is read from it on first use.
 """

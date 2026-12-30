@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Oracle: the shipped ORG BACKUP trigger and the shims' one source (plan-10224 add-org-parity). DB-free: each arm runs
+"""Oracle: the shipped ORG BACKUP trigger (plan-10224 add-org-parity). DB-free: each arm runs
 src/astryx/pulse/shipped_triggers/org_backup.py in a child with subprocess.Popen recorded (nothing is launched).
 
   B1 in a cog org (a fixture two-org registry; the child's cwd its HOME, found by its .astryx marker, NO ASTRYX_HOME in
@@ -9,17 +9,11 @@ src/astryx/pulse/shipped_triggers/org_backup.py in a child with subprocess.Popen
      env's ASTRYX_ORG (set to another org's); restore-verify the same, launching scripts/restore_verify.sh
   B3 a fresh dump in HOME/backups: no alarm (the artifact is the HOME's, recovered); the CHECKOUT's dump never counts
   B4 one org (no registry): the estate is the checkout, ASTRYX_HOME = it
-  B5 shims: every shim registers exactly the names NAMES says (trigger_names' reader), org_backup's both and NOT blind
-     (a blind file in an org's triggers/ turns every later "absent" into "deferred"); `shims write` writes SHIMS' text
-  B6 one source: init.sh writes every shipped shim through `shims write <name> triggers/seed` and has no heredoc of its
-     own left; the names it writes are exactly SHIMS' minus org_backup (cog_add_org's own)
-Seams: ORG_BACKUP_SRC (a mutant org_backup.py, tests/mutants_org_backup.py), SHIMS_SRC (a mutant shims.py, run by path
-and loaded from it; tests/mutants_shims.py). Exit 0 · 1.
+Seam: ORG_BACKUP_SRC (a mutant org_backup.py, tests/mutants_org_backup.py). Exit 0 · 1.
 """
 import atexit
 import json
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -30,7 +24,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SRC = Path(os.environ.get("ORG_BACKUP_SRC") or REPO / "src/astryx/pulse/shipped_triggers/org_backup.py")
-SHIMS_SRC = Path(os.environ.get("SHIMS_SRC") or REPO / "src/astryx/pulse/shipped_triggers/shims.py")
 CODE = SRC.resolve().parents[4]   # the tree the subject sits in (its repo_root): REPO, or the probe's seat for a mutant
 sys.path.insert(0, str(REPO / "src"))
 fails = []
@@ -138,42 +131,8 @@ def main():
     check("ASTRYX_HOME is the checkout, cwd the checkout", b5 is not None and b5["home"] == str(CODE)
           and b5["cwd"] == str(CODE), str(o5.get("err") or b5))
 
-    print("\nB5 SHIMS: THE NAMES THEY REGISTER, NONE OF org_backup's BLIND")
-    import importlib.util
-    from astryx.core import trigger_names as tn
-    spec = importlib.util.spec_from_file_location("shims_under_test", SHIMS_SRC)
-    shims = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(shims)
-    sd = t / "shims"
-    sd.mkdir()
-    for s in shims.SHIMS:
-        r = subprocess.run([sys.executable, str(SHIMS_SRC), "write", s, str(sd)], capture_output=True, text=True,
-                           env={**base, "ASTRYX_COG_REGISTRY": str(t / "none" / "cog.json")})
-        p = sd / f"{s}.py"
-        check(f"`shims write {s}` writes SHIMS' text", r.returncode == 0 and p.is_file()
-              and p.read_text() == shims.SHIMS[s], r.stderr[-200:])
-        got = tn.names(p, REPO) if p.is_file() else None
-        check(f"{s} registers exactly {list(shims.NAMES[s])}", got is not None
-              and got.names == set(shims.NAMES[s]), str(got and sorted(got.names)))
-    ob = tn.names(sd / "org_backup.py", REPO)
-    check("org_backup's shim is NOT blind", ob.blind == [], str(ob.blind))
-    want = {"context_compact": {"context_compact"}, "pr_review": {"pr_review"}, "agent_heal": {"agent_heal"},
-            "phone_resume_sweep": {"phone_resume_sweep"}, "windows_idle_stop": {"windows_idle_stop"},
-            "upstream_prs": {"upstream_prs"}, "org_backup": {"run_backup", "run_restore_verify"},
-            **{s: {s} for s in ("influence_nightly", "usage_idle", "connection_sweep", "late_failure_notice", "disk_filling",
-                                "timers_failing", "channel_unlinked", "channel_parity", "plugin_unexplained", "login_ending")}}
-    check("each shim registers ITS trigger's names (re-derived here, never read back from NAMES)",
-          set(shims.SHIMS) == set(want) and all(tn.names(sd / f"{s}.py", REPO).names == w for s, w in want.items()),
-          str({s: sorted(tn.names(sd / f"{s}.py", REPO).names) for s in want if (sd / f"{s}.py").is_file()}))
-
-    print("\nB6 ONE SOURCE: init.sh WRITES EVERY SHIM THROUGH shims.py")
-    init = (REPO / "init.sh").read_text()
-    written = set(re.findall(r"astryx\.pulse\.shipped_triggers\.shims write (\w+) triggers/seed", init))
-    check("init.sh writes exactly the shims there are, each through `shims write`", written == set(want), str(sorted(written ^ set(want))))
-    check("...and no heredoc of its own writes a triggers/seed shim",
-          not re.search(r"cat > triggers/seed/\w+\.py", init), "a heredoc is left")
     print()
-    print(f"FAILED ({len(fails)}): " + "; ".join(fails) if fails else "ALL PASS: org backup + shims")
+    print(f"FAILED ({len(fails)}): " + "; ".join(fails) if fails else "ALL PASS: org backup")
     return 1 if fails else 0
 
 

@@ -12,13 +12,8 @@ charter, Upstream). Medic never merges; the seed does, through the org's own mer
 
 Never silent when blind: gh missing, logged out or erroring is said ONCE per change of that condition (to this
 trigger's owner), and the recovery is said too.
-
-Install (init.sh's upstreamprs node, only where this org is the upstream):
-  printf 'from astryx.pulse.shipped_triggers.upstream_prs import upstream_prs  # noqa: F401\\n' > triggers/seed/upstream_prs.py
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path, so no sys.path preamble: an import
-# inside a top-level conditional makes the trigger_names static reader defer every lookup (reorg 10-14)
 from astryx.paths import repo_root
 
 import json

@@ -429,7 +429,7 @@ def _enable(conn, agent: str, a: dict) -> str:
     fixes = {"standdown": "the org's stand-down holds it, and seed lifts that",
              "fired": "it already fired. To fire again, set a new at, schedule or check",
              "vanished": "its function or file isn't there. Restore the file, and the pulse turns it on",
-             "deferred": f"{t['off_why']}, so the shipped one stands down",
+             "deferred": f"it is astryx's own, and {t['off_why']}",
              "bad_schedule": "its schedule is bad. Set a good one (python: fix the decorator)"}
     if r in fixes:
         raise Refuse(f"{t['name']} stays off: {fixes[r]}")

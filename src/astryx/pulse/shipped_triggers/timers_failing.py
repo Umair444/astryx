@@ -6,13 +6,8 @@ been running for STUCK_S: systemd never starts a unit that is still going, so a 
 read as active and successful (measured, abstractor-2 80231). The list is systemd's, never one kept here: a timer someone disabled on purpose, or a host without it, is no news.
 
 GRADE: detection. The pulse is a timer too, and can't report its own death: bridges/pulse_witness.py does.
-
-Install (init.sh's timersfailing node, from astryx.pulse.shipped_triggers.shims):
-  from astryx.pulse.shipped_triggers.timers_failing import timers_failing  # noqa: F401
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path: no sys.path preamble and no import inside a
-# top-level conditional (org_backup.py says why)
 import subprocess
 import time
 

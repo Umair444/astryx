@@ -14,7 +14,6 @@ nucleus/runtime_env.py	src/astryx/core/runtime_env.py	astryx.core.runtime_env
 nucleus/station.py	src/astryx/core/station.py	astryx.core.station
 nucleus/tier.py	src/astryx/core/tier.py	astryx.core.tier
 nucleus/toolreg.py	src/astryx/core/toolreg.py	astryx.core.toolreg
-nucleus/trigger_names.py	src/astryx/core/trigger_names.py	astryx.core.trigger_names
 nucleus/turns_retention.py	src/astryx/core/turns_retention.py	astryx.core.turns_retention
 nucleus/upstream_pr.py	src/astryx/core/upstream_pr.py	astryx.core.upstream_pr
 nucleus/usage_refresh.py	src/astryx/core/usage_refresh.py	astryx.core.usage_refresh

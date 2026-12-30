@@ -14,8 +14,6 @@ it is merged or closed; dedup is on the SET of open items, so a new PR joining r
 even if an old one was already nagging; recovery (list empty) re-arms.
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path, so no sys.path preamble: an import
-# inside a top-level conditional makes the trigger_names static reader defer every lookup (reorg 10-14)
 from astryx.paths import repo_root
 
 import json

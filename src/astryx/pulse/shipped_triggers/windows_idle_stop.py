@@ -12,10 +12,6 @@ is a hard kill (S0, measured: the guest ignores ACPI and dockur kills qemu after
 
 Pulse budget: the stop takes ~100 s, so a tick only ISSUES it (detached) and returns; a later tick, seeing the container
 stopped, frees the slot and clears the record. The phone can't take the slot while Windows still holds its RAM.
-
-Install:
-  printf 'from astryx.pulse.shipped_triggers.windows_idle_stop import windows_idle_stop  # noqa: F401\\n' \\
-      > triggers/seed/windows_idle_stop.py
 """
 from __future__ import annotations
 

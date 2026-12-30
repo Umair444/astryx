@@ -400,31 +400,6 @@ def _is_loader_call(func):
     return False
 
 
-# THE SHIPPED TRIGGERS' SHIMS ARE PYTHON WRITTEN AS DATA (plan-10224 add-org-parity, seed #61534). An installer writes
-# each SHIMS value of this ONE file into triggers/seed/<x>.py, where the pulse runs it: its import IS the edge that
-# reaches the shipped module. While init.sh held the texts as heredocs, its shell lines carried them; in shims.py they
-# are string constants, which the AST rightly reads as no import. So for this file, and only for the values of its
-# SHIMS dict, the text is parsed as the module it becomes. A python snippet anywhere else stays a string.
-SHIM_SOURCE = "src/astryx/pulse/shipped_triggers/shims.py"
-
-
-def _shim_imports(tree):
-    """The imports of every SHIMS value (a str written as a trigger file), parsed as the module it becomes."""
-    out = set()
-    for node in ast.walk(tree):
-        tgt = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
-        if any(isinstance(x, ast.Name) and x.id == "SHIMS" for x in tgt) and isinstance(node.value, ast.Dict):
-            for v in node.value.values:
-                if isinstance(v, ast.Constant) and isinstance(v.value, str):
-                    for n in ast.walk(ast.parse(v.value)):
-                        if isinstance(n, ast.ImportFrom):
-                            out.add(n.module or "")
-                            out.update(f"{n.module}.{a.name}" for a in n.names)
-                        elif isinstance(n, ast.Import):
-                            out.update(a.name for a in n.names)
-    return out
-
-
 def _py_index(label, text):
     """-> ({imported dotted names}, [(lineno, (string constants,))]) for one .py surface.
 
@@ -470,8 +445,6 @@ def _py_index(label, text):
                                if isinstance(s, ast.Constant) and isinstance(s.value, str))
                 if consts:
                     calls.append((node.lineno, consts, "subprocess"))
-        if label == SHIM_SOURCE:
-            imports |= _shim_imports(tree)
         _PY_INDEX[label] = (imports, calls)
     return _PY_INDEX[label]
 
@@ -641,6 +614,7 @@ def invocations(path, texts):
 DATA_READERS = [
     ("tests/test_mutants_wellformed.py", "mutants_files",
      "read as data: the committed ratchet imports and validates every mutants spec"),
+    ("src/astryx/pulse/shipped.py", "files", "read as data: the pulse registers and runs every shipped trigger"),
 ]
 
 
@@ -652,6 +626,7 @@ def data_edges():
     is a different thing: the edge is unverifiable, so it is reported and fails rather
     than silently withdrawing coverage.
     """
+    os.environ.pop("ASTRYX_SHIPPED_DIR", None)          # check.sh pins it to none: here the question is this tree's own
     edges, problems = {}, []
     for rel, fn_name, why in DATA_READERS:
         f = REPO / rel
@@ -659,7 +634,7 @@ def data_edges():
             continue
         try:
             spec = importlib.util.spec_from_file_location(f"_dr_{f.stem}", f)
-            mod = importlib.util.module_from_spec(spec)
+            mod = sys.modules[spec.name] = importlib.util.module_from_spec(spec)      # a dataclass looks its module up there
             spec.loader.exec_module(mod)
             domain = getattr(mod, fn_name)()
         except Exception as e:
@@ -827,15 +802,6 @@ FIXTURES = [
     ("a name imported FROM a dotted submodule", True,
      [("src/astryx/security/sqlguard/enforce.py", "from astryx.security.sqlguard.normalize import norm\n")],
      "src/astryx/security/sqlguard/normalize.py"),
-    ("a shim's text in shims.py's SHIMS reaches its shipped module (the installers write it as a trigger)", True,
-     [(SHIM_SOURCE, 'SHIMS = {"x": "from astryx.pulse.shipped_triggers.fxshim import fxshim  # noqa: F401\\n"}\n')],
-     "src/astryx/pulse/shipped_triggers/fxshim.py"),
-    ("...the same text in a string of ANY OTHER file is prose", False,
-     [("tests/test_x.py", 'SHIMS = {"x": "from astryx.pulse.shipped_triggers.fxshim import fxshim\\n"}\n')],
-     "src/astryx/pulse/shipped_triggers/fxshim.py"),
-    ("...and in shims.py, a string that is not a SHIMS value is prose", False,
-     [(SHIM_SOURCE, 'NOTE = "from astryx.pulse.shipped_triggers.fxshim import fxshim\\n"\n')],
-     "src/astryx/pulse/shipped_triggers/fxshim.py"),
     ("a dotted import in a docstring is prose", False,
      [("nucleus/x.py", '"""use it as: from astryx.security.sqlguard import inventory"""\n')],
      "src/astryx/security/sqlguard/inventory.py"),
@@ -936,7 +902,7 @@ def self_test():
     seen_blind = set(UNPARSEABLE)
     _PY_INDEX.clear()             # fixtures reuse labels with DIFFERENT text; see below
     for name, want, texts, path in FIXTURES:
-        _PY_INDEX.clear()         # each fixture its own index: two may share a label (shims.py's) with different text
+        _PY_INDEX.clear()         # each fixture its own index: two may share a label with different text
         got = bool(invocations(path, texts))
         if got != want:
             bad.append(f"  {'MISSED' if want else 'FALSE POSITIVE'}: {name}")

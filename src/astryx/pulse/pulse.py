@@ -223,7 +223,7 @@ def reconcile_shipped(conn, files, seen: set[tuple[str, str]]):
 
 def _apply_shipped(conn, got: list[tuple[shipped.File, dict]], seen: set[tuple[str, str]]):
     """decide()'s answers into rows. A name the seed's own file defines is that file's row, already in `seen`, and is left to it."""
-    new = []
+    new, undecided = [], []
     for file, answers in got:
         if file.error:
             say(SEED, f"file {Path(file.path).name}", f"failed to load: {file.error}", conn)
@@ -238,8 +238,16 @@ def _apply_shipped(conn, got: list[tuple[shipped.File, dict]], seen: set[tuple[s
                 seen.add(key)
                 if register(conn, SEED, t, file.path):
                     new.append(f"{t['name']} ({t['note'].split(':')[0]})")
-            elif answer == shipped.DEFERRED:            # can't tell: a row that runs stays, none is added
+            elif answer == shipped.DEFERRED:            # can't tell this tick: a row that runs stays, none is added
                 seen.add(key)
+            elif answer == shipped.UNDECIDED:           # as deferred, and a row that is off keeps the reason: a new one is told
+                seen.add(key)
+                if conn.execute("""INSERT INTO triggers (agent, name, schedule, kind, check_src, note, off_reason, off_why, enabled)
+                                   VALUES (%s, %s, %s, 'python', %s, %s, 'deferred', %s, false)
+                                   ON CONFLICT (tenant, agent, name) DO UPDATE SET off_reason='deferred', off_why=EXCLUDED.off_why
+                                   WHERE triggers.off_reason IN ('deferred', 'vanished') AND triggers.off_why IS DISTINCT FROM EXCLUDED.off_why
+                                   RETURNING 1""", (*key, t["schedule"], f"{file.path}::{t['name']}", t["note"], why)).fetchone():
+                    undecided.append(f"{t['name']}: {why}")
             else:                                       # the org's own, retired, not here: a row there is off, and says why
                 seen.add(key)
                 conn.execute("UPDATE triggers SET off_reason=%s, off_why=%s, enabled=false WHERE agent=%s AND name=%s "
@@ -249,6 +257,9 @@ def _apply_shipped(conn, got: list[tuple[shipped.File, dict]], seen: set[tuple[s
     if new:
         say(SEED, "shipped triggers", f"new with this version of astryx, and running now: {', '.join(new)}. "
                                       "`trigger action=retire` turns one off for good.", conn, coalesce=False)
+    if undecided:
+        say(SEED, "shipped triggers", "not started, because nobody said whether this org wants it. Or keep it off for good with `trigger "
+                                      f"action=retire`. {'; '.join(undecided)}", conn, coalesce=False)
 
 
 def reconcile(conn) -> bool:

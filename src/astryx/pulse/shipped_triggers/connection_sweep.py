@@ -6,13 +6,8 @@ expiry to now + idle (bridges/common.connection). Every minute this deletes the 
 wire message: to the agent that opened it ("timed out with no reply: follow up or let it go"), or, for a link nobody
 answered YES to, to whoever asked for the link. The table is the truth: a row past its expiry is already invisible to
 the bridges (they read expires_at > now()), so a missed sweep delays only the notice, never re-opens a door.
-
-Install (init.sh's connsweep node and devtools/cog_add_org.py do, from astryx.pulse.shipped_triggers.shims):
-  from astryx.pulse.shipped_triggers.connection_sweep import connection_sweep  # noqa: F401
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path: no sys.path preamble and no import inside a
-# top-level conditional (org_backup.py says why)
 from astryx import trigger
 from astryx.core import channels
 

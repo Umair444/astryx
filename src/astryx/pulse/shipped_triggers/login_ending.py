@@ -15,13 +15,8 @@ every 6 hours once turns are refused; then once when it works again. The pulse a
 GRADE: detection. It needs this machine up and one channel working, and a refused login is only seen once an agent tries. The
 steps are rows any process of the org can write: a forged refusal rings falsely (at most every 6 hours), a forged tool use hides
 one. The date is read from no row.
-
-Install (init.sh's loginending node and devtools/cog_add_org.py do, from astryx.pulse.shipped_triggers.shims):
-  from astryx.pulse.shipped_triggers.login_ending import login_ending  # noqa: F401
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path: no sys.path preamble and no import inside a
-# top-level conditional (org_backup.py says why)
 import time
 from datetime import datetime
 

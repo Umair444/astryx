@@ -13,13 +13,8 @@ expired login or a dead endpoint is a row, never silence (login_expired_watch ca
 
 LIVENESS: when no reading of any state, by either writer, has landed in SILENT_S, the agent hears it, again every
 RENAG_S while it lasts; a landed reading re-arms it.
-
-Install (init.sh's usageidle node and devtools/cog_add_org.py do, from astryx.pulse.shipped_triggers.shims):
-  from astryx.pulse.shipped_triggers.usage_idle import usage_idle  # noqa: F401
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path: no sys.path preamble and no import inside a
-# top-level conditional (org_backup.py says why)
 from astryx.paths import repo_root
 from astryx import orgs, paths
 

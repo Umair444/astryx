@@ -9,6 +9,12 @@ MUTANTS = {
         (SH, "        for n in job:\n            if n in org.defined:", "        for n in names:\n            if n in org.defined:"),
     "S2 a replaced name's tombstone doesn't count (a parked job comes back)":
         (SH, "            if n in org.retired:\n                return RETIRED", "            if False:\n                return RETIRED"),
+    "S13 another agent's tombstone settles it as retired":
+        (SH, "for (a, n), p in tombs.items() if a == SEED}", "for (a, n), p in tombs.items()}"),
+    "S15 a copy its own agent has off still counts as the org's own":
+        (SH, "            if (agent, t[\"name\"]) not in tombs:", "            if True:"),
+    "S14 another agent's tombstone counts for nothing":
+        (SH, "            if n in org.parked:", "            if False:"),
     "S3 an org file that doesn't load defers nothing":
         (SH, "        if org.unread:", "        if False:"),
     "S4 a row with no file defers nothing":
@@ -20,9 +26,9 @@ MUTANTS = {
     "S7 a missing folder reads as an empty one":
         (SH, "    if not DIR.is_dir():", "    if False:"),
     "S10 a file that hangs holds up all of them":
-        (SH, "        signal.alarm(FILE_S)\n", ""),
+        (SH, "signal.setitimer(signal.ITIMER_REAL, FILE_S, 0.5)", "pass"),
     "S11 a file's own except swallows the time limit":
-        (SH, "class Slow(BaseException):", "class Slow(Exception):"),
+        (SH, "ITIMER_REAL, FILE_S, 0.5)", "ITIMER_REAL, FILE_S)"),
     "S12 a folder too slow to read isn't called so":
         (SH, "        return f\"not read within {ALL_S} s\"", "        return []"),
     "S8 a shipped check is looked for in the org's home":
@@ -37,6 +43,10 @@ MUTANTS = {
         (PU, "            elif answer == shipped.DEFERRED:", "            elif False:"),
     "P4 the new ones are never announced":
         (PU, "    if new:\n", "    if False:\n"),
+    "P9 what nobody decided is never told":
+        (PU, "    if undecided:\n", "    if False:\n"),
+    "P10 what nobody decided is told every tick":
+        (PU, " AND triggers.off_why IS DISTINCT FROM EXCLUDED.off_why", ""),
     "P5 a broken file's rows go off":
         (PU, '            seen |= {(SEED, n) for (n,) in conn.execute("SELECT name FROM triggers WHERE agent=%s AND check_src LIKE %s",',
              '            {(SEED, n) for (n,) in conn.execute("SELECT name FROM triggers WHERE agent=%s AND check_src LIKE %s",'),

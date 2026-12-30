@@ -5,23 +5,16 @@ pulse runs it, as two pulse triggers (the owner's 08-21 ruling: the pulse is the
   run_restore_verify  03:00 Sunday    scripts/restore_verify.sh  artifact: <estate>/backups/.last-restore-ok, alarm 9d
 
 The SAME names, schedules and state keys as the primary's own triggers/steward/org_runners.py, so an org that already
-owns them is never given a second copy (an installer's deferential check asks trigger_names for both names). The CODE
+owns either is never given a second copy (pulse/shipped.py: a file is one job). The CODE
 is this checkout (the scripts, the cwd they need: ROOT=$PWD); the ESTATE is the pulse's org (its HOME in a cog of
 several orgs, the checkout on one), handed to each script as ASTRYX_HOME explicitly, never inherited: backup.sh and
 restore_verify.sh resolve their org's .env, database and backups/ from it. A launch is detached (it outlives the
 pulse's 30 s check cap); its log is <estate>/var/runners/<name>.log. A stale artifact alarms naming the ORG (its .env's
 ASTRYX_ORG), so two orgs' alarms are told apart.
-
-Install (init.sh's orgbackup node and devtools/cog_add_org.py do, from astryx.pulse.shipped_triggers.shims):
-  from astryx.pulse.shipped_triggers.org_backup import run_backup, run_restore_verify  # noqa: F401
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path: no sys.path preamble, and no import inside
-# a top-level conditional (either makes trigger_names' static reader defer every lookup). Not astryx.config either: its
-# run-by-path preamble is such a conditional, so a shim importing this would read BLIND, and a blind file in an org's
-# triggers/ turns every later "absent" there into "deferred" (an installer would stand down for good)
 from astryx.paths import repo_root
-from astryx import orgs, paths
+from astryx import config, orgs, paths
 
 import os
 import subprocess
@@ -43,8 +36,7 @@ def _estate() -> Path:
 def _org(estate: Path) -> str:
     """The org's federation name, from its .env FILE (never the process env: a pane may carry another org's). The first
     `ASTRYX_ORG=` line, read BY config.read_env (plan-10224 ENVREAD); the HOME's name if there is none."""
-    from astryx import config      # at call time: trigger_names follows a shim's top-level imports, and config.py's
-    try:                           # run-by-path `if` block would read as an import inside a top-level if (blind)
+    try:
         return config.read_env(estate / ".env").get("ASTRYX_ORG") or estate.name
     except OSError:
         return estate.name

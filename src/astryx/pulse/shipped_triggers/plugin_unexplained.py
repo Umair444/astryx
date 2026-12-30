@@ -11,13 +11,8 @@ look" never passes for "empty".
 GRADE: detection, of a call that reached the ledger with no approval, allowance or channel that matches it. Not seen: a call
 made straight to a plugin's socket that wrote no row, and an actor at the org's uid who writes a matching approval and call, or
 deletes the rows.
-
-Install (init.sh's pluginwatch node and devtools/cog_add_org.py do, from astryx.pulse.shipped_triggers.shims):
-  from astryx.pulse.shipped_triggers.plugin_unexplained import plugin_unexplained  # noqa: F401
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path: no sys.path preamble and no import inside a
-# top-level conditional (org_backup.py says why)
 import time
 
 from astryx import trigger

@@ -6,13 +6,8 @@ CRITICAL the owner hears it too. Usage has to fall 2 points under a threshold's 
 sitting on the line doesn't ring and clear all day.
 
 GRADE: detection, in the bands below full. At 100% the database is down and nothing here can speak.
-
-Install (init.sh's diskfilling node, from astryx.pulse.shipped_triggers.shims):
-  from astryx.pulse.shipped_triggers.disk_filling import disk_filling  # noqa: F401
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path: no sys.path preamble and no import inside a
-# top-level conditional (org_backup.py says why)
 import shutil
 import time
 

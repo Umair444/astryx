@@ -526,11 +526,9 @@ run "android device: an agent drives Settings on a real phone (77 unless ANDROID
 # VNC key never in the journal (in-process + one live owner connect). No phone needed.
 run "phone view: owner stop via the real routes, Hands can't reach it, resume sweep, no key in the log" "$PY" tests/test_phone_view.py
 run "phone view on a CI tree: with no .env its arms still run, never an import-time exit (seed 55410)" "$PY" tests/test_phone_view_ci.py
-run "init.sh phonesweep: the phone resume sweep installs itself only where phones are opted in" "$PY" tests/test_init_phonesweep.py
 # C5 (plan-8675): the Windows VM on demand. Opening its viewer claims the vm-slot then starts it (refused, naming the
 # holder, while the phone has it); only a run that an open STARTED is ever stopped idle, asynchronously. Stand-in only.
 run "windows on demand: claim before start, refuse naming the holder, idle stop only of its own starts" "$PY" tests/test_windows_ondemand.py
-run "init.sh winidle: the Windows idle stop installs itself only where a Windows container exists" "$PY" tests/test_init_winidle.py
 run "check.sh: gates run with no agent name (a child claude writes no turn as the caller)" "$PY" tests/test_check_noagent.py
 # init.sh login probes (a2 #53059): the probe's claude -p runs the Stop hook, which wrote a fake turn to prod under the
 # caller's inherited ASTRYX_AGENT. A fake claude on PATH sees it UNSET; static: every claude -p carries env -u.
@@ -553,8 +551,7 @@ run "cog_add_org: an org's own setup path, every step judged first, nothing made
 run "org names: each org of a cog under its own federation name (10224 NAMES)" "$PY" tests/test_org_names.py
 run "env reader: every Python .env read goes through config.read_env, per line, a bad line skipped loudly (10224 ENVREAD)" "$PY" tests/test_envread.py
 run "org auth: each org of a cog runs its agents on its own login, never another org's (10224 ORGAUTH)" "$PY" tests/test_org_auth.py
-run "org backup: a cog org's own dump and restore-verify triggers, the shims' one source (plan-10224 add-org-parity)" "$PY" tests/test_org_backup.py
-run "init.sh schedules a one-org backup, deferentially by either name (seed 61526)" "$PY" tests/test_init_orgbackup.py
+run "org backup: a cog org's own dump and restore-verify triggers (plan-10224 add-org-parity)" "$PY" tests/test_org_backup.py
 run "influence nightly: every org computes its influence graph, so the floor draws it (owner 11-15)" "$PY" tests/test_influence_nightly.py
 run "whatsapp: the chat search finds groups as well as people (owner 11-15)" "$PY" tests/test_wa_group_search.py
 run "bridges: one live steps bubble per REQUEST for every channel: it lives through background work, waits behind another chat, reopens a false finished (owner 11-18)" "$PY" tests/test_bridge_progress.py
@@ -806,10 +803,7 @@ run "no import-time annotation names a not-yet-bound name (3.12 NameError, hidde
 # used to re-enable the row within a minute); the trigger tool clears it. 
 run "trigger tombstone: the trigger tool's retire retires a python trigger for good, per agent and name" "$PY" tests/test_trigger_tombstone.py
 run "fixture gates with no database: 77 on a committed-only tree, 1 on a live host, never a traceback (seed 54113)" "$PY" tests/test_fixture_unavailable.py
-# plan-9853 D1/D3/D4: "is trigger N installed?" is ONE helper modelling the pulse (checked against discover()), and
-# every init.sh trigger install asks it by NAME
 run "shipped triggers: the pulse runs them itself, the org's own always win, and none can be missing" "$PY" tests/test_shipped.py
-run "trigger names: the pulse's registration model (closure, blind → defer, retired per target, legacy, parity)" "$PY" tests/test_trigger_names.py
 run "agent heal: a dead resident body is respawned, a DEAF idle one restarted (busy never cut), live ones never touched, crash loops stop, a blind tmux or db acts on nothing" "$PY" tests/test_agent_heal.py
 run "agent heal arm two: its pending-rows SQL in a fixture" "$PY" tests/test_agent_heal_sql.py
 run "launch flags: a body missing the channel flag or its charter's permission mode is named" "$PY" tests/test_launch_flags.py
@@ -821,7 +815,6 @@ run "cli adapters: spawn types the table's line, today's argv for every live val
 # 77 without gh), and the upstream org's medic hears each outside PR once per head, fenced as DATA. A fake gh; no GitHub.
 run "upstream PR tool: instance paths and privacy hits refused, dedup to a comment, the cap, fork or not, 77 without gh" "$PY" tests/test_upstream_pr.py
 run "upstream PR watch: each outside PR reaches medic once per head, fenced as DATA; gh trouble said once per change" "$PY" tests/test_upstream_prs.py
-run "init.sh trigger installs: by NAME through the helper, never over a retirement or a legacy row; --reinstall; census" "$PY" tests/test_init_trigger_names.py
 # plan-11324 S3a: THE ORG IS ITS HOME. On a two-org fixture registry and an estate-free checkout, every process binds
 # its own org's HOME, database and law (H1-H9); an org-B resident's pane carries none of org A's names (P1-P2); and the
 # census finds no org-state read outside the resolvers, sees the pre-S3a class, and keeps both partitions total (C1-C5).

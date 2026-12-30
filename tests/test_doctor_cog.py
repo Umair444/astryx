@@ -23,7 +23,7 @@ three renders write there (the primary's, another org's @<org> files, the cog's 
      ones are not its: removed from its HOME, "local.md missing" and "NO database backup"; given, "exists" and "fresh"),
      its units (its @<org> files only, no drift; the primary's plain files and the cog's never its orphans) and its
      server (-L ax-<org>: "not resident" while only the primary's ax-seed lives; alive on its own, "alive"); its
-     remedy names ITS reconcile (cog_add_org --reconcile <key>), the primary's stays ./init.sh's; its enabled routes
+     remedy names a dump under its HOME; its enabled routes
      are read from its own database, and red with the reason when they can't be
   K6 no org resolves (no ASTRYX_HOME, no marker): exit 3, refusing
   K7 one org (no registry): the filter is the COG's only: an @-named stray in units/ is an orphan, and an @-named
@@ -242,9 +242,11 @@ def main():
             check("its backups/: none (the checkout's fresh dump is not its)",
                   "NO database backup" in out and "backup fresh" not in out)
             bl = next((ln for ln in out.splitlines() if "NO database backup" in ln), "")
-            check("...and its remedy is ITS reconcile (cog_add_org --reconcile <its key>, a dump now under its HOME), "
-                  "never ./init.sh", f"cog_add_org.py --reconcile {other}" in bl and f"ASTRYX_HOME={A}" in bl
+            check("...and its remedy is a dump now, under ITS HOME, never ./init.sh", f"ASTRYX_HOME={A}" in bl
                   and "./init.sh" not in bl and "./scripts/backup.sh" not in bl, bl)
+            check("its shipped triggers: each named, by the one answer (pulse/shipped.py) or its reason",
+                  "shipped trigger run_backup: on" in out or "shipped triggers: can't tell" in out,
+                  "\n".join(ln for ln in out.splitlines() if "shipped" in ln))
             check("its units: its @ files only, no drift", any("no drift" in ln for ln in dl), "\n".join(dl))
             named = [n for n in mine_not if any(n in ln for ln in dl)]
             check("...and no file of the primary's nor the cog's is named its orphan", not named, str(named))

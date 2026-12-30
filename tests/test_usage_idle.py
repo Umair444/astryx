@@ -8,7 +8,6 @@ when no turn has, and says when no reading has landed (medic 12485).
   U5 PER LOGIN: two logins are two tagged rows, one per evaluation, the stalest first; a login with no value is skipped
   U6 SILENT: no reading in SILENT_S is said, re-nagged only after RENAG_S, re-armed by a landed one
   U7 SUBSTRATE: a usage_polls row reaches usage_readings with its credential (the real database)
-  U8 SHIPPED: the shim imports the module; init.sh installs it (node, reconcile list, reinstall list); cog orgs get it
 Exit 0 · 1."""
 import importlib
 import json
@@ -158,16 +157,6 @@ try:
 except (ImportError, FixtureUnavailable) as e:
     skipped = True
     print(f"  NOT RUN  U7: no fixture database here ({type(e).__name__}: {str(e)[:120]})")
-
-# U8 shipped
-from astryx.pulse.shipped_triggers import shims  # noqa: E402
-init = (REPO / "init.sh").read_text()
-cog = (REPO / "devtools" / "cog_add_org.py").read_text()
-arm("U8 the shim imports usage_idle", "from astryx.pulse.shipped_triggers.usage_idle import usage_idle" in shims.SHIMS["usage_idle"]
-    and shims.NAMES["usage_idle"] == ("usage_idle",))
-arm("U8 init.sh: node, reconcile list, reinstall list",
-    "_act_usageidle()" in init and '"usageidle|interior"' in init and '"usage_idle|usageidle"' in init)
-arm("U8 a cog org gets it", '"usage_idle", ' in cog.split("COG_SHIMS = (")[1].split("\n\n")[0])
 
 if fails:
     print(f"FAILED: {fails}")

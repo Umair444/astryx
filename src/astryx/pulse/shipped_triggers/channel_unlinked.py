@@ -9,9 +9,6 @@ It tells the owner wherever else his agent reaches him (the route table's own do
 and wakes its agent, who is told when no other channel is left.
 
 GRADE: detection. With no second channel he sees it only when he looks.
-
-Install (init.sh's chanunlinked node and devtools/cog_add_org.py do, from astryx.pulse.shipped_triggers.shims):
-  from astryx.pulse.shipped_triggers.channel_unlinked import channel_unlinked  # noqa: F401
 """
 from __future__ import annotations
 # imported as a module only (a trigger shim imports it), never run by path: no sys.path preamble and no import inside a

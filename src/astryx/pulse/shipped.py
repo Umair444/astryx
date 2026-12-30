@@ -4,8 +4,9 @@ under the seed, so a `git pull` is all an org needs to have a new one. decide() 
 acts on it and doctor prints it.
 
 THE ORG'S OWN ALWAYS WINS, judged again on every tick: a trigger file of any agent that defines a shipped name, or a name the
-shipped one REPLACES (the same job under another name), stands it down; so does a tombstone (`trigger action=retire`) of any
-agent. What can't be read defers: an org file that doesn't load may define any name, and a row with no file is somebody's.
+shipped one REPLACES (the same job under another name), stands it down; so does the seed's own tombstone (`trigger
+action=retire`). What nobody decided doesn't start, and the seed is told once: another agent's tombstone is about that agent's copy,
+maybe parked with it, and a row with no file is somebody's. While an org file doesn't load, it may define any name: nothing changes.
 
 A shipped file may say, as module constants:
   REPLACES = ("usage_poll",)       names of older triggers that do this job
@@ -40,7 +41,7 @@ SEED = "seed"
 DIR = Path(os.environ.get("ASTRYX_SHIPPED_DIR") or REPO / "src/astryx/pulse/shipped_triggers")
 OPTIONAL = re.compile(r"^# shipped-optional:", re.M)
 FILE_S, ALL_S = 3, 20                                  # one file's time to say what it is; the whole folder's (the pulse ticks each minute)
-ON, OWN, RETIRED, DEFERRED, NOT_HERE, BROKEN = "on", "org's own", "retired", "deferred", "not here", "broken"
+ON, OWN, RETIRED, UNDECIDED, DEFERRED, NOT_HERE, BROKEN = "on", "org's own", "retired", "undecided", "deferred", "not here", "broken"
 
 
 class Slow(BaseException):
@@ -60,8 +61,9 @@ class File:
 @dataclass
 class Org:
     """What this org has of its own. Each maps a trigger's name to where it is."""
-    defined: dict[str, str]                            # by a trigger file, of any agent
-    retired: dict[str, str]                            # by a tombstone, of any agent
+    defined: dict[str, str]                            # by a trigger file, of any agent, that isn't off
+    retired: dict[str, str]                            # by the seed's own tombstone
+    parked: dict[str, str]                             # by another agent's: where, and what it says
     orphans: dict[str, str]                            # python rows no file defines and no tombstone explains
     unread: list[str]                                  # trigger files that didn't load
 
@@ -84,8 +86,11 @@ def decide(file: File, org: Org) -> dict[str, tuple[str, str]]:
         if not file.here:
             return NOT_HERE, "this org or host has nothing for it to watch"
         for n in job:
+            if n in org.parked:
+                return UNDECIDED, f"{org.parked[n]}. To run the shipped one, delete that file and the row it left"
+        for n in job:
             if n in org.orphans:
-                return DEFERRED, f"a row for {n} under {org.orphans[n]} has no file: retire it there, or restore its file"
+                return UNDECIDED, f"{org.orphans[n]} has a row for {n} and no file. To run the shipped one, delete that row"
         if org.unread:
             return DEFERRED, f"it may be defined in a file that doesn't load: {', '.join(org.unread[:3])}"
         return None
@@ -98,6 +103,11 @@ def source(check_src: str, estate: Path) -> Path:
     """The file a python trigger's check_src names: a shipped one in the code tree, any other in the org's home."""
     file = check_src.split("::")[0]
     return (REPO if file.startswith("src/") else estate) / file
+
+
+def files() -> list[Path]:
+    """The shipped files the pulse reads."""
+    return [f for f in sorted(DIR.glob("*.py")) if not f.name.startswith("_") and not OPTIONAL.search(f.read_text(errors="replace"))]
 
 
 def declared() -> list[File] | str:
@@ -124,12 +134,10 @@ def _declared() -> list[dict]:
         raise Slow(f"no answer within {FILE_S} s")
     signal.signal(signal.SIGALRM, slow)
     out = []
-    for f in sorted(DIR.glob("*.py")):
-        if f.name.startswith("_") or OPTIONAL.search(f.read_text(errors="replace")):
-            continue
+    for f in files():
         got = {"path": str(f.relative_to(REPO)) if f.is_relative_to(REPO) else str(f)}
         astryx._registry.clear()
-        signal.alarm(FILE_S)
+        signal.setitimer(signal.ITIMER_REAL, FILE_S, 0.5)      # again each half second: a file may swallow the first
         try:
             mod = runpy.run_path(str(f))
             got |= {"triggers": [{k: t[k] for k in ("name", "schedule", "note")} for t in astryx._registry],
@@ -138,13 +146,14 @@ def _declared() -> list[dict]:
         except BaseException as e:                     # noqa: BLE001  one file's SystemExit is its own too
             got["error"] = f"{f.name} can't say what it is: {type(e).__name__}: {str(e)[:200]}"
         finally:
-            signal.alarm(0)
+            signal.setitimer(signal.ITIMER_REAL, 0)
         out.append(got)
     return out
 
 
 def org(estate: Path, files: list[tuple[str, Path, list[dict] | str]], rows: list[tuple[str, str]]) -> Org:
     """`files`: (agent, file, what the pulse's discover() said). `rows`: (agent, name) of the python rows that aren't shipped."""
+    tombs = {(p.parent.parent.name, p.name): p for p in sorted((estate / "triggers").glob("*/.retired/*"))}
     defined, unread, by = {}, [], set()
     for agent, f, found in files:
         where = f"triggers/{agent}/{f.name}"
@@ -152,11 +161,12 @@ def org(estate: Path, files: list[tuple[str, Path, list[dict] | str]], rows: lis
             unread.append(where)
             continue
         for t in found:
-            defined.setdefault(t["name"], where)
             by.add((agent, t["name"]))
-    tombs = {(p.parent.parent.name, p.name): f"triggers/{p.parent.parent.name}/.retired/{p.name}"
-             for p in sorted((estate / "triggers").glob("*/.retired/*"))}
-    return Org(defined, {n: w for (_a, n), w in tombs.items()},
+            if (agent, t["name"]) not in tombs:         # a copy its own agent has off isn't one that runs
+                defined.setdefault(t["name"], where)
+    said = lambda p: (p.read_text(errors="replace").strip().splitlines() or ["no reason given"])[0][:160]   # noqa: E731
+    return Org(defined, {n: str(p.relative_to(estate)) for (a, n), p in tombs.items() if a == SEED},
+               {n: f"{p.relative_to(estate)} holds {a}'s copy off: {said(p)}" for (a, n), p in tombs.items() if a != SEED},
                {n: a for a, n in rows if (a, n) not in by and (a, n) not in tombs}, unread)
 
 

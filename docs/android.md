@@ -38,7 +38,7 @@ phone refuses to start while Windows is up, saying so.
 **The Windows VM runs on demand.** When an agent opens its viewer (`127.0.0.1:8006`) through Hands, Hands first takes
 the `vm-slot`, then starts the VM if it's stopped; if the phone holds the slot, the open is refused, naming it. A VM
 that an agent started this way is **stopped again after 15 minutes with nobody connected** to its viewer or RDP port
-(`src/astryx/pulse/shipped_triggers/windows_idle_stop.py`, installed by `./init.sh` where a Windows container exists), and the
+(`src/astryx/pulse/shipped_triggers/windows_idle_stop.py`), and the
 slot is freed for the phone.
 
 That stop is a **hard stop**: the Windows guest ignores shutdown requests, so after about 100 seconds the VM is killed.

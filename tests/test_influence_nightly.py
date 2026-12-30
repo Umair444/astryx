@@ -5,11 +5,9 @@ graph computed on every org, so a fresh clone's floor draws it (owner 11-15).
   I2 ONE AT A TIME: a run in flight (inside RUN_GRACE_S) is not launched again
   I3 FAILED: a run past RUN_GRACE_S that moved nothing is said once, and a new run may then start
   I4 STALE: a graph older than STALE_H is said, re-nagged only after RENAG_S
-  I5 SHIPPED: the shim is the one source's text and imports the module; init.sh installs it (node, reconcile list,
-     reinstall list); a cog org gets it (cog_add_org.COG_SHIMS); the module is a trigger with one name
+  I5 the module is a trigger
 Exit 0 · 1."""
 import importlib
-import re
 import sys
 from pathlib import Path
 
@@ -72,17 +70,6 @@ clock[0] += H
 N.influence_nightly(c)
 arm("I3 a compute that lands clears the failures", not c.state.get("fails"), c.state)
 
-S = importlib.import_module("astryx.pulse.shipped_triggers.shims")
-arm("I5 the shim imports the module, and registers one name",
-    "from astryx.pulse.shipped_triggers.influence_nightly import influence_nightly" in S.SHIMS["influence_nightly"]
-    and S.NAMES["influence_nightly"] == ("influence_nightly",))
-init = (REPO / "init.sh").read_text()
-arm("I5 init.sh: its node writes the shim from the one source",
-    re.search(r"_act_influence\(\) \{[^}]*shims write influence_nightly triggers/seed", init) is not None)
-arm("I5 init.sh: the node is in the reconcile DAG and the reinstall list",
-    '"influence|interior"' in init and '"influence_nightly|influence"' in init)
-cog = (REPO / "devtools" / "cog_add_org.py").read_text()
-arm("I5 a cog org gets it", re.search(r'COG_SHIMS = \([^)]*"influence_nightly"', cog) is not None)
 arm("I5 the module's trigger is hourly and carries a note", callable(getattr(N, "influence_nightly", None)))
 
 print(f"\n{'ALL PASS' if not fails else f'FAILED ({len(fails)})'}: the influence graph is computed on every org")

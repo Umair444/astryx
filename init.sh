@@ -957,44 +957,6 @@ _act_prehook() {
   cp hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
 }
 
-# >>> trigger state
-# "Is trigger N installed?" has ONE answer, src/astryx/core/trigger_names.py (plan-9853): the PULSE's registration semantics (a
-# file's import closure, by NAME, under any agent and any filename, so an owner's copy named differently counts), minus
-# the trigger tool's tombstones, with a LEGACY row (a python row no file defines) and anything it can't read statically
-# reading DEFERRED. A node installs ONLY on absent. Deferred is never installed and never silent: doctor names it every
-# run. An unreadable answer is not "absent" either: no install. `./init.sh --reinstall N` is the owner's override.
-_trigger_state() { venv/bin/python -m astryx.core.trigger_names state "$1" --target seed; }
-_trigger_chk() {
-  local s; s=$(_trigger_state "$1" 2>/dev/null); s=${s%% *}
-  [ "${_REINSTALL:-}" = "$1" ] && [ "$s" = deferred ] && return 1     # the owner chose: install it
-  [ "$s" != absent ]
-}
-# <<< trigger state
-
-# context-compact: a fresh org gets context hygiene from day one — a thin shim under the
-# seed's triggers imports the TRACKED reference (src/astryx/pulse/shipped_triggers/), so the logic
-# has one writer and `git pull` updates it. DEFERENTIAL: in a grown org agents author
-# their own triggers, so if ANY agent already owns a context_compact the installer stands
-# down (a duplicated actuator would double-send /compact — the cross-agent dedup law). "Owns" is by trigger NAME, any
-# filename (_trigger_chk), and a retired one stays retired.
-_chk_ccompact() { _trigger_chk context_compact; }
-_act_ccompact() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write context_compact triggers/seed   # one source (shims.py)
-  say "installed context-compact trigger (seed) — /compact for any session past 80% of its window"
-}
-
-# pr-review: the review half of the shipped self-healing loop (medic proposes via PR,
-# a reviewer accepts/rejects — never the same mind). Installed under seed at founding;
-# a grown org moves the seat (ours: steward). Deferential like ccompact: any existing
-# pr_review stands the installer down.
-_chk_prreview() { _trigger_chk pr_review; }
-_act_prreview() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write pr_review triggers/seed   # one source (shims.py)
-  say "installed pr-review trigger (seed) — open PRs / medic branches wake the reviewer"
-}
-
 # model cache: ACTUATABLE + NON-PERSISTENT (org prefetches; the OS can evict). Gated on
 # media (a voice channel present) — prefetched UNDER the reconciler at init OR at later
 # channel-enablement, IDENTICALLY, never on the message path (transcribe.py uses
@@ -1021,189 +983,14 @@ _chk_android() { case "$(_android_rc)" in 0|77|3) return 0 ;; *) return 1 ;; esa
 _act_android() { say "android: installing the pinned SDK packages and the phone (ANDROID_ENABLED=1)"
   scripts/android_setup.sh install || true; }
 
-# >>> phone sweep install
-# phone_resume_sweep (plan-8675 S2, a3 C2): the detector for a phone RESUME near an agent's act on the owner's laptop
-# ships as a reference trigger; this installs its live shim, but only where the org OPTED IN to phones
-# (ANDROID_ENABLED=1). Deferential like ccompact: if any agent already owns a phone_resume_sweep, it stands down.
-# The SAME source order as scripts/android_setup.sh (process env first, then .env): an org that opts in by env gets the
-# detector with its phones, never the phones alone (a4 #48950 note 1: the other order fails open for a detector).
-_android_on() { [ "${ANDROID_ENABLED:-$(grep -m1 '^ANDROID_ENABLED=' .env 2>/dev/null | cut -d= -f2-)}" = 1 ]; }
-_chk_phonesweep() { _android_on || return 0; _trigger_chk phone_resume_sweep; }
-_act_phonesweep() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write phone_resume_sweep triggers/seed   # one source (shims.py)
-  say "installed the phone resume sweep (seed): flags a phone resume near an agent's act on your laptop"
-}
-# <<< phone sweep install
-
-# >>> windows idle install
-# windows_idle_stop (plan-8675 C5): stops an agent-STARTED Windows VM nobody has used for HANDS_WINDOWS_IDLE_S and frees
-# the vm-slot. Installed only where this host HAS a Windows container (WINDOWS_CONTAINER, default `windows`), and
-# deferentially: any agent already owning a windows_idle_stop stands it down.
-_windows_here() { command -v docker >/dev/null 2>&1 && docker inspect "${WINDOWS_CONTAINER:-windows}" >/dev/null 2>&1; }
-_chk_winidle() { _windows_here || return 0; _trigger_chk windows_idle_stop; }
-_act_winidle() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write windows_idle_stop triggers/seed   # one source (shims.py)
-  say "installed the Windows idle stop (seed): an agent-started Windows VM stops after HANDS_WINDOWS_IDLE_S idle"
-}
-# <<< windows idle install
-# agent_heal (owner 10-12: "restart should be smooth and preferably automatic"): every minute, a resident whose tmux body
-# died is respawned (crash-loop guarded) — the actuator behind agent_dark's alarm. Every org gets it; deferential like
-# ccompact: any agent already owning an agent_heal stands the installer down.
-_chk_agentheal() { _trigger_chk agent_heal; }
-_act_agentheal() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write agent_heal triggers/seed   # one source (shims.py)
-  say "installed agent heal (seed): a resident whose body dies is respawned within a minute"
-}
-# >>> org backup install
-# org_backup (seed #61526): the org's daily dump and weekly restore-verify as pulse triggers (run_backup,
-# run_restore_verify; the shipped module launches scripts/backup.sh and restore_verify.sh for its estate). A fresh one-org
-# install otherwise schedules NO backup at all. Deferential by NAME, either one: an org owning run_backup or
-# run_restore_verify under any agent (ours: triggers/steward/org_runners.py) stands the installer down, so it never gets a
-# second. `--reinstall run_backup` (or run_restore_verify) is the owner's exit from a deferral, for the pair.
-_chk_orgbackup() {
-  case "${_REINSTALL:-}" in
-    run_backup|run_restore_verify)
-      _REINSTALL=run_backup _trigger_chk run_backup || _REINSTALL=run_restore_verify _trigger_chk run_restore_verify ;;
-    *) _trigger_chk run_backup || _trigger_chk run_restore_verify ;;
-  esac
-}
-_act_orgbackup() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write org_backup triggers/seed   # one source (shims.py)
-  say "installed the org backup (seed): a daily dump into backups/ and a weekly restore-verify, alarmed when stale"
-}
-# <<< org backup install
-# upstream_prs (goal 10224 S6, owner 10-14): in the org that IS the upstream astryx repo, each outside PR (new, or a new
-# head) reaches medic once, its body fenced as DATA. Gated: origin == ASTRYX_UPSTREAM and ASTRYX_UPSTREAM_ROLE=upstream
-# (env or .env; a plain clone has the same origin, so the role is the owner's declaration). Deferential like ccompact.
-_upstream_here() { venv/bin/python -m astryx.core.upstream_pr --is-upstream >/dev/null 2>&1; }
-_chk_upstreamprs() { _upstream_here || return 0; _trigger_chk upstream_prs; }
-_act_upstreamprs() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write upstream_prs triggers/seed   # one source (shims.py)
-  say "installed the upstream PR watch (seed): each outside PR to this repo reaches medic for triage"
-}
-
-# influence_nightly (owner 11-15: the floor's influence graph was empty on every org, because nothing scheduled
-# influence/shell.py compute): every org gets it; deferential like ccompact.
-_chk_influence() { _trigger_chk influence_nightly; }
-_act_influence() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write influence_nightly triggers/seed   # one source (shims.py)
-  say "installed the influence nightly (seed): the influence graph is computed daily, so the floor can draw it"
-}
-
-# usage_idle (medic 12485: an idle org read no limits, and the 00:55 wake was held nine hours by a stale 98%): every
-# org gets it; deferential like ccompact.
-_chk_usageidle() { _trigger_chk usage_idle; }
-_act_usageidle() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write usage_idle triggers/seed   # one source (shims.py)
-  say "installed the idle usage reading (seed): each login's limits are read when no turn has, so energy is never stale"
-}
-# connection_sweep (identity-channels P3): ends an agent's connect() connection when no one wrote for its idle time
-_chk_connsweep() { _trigger_chk connection_sweep; }
-_act_connsweep() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write connection_sweep triggers/seed   # one source (shims.py)
-  say "installed the connection sweep (seed): a connection no one wrote in for its idle time ends, and its agent is told"
-}
-
-# late_failure_notice: tells an agent when a message it sent failed after its send stopped waiting ("still in flight")
-_chk_latefail() { _trigger_chk late_failure_notice; }
-_act_latefail() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write late_failure_notice triggers/seed   # one source (shims.py)
-  say "installed the late failure notice (seed): an agent hears when a message it sent fails after its send stopped waiting"
-}
-
-# the host's own alarms: a filling disk, a timer that stopped (2026-08-30: both, unseen, six days dead), a signed-out channel
-_chk_diskfilling() { _trigger_chk disk_filling; }
-_act_diskfilling() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write disk_filling triggers/seed   # one source (shims.py)
-  say "installed the disk watch (seed): it says when the disk passes 80, 90 and 95%"
-}
-_chk_timersfailing() { _trigger_chk timers_failing; }
-_act_timersfailing() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write timers_failing triggers/seed   # one source (shims.py)
-  say "installed the timer watch (seed): it names a host timer that stopped doing its work"
-}
-_chk_chanunlinked() { _trigger_chk channel_unlinked; }
-_act_chanunlinked() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write channel_unlinked triggers/seed   # one source (shims.py)
-  say "installed the channel watch (seed): the owner hears on his other channels when one is signed out"
-}
-_chk_chanparity() { _trigger_chk channel_parity; }
-_act_chanparity() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write channel_parity triggers/seed   # one source (shims.py)
-  say "installed the channel parity (seed): a message lost between a channel and the wire is named"
-}
-_chk_pluginwatch() { _trigger_chk plugin_unexplained; }
-_act_pluginwatch() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write plugin_unexplained triggers/seed   # one source (shims.py)
-  say "installed the plugin watch (seed): a plugin call nothing explains is named"
-}
-_chk_loginending() { _trigger_chk login_ending; }
-_act_loginending() {
-  mkdir -p triggers/seed
-  venv/bin/python -m astryx.pulse.shipped_triggers.shims write login_ending triggers/seed   # one source (shims.py)
-  say "installed the login watch (seed): the owner hears before the agents' Claude login ends"
-}
-
 # the precondition DAG, in dependency order (top depends on nothing).  name|class
 RECONCILE_NODES=(
   "runtime|interior" "pg|interior" "pgready|wait" "schema|interior" "harden|interior" "hardencut|halt" "venv|interior" "deps|interior" "cli|interior"
   "peoplegate|interior" "derivedgraphs|interior" "geoschema|interior" "model|interior" "chan|interior" "obs|interior" "obskey|interior" "https|interior" "ident|interior"
   "aruninit|interior" "aruntok|interior"
-  "units|interior" "law|interior" "prehook|interior" "ccompact|interior" "prreview|interior" "androidlic|halt"
-  "android|interior" "phonesweep|interior" "winidle|interior" "agentheal|interior" "orgbackup|interior" "influence|interior" "usageidle|interior" "connsweep|interior" "latefail|interior" "diskfilling|interior" "timersfailing|interior" "chanunlinked|interior" "chanparity|interior" "pluginwatch|interior" "loginending|interior" "upstreamprs|interior" "login|halt"
+  "units|interior" "law|interior" "prehook|interior" "androidlic|halt"
+  "android|interior" "login|halt"
   "seed|interior:login" "prompt|interior")
-
-# >>> trigger reinstall
-# The shipped triggers init.sh installs, name|node. `./init.sh --reinstall N` is the owner's exit from a DEFERRED name
-# (doctor says when): it clears seed's tombstone for N (a creator of (seed, N) erases it, a3 BC-2) and installs N unless
-# it is installed already or this host doesn't use it (the node's own gate).
-TRIGGER_NODES=("context_compact|ccompact" "pr_review|prreview" "phone_resume_sweep|phonesweep" "windows_idle_stop|winidle" "agent_heal|agentheal" "run_backup|orgbackup" "run_restore_verify|orgbackup" "influence_nightly|influence" "usage_idle|usageidle" "connection_sweep|connsweep" "late_failure_notice|latefail" "disk_filling|diskfilling" "timers_failing|timersfailing" "channel_unlinked|chanunlinked" "channel_parity|chanparity" "plugin_unexplained|pluginwatch" "login_ending|loginending" "upstream_prs|upstreamprs")
-# A node shared by several names (orgbackup: run_backup and run_restore_verify) stands down when ANY of them is not
-# absent. "<name> <state…>" of the first such OTHER name of node $2, else rc 1 (a2 #61535: an absent name standing down
-# for its sibling is not "not used on this host", and doctor must not read green for it).
-_trigger_sibling() {
-  local n=$1 node=$2 e s
-  for e in "${TRIGGER_NODES[@]}"; do
-    [ "${e##*|}" = "$node" ] && [ "${e%%|*}" != "$n" ] || continue
-    s=$(_trigger_state "${e%%|*}" 2>/dev/null)
-    [ "${s%% *}" != absent ] && { echo "${e%%|*} ${s}"; return 0; }
-  done
-  return 1
-}
-reinstall_trigger() {
-  local n=$1 node="" e st sib
-  for e in "${TRIGGER_NODES[@]}"; do [ "${e%%|*}" = "$n" ] && node=${e##*|}; done
-  [ -n "$node" ] || die "--reinstall: '$n' is not a trigger init.sh installs (one of: ${TRIGGER_NODES[*]%%|*})"
-  # the node's every name: one shim registers them all, so the owner's reinstall of one is of the pair (a2 #61535)
-  for e in "${TRIGGER_NODES[@]}"; do [ "${e##*|}" = "$node" ] && rm -f "triggers/seed/.retired/${e%%|*}"; done
-  if _REINSTALL=$n _chk_"$node"; then
-    st=$(_trigger_state "$n" 2>&1)
-    case "$st" in
-      absent*) if sib=$(_trigger_sibling "$n" "$node"); then
-                 say "$n: nothing installed: ${sib%% *} (the $node node's other name) is ${sib#* }, and one shim registers both"
-               else say "$n: this host doesn't use it (the $node node's gate is off); nothing installed"; fi ;;
-      *)       say "$n: nothing installed — ${st}" ;;
-    esac
-    return 0
-  fi
-  _act_"$node"
-  say "$n: $(_trigger_state "$n" 2>&1)"
-}
-# <<< trigger reinstall
 
 reconcile() {
   local maxpass=4 pass=0
@@ -1353,7 +1140,6 @@ if [ "${1:-}" = "doctor" ]; then
   ORGH=${DOCTOR_ORGH:-$PWD}
   # the remedy that serves THIS org: ./init.sh reconciles one org's checkout (and the cog's primary); another org of the
   # cog is reconciled by cog_add_org (plan-10224 add-org-parity), which init.sh never is for it
-  _fix="./init.sh"; [ -n "${DOCTOR_ORGH:-}" ] && _fix="venv/bin/python devtools/cog_add_org.py --reconcile $DOCTOR_ORG"
   dsn() { grep '^ASTRYX_DSN=' "$ORGH/.env" 2>/dev/null | cut -d= -f2-; }   # psql_q's (schema, harden): the org's DSN
   # a unit name list (stdin) → this org's units only. One org: all of them. In a cog, units/ and systemd hold every org's
   # @<org> files and the cog's own (the gateway, the front), which no org's derivation emits: the primary's are its
@@ -1378,7 +1164,7 @@ if [ "${1:-}" = "doctor" ]; then
   command -v psql >/dev/null && ok "psql" || warn "psql not installed (optional: init.sh uses the postgres container's own)"
   # the runtime astryx is a client of: the pinned arun, its own doctor green (its server, database, harnesses, ports)
   if [ "$(_arun --version 2>/dev/null)" != "arun ${ARUN_VERSION#v}" ]; then
-    bad "the runtime: arun ${ARUN_VERSION#v} is not installed ($(_arun --version 2>/dev/null || echo none)) — $_fix installs it"
+    bad "the runtime: arun ${ARUN_VERSION#v} is not installed ($(_arun --version 2>/dev/null || echo none)) — ./init.sh installs it (in a cog: arun's own install.sh)"
   elif _arun doctor >/dev/null 2>&1; then ok "the runtime: arun ${ARUN_VERSION#v}, its doctor green"
   else bad "the runtime: arun ${ARUN_VERSION#v}, but \`arun doctor\` is red — run it and fix what it names"; fi
   command -v claude >/dev/null && ok "claude ($(claude --version 2>/dev/null | head -c 20))" \
@@ -1484,29 +1270,18 @@ if [ "${1:-}" = "doctor" ]; then
     77) warn "android: $_amsg" ;;
     *)  bad "android: $_amsg" ;;
   esac
-  # >>> trigger doctor
-  # shipped triggers (plan-9853): the ONE helper's answer per name, every run. Deferred is loud and standing.
+  # the shipped triggers (pulse/shipped.py): the pulse runs each one this org has none of its own for; the one answer, printed
   if [ -x venv/bin/python ]; then
-    for _te in "${TRIGGER_NODES[@]}"; do
-      _tn=${_te%%|*}; _tnode=${_te##*|}
-      _ts=$(_trigger_state "$_tn" 2>&1); _tk=${_ts%% *}
-      case "$_tk" in
-        installed) ok "trigger $_tn installed (${_ts#installed })" ;;
-        retired)   ok "trigger $_tn retired (${_ts#retired })" ;;
-        absent)    if _chk_"$_tnode" >/dev/null 2>&1; then
-                     if _ts2=$(_trigger_sibling "$_tn" "$_tnode"); then
-                       case "${_ts2#* }" in
-                         installed*) warn "trigger $_tn absent, and ${_ts2%% *} (the same node's other name) is ${_ts2#* }: the shipped shim would register a second ${_ts2%% *}, so define $_tn beside it there" ;;
-                         *)          warn "trigger $_tn absent, and ${_ts2%% *} (the same node's other name) is ${_ts2#* }: nothing installs it until ./init.sh --reinstall $_tn (the pair)" ;;
-                       esac
-                     else ok "trigger $_tn: not used on this host"; fi
-                   else bad "trigger $_tn absent: ${_fix:-./init.sh} installs it"; fi ;;
-        deferred)  warn "trigger $_tn DEFERRED, so init.sh won't install it: ${_ts#deferred }" ;;
-        *)         bad "trigger $_tn: src/astryx/core/trigger_names.py gave no answer: ${_ts:0:200}" ;;
-      esac
-    done
+    if _sh=$(venv/bin/python -m astryx.pulse.shipped 2>/dev/null); then
+      while IFS=$'\t' read -r _tn _ta _tw; do
+        case "$_ta" in
+          deferred|undecided) warn "shipped trigger $_tn $_ta, so the pulse doesn't start it (one that runs stays): $_tw" ;;
+          broken)   bad "shipped trigger $_tn can't run: $_tw" ;;
+          *)        ok "shipped trigger $_tn: $_ta ($_tw)" ;;
+        esac
+      done <<<"$_sh"
+    else bad "shipped triggers: can't tell what the pulse runs (venv/bin/python -m astryx.pulse.shipped says why)"; fi
   fi
-  # <<< trigger doctor
   # deps: assert FROM the manifest (same authority install uses) — core + this org's
   # active groups must all IMPORT (the terminal observable, not a hand-list), AND the
   # AST coverage assert must find no undeclared third-party import (catches the next
@@ -1695,7 +1470,7 @@ if [ "${1:-}" = "doctor" ]; then
   newest_bk=$(ls -1t "$ORGH"/backups/astryx-*.dump 2>/dev/null | head -1)
   if [ -z "$newest_bk" ]; then
     if [ -n "${DOCTOR_ORGH:-}" ]; then
-      bad "NO database backup — org state is a single docker volume ($_fix installs its org_backup trigger; one now: ASTRYX_HOME=$ORGH scripts/backup.sh)"
+      bad "NO database backup — org state is a single docker volume (the pulse makes one a day, at 04:00; one now: ASTRYX_HOME=$ORGH scripts/backup.sh)"
     else
       bad "NO database backup — org state is a single docker volume (one now: ./scripts/backup.sh; then daily by the run_backup trigger, which the pulse runs once the services are installed)"
     fi
@@ -1797,6 +1572,5 @@ case "${1:-setup}" in
   # units writes this org's systemd unit FILES into units/ (or UNITS_DIR) and nothing else: no install, no start.
   # In a cog it serves the org ASTRYX_HOME names (none carried: the cog's own units), S3f S2.
   units)    units; say "units: wrote ${UNITS_DIR:-units}/ ($(ls "${UNITS_DIR:-units}" | wc -l) files); installing them is a sudo step" ;;
-  --reinstall|reinstall) reinstall_trigger "${2:?usage: ./init.sh --reinstall <trigger>}" ;;
-  *) die "unknown command '$1' — ./init.sh [setup|doctor|wall|connect <agent>|channels|join <url>|https [domain]|units|--reinstall <trigger>]; day to day: astryx --help" ;;
+  *) die "unknown command '$1' — ./init.sh [setup|doctor|wall|connect <agent>|channels|join <url>|https [domain]|units]; day to day: astryx --help" ;;
 esac

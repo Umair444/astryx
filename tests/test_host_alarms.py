@@ -156,12 +156,5 @@ arm("C one he turned off meanwhile isn't 'back'", C.channel_unlinked(c) is None 
 there["on"], alone = True, Ctx([ROUTES[0]])
 arm("C with no other channel, its agent is told so", "No other channel" in C.channel_unlinked(alone) and not alone.said)
 
-from astryx.core import trigger_names  # noqa: E402
-for t in (D, T, C):
-    name = t.__name__.rsplit(".", 1)[1]
-    read = trigger_names.names(Path(t.__file__))
-    arm(f"I the installer can read {name}: it registers that name and hides nothing", read.names == {name} and not read.blind,
-        (read.names, read.blind))
-
 print("ALL PASS" if not FAILS else f"FAIL ({len(FAILS)})")
 sys.exit(1 if FAILS else 0)

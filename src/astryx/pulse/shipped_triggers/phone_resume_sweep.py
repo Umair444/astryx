@@ -10,10 +10,6 @@ any Hands act on the laptop (by any agent) is flagged to this trigger's agent, o
 Sources, one writer each, names and times only: nucleus/hands_desktop.owner_log(desk) (every stop/resume, any caller)
 and nucleus/hands_desktop.laptop_acts() (every agent act on the laptop). A resume is judged once its +WINDOW_S has
 passed, so an act just after it still counts.
-
-Install:
-  printf 'from astryx.pulse.shipped_triggers.phone_resume_sweep import phone_resume_sweep  # noqa: F401\\n' \\
-      > triggers/seed/phone_resume_sweep.py
 """
 from __future__ import annotations
 

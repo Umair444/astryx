@@ -7,11 +7,11 @@
      P1 a new shipped trigger registers under the seed, runs from src/, and the seed hears of the new ones once
      P2 an org file that appears under ANOTHER agent: the shipped row is off in that tick, with why; it leaves: on again
      P3 …so does one under a name the shipped one replaces
-     P4 a shim under the SEED is the same row: it stays on (the primary's layout until the shims go); the shim deleted, the row
+     P4 a shim under the SEED is the same row: it stays on (an org's own copy, as installers wrote them until 12-30); the shim deleted, the row
         runs from src/ with its state and clock, and nothing is announced
      P5 an org file that doesn't load: nothing new is added, what runs stays
      P6 a shipped file that breaks: named, its row stays, every other one registers
-        …and one that hangs, though it catches every Exception; all of them too slow: nothing changes
+        …and one that hangs, though it catches everything; all of them too slow: nothing changes
      P7 a shipped file gone: its row is off, and no alarm however many ticks
      P8 the seed's tombstone: retired, and back when it goes; here() turning false: off
      P9 the shipped folder unreadable: what runs stays
@@ -50,7 +50,7 @@ def check(name, got, want):
 
 # ── D ──
 def org(**kw):
-    return S.Org(**{"defined": {}, "retired": {}, "orphans": {}, "unread": [], **kw})
+    return S.Org(**{"defined": {}, "retired": {}, "parked": {}, "orphans": {}, "unread": [], **kw})
 
 
 F = S.File("src/x.py", [{"name": "a"}, {"name": "b"}], ["old"])
@@ -59,10 +59,12 @@ both = lambda s: {"a": s, "b": s}   # noqa: E731
 check("D nothing of its own: on", answers(org()), both(S.ON))
 check("D the org defines one of the file's names: the whole file stands down", answers(org(defined={"b": "f"})), both(S.OWN))
 check("D …or a name it replaces", answers(org(defined={"old": "f"})), both(S.OWN))
-check("D a tombstone for one name is that name's", answers(org(retired={"a": "t"})), {"a": S.RETIRED, "b": S.ON})
-check("D a tombstone for a name it replaces is the file's", answers(org(retired={"old": "t"})), both(S.RETIRED))
+check("D the seed's tombstone for one name is that name's", answers(org(retired={"a": "t"})), {"a": S.RETIRED, "b": S.ON})
+check("D …for a name it replaces, the file's", answers(org(retired={"old": "t"})), both(S.RETIRED))
 check("D …also where the org's retired file still defines it", answers(org(retired={"old": "t"}, defined={"old": "f"})), both(S.RETIRED))
-check("D a row with no file: deferred", answers(org(orphans={"old": "steward"})), both(S.DEFERRED))
+check("D another agent's tombstone, for a name of it or one it replaces: undecided, never settled as retired",
+      [answers(org(parked={n: "f says PARKED"})) for n in ("a", "old")], [both(S.UNDECIDED)] * 2)
+check("D a row with no file: undecided", answers(org(orphans={"old": "steward"})), both(S.UNDECIDED))
 check("D a file that doesn't load: deferred", answers(org(unread=["f"])), both(S.DEFERRED))
 check("D …but what is known wins over what isn't", answers(org(unread=["f"], defined={"a": "g"})), both(S.OWN))
 check("D nothing here to watch", answers(org(), S.File("src/x.py", F.triggers, here=False)), both(S.NOT_HERE))
@@ -117,6 +119,15 @@ def main(dsn):
         out = pulse.run_python(row("alpha")[2], {})
         check("P1 …and it runs", out.get("state"), {"ran": "shipped"})
 
+        had, gone = ship("epsilon", folder=HOME / "triggers/steward"), SHIPPED / "zeta.py"
+        ship("epsilon")
+        gone.write_text("raise SystemExit('boom')\n")
+        tick()
+        check("P1 one the org had before it was shipped, and one that never loaded: no row is made for either", (row("epsilon"), row("zeta")), (None, None))
+        for f in (had, SHIPPED / "epsilon.py", gone):
+            f.unlink()
+        c.execute("DELETE FROM triggers WHERE name='epsilon'")
+
         own = ship("alpha", folder=HOME / "triggers/steward", note="own")
         tick()
         check("P2 the org's own appears: the shipped row is off in that tick, the org's on",
@@ -157,7 +168,7 @@ def main(dsn):
         tick()
         check("P6 a shipped file that breaks: its row stays, the next one registers, and it is named",
               (on("alpha"), on("gamma"), said("[trigger file alpha.py] failed to load:%boom%")), (True, True, 1))
-        ship("beta", "import time\n\n\ndef here():\n    try:\n        time.sleep(60)\n    except Exception:\n        pass\n    return True\n")
+        ship("beta", "import time\n\n\ndef here():\n    try:\n        time.sleep(60)\n    except BaseException:\n        time.sleep(60)\n    return True\n")
         ship("delta")
         t0 = time.monotonic()
         tick()
@@ -176,6 +187,30 @@ def main(dsn):
         tick()
         check("P7 a shipped file gone: its row is off, kept, and nothing is said",
               (row("alpha")[:2], c.execute("SELECT count(*) FROM messages").fetchone()[0] - n), ((False, "vanished"), 0))
+
+        ship("beta", folder=HOME / "triggers/memory")
+        park = HOME / "triggers/memory/.retired/beta"
+        park.parent.mkdir(parents=True, exist_ok=True)
+        park.write_text("PARKED by seed: memory is down\n")
+        c.execute("DELETE FROM triggers WHERE name='beta'")
+        told = lambda: said("%not started%action=retire%beta: %PARKED by seed: memory is down%delete that file%")   # noqa: E731
+        tick()
+        first = told()
+        tick()
+        check("P8 another agent's copy is parked, its file still there: the shipped one doesn't start, and the seed is told once, with "
+              "its words and both ways out", (row("beta")[:2], first, told()), ((False, "deferred"), 1, 1))
+        c.execute("DELETE FROM triggers WHERE name='beta' AND agent='seed'")
+        tick()
+        tick()
+        check("P8 …what was told is forgotten (the row gone): told once more, never silent, never each tick", told(), 2)
+        park.write_text("PARKED again: another reason\n")
+        tick()
+        check("P8 …a new reason is told", said("%beta: %PARKED again: another reason%"), 1)
+        park.unlink()
+        (HOME / "triggers/memory/beta.py").unlink()
+        c.execute("DELETE FROM triggers WHERE agent='memory'")
+        tick()
+        check("P8 …the park and the row gone: it starts", on("beta"), True)
 
         tomb = HOME / "triggers/seed/.retired/beta"
         tomb.parent.mkdir(parents=True, exist_ok=True)

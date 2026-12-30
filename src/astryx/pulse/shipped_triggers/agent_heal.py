@@ -26,13 +26,8 @@ SAFE BY CONSTRUCTION:
   · a CRASH LOOP stops: an agent spawned CRASH_MAX times in CRASH_WINDOW_S (by either arm: one count) is left dark
     or deaf and reported, never retried forever (agent_dark keeps re-nagging a dark one).
 Who is expected to have a body is agent_dark's rule (residents by type, minus `Body: none`), read from the live tree.
-
-Install:
-  printf 'from astryx.pulse.shipped_triggers.agent_heal import agent_heal  # noqa: F401\\n' > triggers/seed/agent_heal.py
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path, so no sys.path preamble: an import
-# inside a top-level conditional makes the trigger_names static reader defer every lookup (reorg 10-14)
 from astryx.paths import repo_root
 from astryx import config, orgs, paths  # noqa: E402
 

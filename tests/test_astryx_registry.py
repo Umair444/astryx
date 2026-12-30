@@ -116,7 +116,7 @@ def main():
     arm("the shim's _registry and trigger are identical to src/astryx/__init__.py's", len(a_) == 2 and a_ == b_,
         str(a_ ^ b_))
     shim = re.sub(r'""".*?"""', "", (REPO / "astryx.py").read_text(), flags=re.S)
-    arm("the shim runs no exec/eval/compile/runpy/importlib (trigger_names reads it statically)",
+    arm("the shim runs no exec/eval/compile/runpy/importlib (it must load from a checkout caught mid-write)",
         not re.search(r"\b(exec|eval|compile|runpy|importlib|__import__)\b", shim))
     shutil.rmtree(td, ignore_errors=True)
     print(f"\n{'FAIL' if fails else 'ALL PASS'}: astryx registry ({len(fails)} failing)")

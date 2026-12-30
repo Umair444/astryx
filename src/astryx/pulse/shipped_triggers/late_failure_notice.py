@@ -9,13 +9,8 @@ the wait, from an agent, and tells that agent on the wire what failed and where,
 
 The table is the truth: `since` is the newest delivered_at seen (a row is judged when it goes dead, not when it was
 written, so a slow row is never skipped). A first run starts from now: history is not re-announced.
-
-Install (init.sh's latefail node and devtools/cog_add_org.py do, from astryx.pulse.shipped_triggers.shims):
-  from astryx.pulse.shipped_triggers.late_failure_notice import late_failure_notice  # noqa: F401
 """
 from __future__ import annotations
-# imported as a module only (a trigger shim imports it), never run by path: no sys.path preamble and no import inside a
-# top-level conditional (org_backup.py says why)
 import re
 
 from astryx import trigger
