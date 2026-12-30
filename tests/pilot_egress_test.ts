@@ -1,5 +1,5 @@
 // plan-9000 S2, C1: what leaves the page for the realtime provider. node, type stripping, no browser.
-//   node tests/pilot_egress_test.ts <catalog.json>
+//   run by tests/test_pilot_s1.py (tests/node_ts.py: bundled first, then node)
 import { readFileSync } from 'node:fs'
 import { createExecutor, type Catalog, type Handler, type Json } from '../observatory/web/src/pilot/core.ts'
 import { functionOutput, mask, project, projectScreen, screenLine, SCREEN_BUDGET } from '../observatory/web/src/pilot/egress.ts'

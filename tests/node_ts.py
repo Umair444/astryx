@@ -19,6 +19,15 @@ WEB = REPO / "observatory/web"
 ESBUILD = WEB / "node_modules/.bin/esbuild"
 
 
+def node_bin() -> str | None:
+    """The node itself, for a test that changes HOME or PATH: `node` may be a version manager's shim, which finds nothing
+    from a HOME that isn't the user's. None when there is no node that runs."""
+    if not (node := shutil.which("node")):
+        return None
+    r = subprocess.run([node, "-p", "process.execPath"], capture_output=True, text=True, timeout=30)
+    return r.stdout.strip() or None if r.returncode == 0 else None
+
+
 def ts_unavailable() -> str | None:
     """Why no .ts suite can run on THIS checkout, or None. Only the absent bundler counts (a clean clone, no npm
     ci): a missing node is a missing runtime the suites need, and stays the caller's FAIL."""

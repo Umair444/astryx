@@ -87,6 +87,8 @@ K = 5
 fails = []
 # D2-b: the only places a wake may survive its check's failure. Each must dedup on the WIRE.
 DURABLE_DECLARED = {
+    "triggers/seed/wedge_watch.py": (1, "the org has gone quiet: the one message that must leave when no agent can hear an "
+                                    "alarm; it reads its own thread on the wire before it speaks"),
     "src/astryx/pulse/shipped_triggers/connection_sweep.py": (1, "a connection's end notice: its DELETE … RETURNING "
                                         "commits first, so each notice must survive a later row's failure or the "
                                         "timeout; the deleted row is the dedup, never ctx.state (seed 14035)"),
@@ -217,12 +219,22 @@ def is_durable_say(node) -> bool:
     return False
 
 
+def tree_path(p: Path) -> str:
+    """A file's path from the tree it belongs to: the org's own (its triggers/), else the checkout."""
+    return str(p.relative_to(ESTATE if p.is_relative_to(ESTATE / "triggers") else REPO))
+
+
+def declared_here(decl: dict) -> dict:
+    """{file: count} this host must show. A triggers/ file is each org's own and may be absent; a src/ one is tracked, so its
+    absence is a stale declaration and stays in, to be RED."""
+    return {f: n for f, (n, _) in decl.items() if not f.startswith("triggers/") or (ESTATE / f).exists()}
+
+
 def o7_scan():
     """every `INSERT INTO messages` in trigger code, and in the in-repo modules trigger code imports"""
     pat = re.compile(r"INSERT\s+INTO\s+(?:\"?public\"?\.)?\"?messages\"?\b", re.I)
-    seen, todo, hits, durable = set(), [], [], {}
-    for p in (ESTATE / "triggers").rglob("*.py"):
-        todo.append(p)
+    seen, todo, hits, durable = set(), [], [], {}      # shipped ones too: an org may not have installed them all
+    todo += [*(ESTATE / "triggers").rglob("*.py"), *(REPO / "src/astryx/pulse/shipped_triggers").glob("*.py")]
     while todo:
         p = todo.pop()
         if p in seen or not p.exists():
@@ -230,15 +242,15 @@ def o7_scan():
         seen.add(p)
         src = p.read_text()
         for m in pat.finditer(src):
-            hits.append(f"{p.relative_to(REPO)}:{src.count(chr(10), 0, m.start()) + 1}")
+            hits.append(f"{tree_path(p)}:{src.count(chr(10), 0, m.start()) + 1}")
         try:
             tree = ast.parse(src)
         except SyntaxError:
-            hits.append(f"{p.relative_to(REPO)}: unparseable (closure unknown)")
+            hits.append(f"{tree_path(p)}: unparseable (closure unknown)")
             continue
         for node in ast.walk(tree):
             if is_durable_say(node):
-                rel = str(p.relative_to(REPO))
+                rel = tree_path(p)
                 durable[rel] = durable.get(rel, 0) + 1
             mods = []
             if isinstance(node, ast.Import):
@@ -262,13 +274,16 @@ def main():
              if is_durable_say(ast.parse(src).body[0].value) != want}
     check("A24 control: durable=flag / =1 / **splat count as durable sites; =False and absent don't",
           not wrong, f"miscounted: {wrong}")
+    gone = {"src/astryx/no_such.py": (1, ""), "triggers/seed/no_such.py": (1, "")}
+    check("A24 a declared src/ file that is gone stays declared (so: RED); an org's absent trigger doesn't",
+          declared_here(gone) == {"src/astryx/no_such.py": 1}, declared_here(gone))
     if not (ESTATE / "triggers").is_dir():                # 4243 r1/r2: ABSENT is NOT SEARCHED, never a FAIL
         print("  NOT SEARCHED  A16/A24 — no triggers/ tree here (gitignored); runs on the org host")
     else:
         hits, nfiles, durable = o7_scan()
         check(f"A16 O7: no INSERT INTO messages in triggers/** + their in-repo imports ({nfiles} files)",
               not hits and nfiles > 0, "; ".join(hits[:12]))       # PRESENT but 0 files scanned → RED
-        declared = {f: n for f, (n, _) in DURABLE_DECLARED.items()}
+        declared = declared_here(DURABLE_DECLARED)
         check("A24 D2-b: the durable=True sites are exactly the declared ones", durable == declared,
               f"found {durable}, declared {declared}")
 
@@ -287,7 +302,8 @@ def main():
                   f"{len(r)} residents")
         else:
             print("  NOT SEARCHED  A18 residents() — no agents/ tree here (gitignored); runs on the org host")
-        pulse._residents = {"seed", "steward"}      # hermetic: the fixture recipients are the residents
+        pulse._residents = {"seed", "steward"}      # hermetic: the fixture recipients are the residents, and both are on,
+        pulse.reader = lambda agent: agent          # whoever is switched off on this host (the reroute is tests/test_off_agents.py)
         checks = str(Path(td) / "checks.py")
         Path(checks).write_text(CHECKS)
         conn = psycopg.connect(fx["dsn"], autocommit=True)

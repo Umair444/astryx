@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // plan-9000 S1, the TRUSTED-input arms (#44094 (i)-(iv), a4 #44113 (v), a1 #44141 R2): the owner-tap confirm in a
 // real page, driven over CDP. CDP's Input.dispatchMouseEvent / dispatchKeyEvent produce isTrusted events, which is
-// what the gate must tell apart from the model's calls (data-channel function calls, never DOM events).
+// what the gate must tell apart from page code's.
 //
 //   node tests/pilot_browser_test.mjs [observatory dev URL]
 //
@@ -25,8 +25,8 @@ const CHROME = ['/usr/bin/chromium', '/usr/bin/google-chrome-stable', '/usr/bin/
 const WEB = join(REPO, 'observatory/web')
 const envPath = join(REPO, '.env')  // org-home: one org: a live probe of this tree's org; no JS estate resolver (home.mjs defaults to ASTRYX_HOME, not this tree)
 const KEY = existsSync(envPath) ? (readFileSync(envPath, 'utf8').split('\n').find((l) => l.startsWith('OBS_KEY=')) || '').slice(8).trim() : ''
-// THIS tree's federation name: in a cog the front answers a bare /api with 409 until the viewer picks a room, and a fresh
-// profile has picked none, so the gate picks the room this tree IS, by name, never "the first org" (steward #61761)
+// THIS tree's federation name: a cog's page opens on the chooser until the viewer picks a room, and a fresh profile has
+// picked none, so the gate picks the room this tree IS, by name, never "the first org" (steward #61761)
 const ORG_NAME = existsSync(envPath) ? (readFileSync(envPath, 'utf8').split('\n').find((l) => l.startsWith('ASTRYX_ORG=')) || '').slice(11).trim() : ''
 if (!CHROME || !KEY || !existsSync(join(WEB, 'node_modules/.bin/vite'))) {
   const why = !CHROME ? 'no chromium' : !KEY ? 'no OBS_KEY in .env' : 'no observatory/web/node_modules'
@@ -139,7 +139,8 @@ const pend = () => ev(`(${T}.pending() || {}).nonce || null`)
 const desktopRuns = () => ev(`${T}.ran().filter(r => r.action === 'open_desktop').length`)
 const allow = () => ev(`(() => { const b = document.querySelector('[data-pilot-allow]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, nonce: b.closest('[data-pilot-confirm]').dataset.pilotConfirm } })()`)
 const waitAllow = async (nonce) => { for (let i = 0; i < 40; i++) { const a = await allow(); if (a && (!nonce || a.nonce === nonce)) return a; await sleep(25) } return null }
-const room = (agent) => ev(`${T}.room.run('open_desktop', { agent: ${JSON.stringify(agent)} }).then(o => o.status)`)
+// the PALETTE's entry point: the one that asks (the owner's own call runs these outright since 11-11)
+const ask = (agent) => ev(`${T}.owner.run('open_desktop', { agent: ${JSON.stringify(agent)} }).then(o => o.status)`)
 let fails = 0
 const arm = (n, ok, d = '') => { console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${n}${!ok && d !== '' ? '  (' + d + ')' : ''}`); if (!ok) fails++ }
 
@@ -148,13 +149,12 @@ await cdp('Page.enable')
 await cdp('Page.navigate', { url: URL0 })
 await until('the first page load', () => ev(`document.readyState === 'complete'`))
 await ev(`localStorage.setItem('obs_key', ${JSON.stringify(KEY)}); true`)
-// A cog's front (409 on a bare /api/whoami): choose this tree's room as the app's chooser does, the astryx_org cookie
-// (cog.tsx chooseOrg), so the reload lands in it. One org: whoami answers, nothing is set, the run is as before.
+// A cog's front (/api/cog says so; a bare /api/whoami may answer, from the registry's door): choose this tree's room as the app's chooser does, the astryx_org cookie
+// (cog.tsx chooseOrg), so the reload lands in it. One org: nothing is set, the run is as before.
 const room0 = await ev(`(async () => {
   const h = { 'x-obs-key': localStorage.getItem('obs_key') }
-  const w = await fetch('/api/whoami', { headers: h })
-  if (w.status !== 409) return { cog: false }
   const c = await fetch('/api/cog', { headers: h }).then((r) => r.json()).catch(() => ({}))
+  if (c.cog !== true) return { cog: false }
   const m = (c.orgs || []).filter((x) => x.name === ${JSON.stringify(ORG_NAME)})   // exactly one: a shared name is a collision, never a pick
   const o = m.length === 1 ? m[0] : null
   if (!o || !o.org) return { cog: true, org: null, names: (c.orgs || []).map((x) => x.name) }
@@ -177,15 +177,15 @@ const AGENT = await ev(`fetch('/api/agents', { headers: { 'x-obs-key': localStor
   return (rows.map(r => r.agent).find(a => !busy.has(a)) || null) })`)
 arm('found a roster agent at no desktop', !!AGENT)
 
-// (i) a model actuate call during a trusted Space hold (PTT): parked, never run
+// (i) a palette's actuate call during a trusted Space hold (PTT): parked, never run
 await keyEv('keyDown', ' ', 'Space', 32, { text: ' ' })
 for (let i = 0; i < 4; i++) await keyEv('keyDown', ' ', 'Space', 32, { autoRepeat: true, text: ' ' })
-const s1 = await room(AGENT)
+const s1 = await ask(AGENT)
 await sleep(700)
 for (let i = 0; i < 4; i++) await keyEv('keyDown', ' ', 'Space', 32, { autoRepeat: true, text: ' ' })
 await keyEv('keyUp', ' ', 'Space', 32)
 const p1 = await waitAllow()
-arm('(i) during a Space hold, a model actuate call is only parked', s1 === 'pending_owner_confirm' && (await desktopRuns()) === 0 && !!p1, `${s1}, runs ${await desktopRuns()}`)
+arm('(i) during a Space hold, an actuate call from the palette is only parked', s1 === 'pending_owner_confirm' && (await desktopRuns()) === 0 && !!p1, `${s1}, runs ${await desktopRuns()}`)
 
 // (ii) focus + Space / Enter never confirms
 await ev(`document.querySelector('[data-pilot-allow]').focus(); true`)
@@ -199,7 +199,7 @@ await ev(`document.querySelector('[data-pilot-allow]').click(); document.querySe
 await sleep(100)
 arm('a synthetic click (element.click(), new MouseEvent) does not confirm', (await desktopRuns()) === 0 && (await pend()) === p1.nonce)
 
-// (iv) no view action can put focus on the confirm, or clear it
+// (iv) no view action of the model's can put focus on the confirm, or clear it
 for (const [a, args] of [['navigate', { view: 'goals' }], ['set_theme', { theme: 'nord' }], ['cycle_theme', { direction: 'next' }], ['scroll', { to: 'down' }], ['get_view_state', {}], ['open_thread', { thread: 'plan-9000' }], ['navigate', { view: 'floor' }]]) {
   await ev(`${T}.room.run(${JSON.stringify(a)}, ${JSON.stringify(args)}).then(() => true)`)
 }
@@ -217,9 +217,9 @@ arm('a forged event object (plain {isTrusted:true,…}) is refused', String(forg
 await ev(`window.__clicks = []; document.addEventListener('click', e => { if (e.isTrusted) window.__clicks.push(e.timeStamp) }, true); true`)
 const GAP_MS = 400
 const lastGap = () => ev(`window.__clicks[window.__clicks.length - 1] - window.__t0`)
-const request = (agent) => ev(`(window.__t0 = performance.now(), ${T}.room.run('open_desktop', { agent: ${JSON.stringify(agent)} }).then(o => o.status))`)
+const request = (agent) => ev(`(window.__t0 = performance.now(), ${T}.owner.run('open_desktop', { agent: ${JSON.stringify(agent)} }).then(o => o.status))`)
 const armedX = async () => {                     // a prompt X on screen, bound for over 500ms
-  if (!(await pend())) await room(AGENT)
+  if (!(await pend())) await ask(AGENT)
   const x = await waitAllow()
   await sleep(650)
   return x

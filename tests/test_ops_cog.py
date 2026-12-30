@@ -30,6 +30,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from node_ts import node_bin                      # tests/ is this script's own folder
+
 REPO = Path(__file__).resolve().parents[1]
 SRCD = Path(os.environ["OPS_SRC_DIR"]) if os.environ.get("OPS_SRC_DIR") else None
 fails = []
@@ -156,7 +158,7 @@ def main():
         check("the journal header says it covers every org", "the units of EVERY org" in p.stdout, p.stdout[-300:])
 
         print("\nO6 REFRESH, LAB: ITS SERVER, ITS ONE BODY (a private pid namespace)")
-        bwrap, node = shutil.which("bwrap"), shutil.which("node")
+        bwrap, node = shutil.which("bwrap"), node_bin()
         if not (bwrap and node):
             print(f"  NOT RUN  O6 needs bwrap and node (bwrap={bwrap}, node={node})")
             not_run = True

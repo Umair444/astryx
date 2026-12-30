@@ -16,7 +16,7 @@ import sys
 import tempfile
 import threading
 import time
-from multiprocessing import Process
+from multiprocessing import get_context
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -41,7 +41,8 @@ def writer(path, n, i):
 with tempfile.TemporaryDirectory() as td:
     env = Path(td) / ".env"
     env.write_text("ASTRYX_DSN=postgres://x\n")
-    ps = [Process(target=writer, args=(env, 25, i)) for i in range(8)]
+    # fork: these arms run at import, which the default since Python 3.14 (forkserver) would run again in every child
+    ps = [get_context("fork").Process(target=writer, args=(env, 25, i)) for i in range(8)]
     [p.start() for p in ps]
     [p.join() for p in ps]
     got = config.read_env(env)

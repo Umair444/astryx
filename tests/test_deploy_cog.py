@@ -32,6 +32,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from node_ts import node_bin                      # tests/ is this script's own folder
+
 REPO = Path(__file__).resolve().parents[1]
 SRC = Path(os.environ.get("DEPLOY_SRC") or REPO / "scripts" / "deploy.sh")
 fails = []
@@ -201,7 +203,7 @@ def main():
               str([c for c in calls if c.startswith("curl")]))
 
         print("\nD8 ears() FILTERS BY ORG, EXECUTED (a private pid namespace)")
-        bwrap, node = shutil.which("bwrap"), shutil.which("node")
+        bwrap, node = shutil.which("bwrap"), node_bin()
         if not (bwrap and node):
             print(f"  NOT RUN  D8 needs bwrap and node (bwrap={bwrap}, node={node})")
             global not_run
