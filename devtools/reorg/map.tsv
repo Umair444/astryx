@@ -88,7 +88,6 @@ nucleus/sqlguard/shim/sitecustomize.py	src/astryx/security/sqlguard/shim/sitecus
 nucleus/sqlguard/ledger.json	src/astryx/security/sqlguard/ledger.json	-
 nucleus/sqlguard/DESIGN.md	src/astryx/security/sqlguard/DESIGN.md	-
 nucleus/shipped_triggers/agent_heal.py	src/astryx/pulse/shipped_triggers/agent_heal.py	astryx.pulse.shipped_triggers.agent_heal
-nucleus/shipped_triggers/context_compact.py	src/astryx/pulse/shipped_triggers/context_compact.py	astryx.pulse.shipped_triggers.context_compact
 nucleus/shipped_triggers/ear_retention.py	src/astryx/pulse/shipped_triggers/ear_retention.py	astryx.pulse.shipped_triggers.ear_retention
 nucleus/shipped_triggers/phone_resume_sweep.py	src/astryx/pulse/shipped_triggers/phone_resume_sweep.py	astryx.pulse.shipped_triggers.phone_resume_sweep
 nucleus/shipped_triggers/pr_review.py	src/astryx/pulse/shipped_triggers/pr_review.py	astryx.pulse.shipped_triggers.pr_review

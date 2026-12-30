@@ -915,8 +915,7 @@ def handle_stop(cur, agent, h, strip=None):
     # `context` = the input side of the LAST api call in the turn — what the model actually
     # carried into its final response. This is the /context number, distinct from tokens_in
     # (which SUMS input across every call in a multi-tool turn and overstates the load).
-    # Written per turn so awareness (hooks/usage.py) and the compact actuator read the DB,
-    # not transcripts.
+    # Written per turn, so whoever asks reads the DB, not transcripts.
     fresh = cache_read = cache_create = cc_1h = cc_5m = context = 0
     for u in seen_usage.values():
         context = ((u.get("input_tokens") or 0)

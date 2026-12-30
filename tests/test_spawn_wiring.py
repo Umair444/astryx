@@ -24,6 +24,7 @@ as a logged side effect, never as a session.
       and adds ONLY memory to the resident set (the tool left that server; the grant gained nothing)
   R3 settings.json: the nudge in its OWN UserPromptSubmit group at timeout 3, usage.py at 15;
      Think: off and the provider token splice both land, as in a real spawn
+  R13 settings.json: every resident compacts itself at 80% of its window (the CLI's own setting, beside a provider's env too)
   R4 CLAUDE.md = charter + "## The law (local.md)" + local.md
   R5 NO side effect: zero tmux/psql/claude/pgrep invocations, and the real home path
      (<root>/homes/<agent>) is never created, even for an agent that is ALREADY resident
@@ -165,6 +166,8 @@ try:
           len(nudge_groups) == 1 and len(nudge_groups[0]) == 1, str(groups))
     check("R3 nudge timeout 3 < usage.py's 15",
           timeouts.get("nudge.py") == 3 and timeouts.get("usage.py") == 15, str(timeouts))
+    pct = lambda o: json.loads((o / ".claude" / "settings.json").read_text())["env"].get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE")  # noqa: E731
+    check("R13 a resident compacts itself at 80%", pct(out) == "80", str(pct(out)))
     law = (out / "CLAUDE.md").read_text() if (out / "CLAUDE.md").exists() else ""
     check("R4 CLAUDE.md = charter + the law",
           law.startswith("# zzres\nfixture resident\n") and "## The law (local.md)" in law
@@ -189,6 +192,7 @@ try:
           str(env_))
     check("R3 the provider token splice lands, as in a real spawn",
           env_.get("ANTHROPIC_AUTH_TOKEN") == TOKEN, str(sorted(env_)))
+    check("R13 ...and so does one with its own provider", env_.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") == "80", str(sorted(env_)))
     check("R5 no side effect for the grant render either", calls == [], str(calls))
 
     # ── R10: the phone (plan-8675) only where the org opted in (ANDROID_ENABLED=1) ───────

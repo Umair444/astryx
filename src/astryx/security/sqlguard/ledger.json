@@ -890,10 +890,10 @@
    "EXECUTED/FIXTURE-DDL": 71,
    "NOT SEARCHED": 7,
    "RESPONSIVE": 544,
-   "UNEXECUTED": 254
+   "UNEXECUTED": 253
   },
   "covering_sha": "9e12b05893173e1b378e8a5cbddd33d095db7e0dbb756448ad99365da3841564",
-  "debt_rows": 476,
+  "debt_rows": 475,
   "env": {
    "ASTRYX_COG_REGISTRY": "ff9cdb4508d76fc2",
    "ASTRYX_FIXTURE_ADMIN_DSN": null,
@@ -6963,12 +6963,6 @@
    "fn": "sha256f:da0660f56e96f6f629a1681029b535b176e5fb402988d87996923ce822a73734",
    "reason": "seed",
    "tk": "sha256t:4cae2f364a8628186b39491ba5313efda8ee7080faf10a94dbcfad73c0834e67"
-  },
-  "src/astryx/pulse/shipped_triggers/context_compact.py::context_compact\u001fselect agent, (array_agg((raw_payload->'usage'->>'context')::bigint order by ended_at desc))[1] as context, max((raw_payload->'usage'->>'context')::bigint) as high, max(ended_at) as last_turn from turns where raw_payload->'usage' ? 'context' group by agent": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:adca070119df2b70dbdbaa084c52df464e36e2c2ef2940bf8b52efa1736f687a",
-   "reason": "seed",
-   "tk": "sha256t:865aba1fead70a0220f5a32409279088b0721db308c1dfbde0989e67d69a14df"
   },
   "src/astryx/pulse/shipped_triggers/ear_retention.py::tick\u001fselect to_regclass('public.utterances')": {
    "admitted": "2026-10-10",

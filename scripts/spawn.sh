@@ -283,12 +283,14 @@ if [ "$LRC" -ne 0 ] || [ "$LBL" != "[]" ]; then
   [ -z "$RENDER" ] && install -d -m 700 "$ORGH/tier/memory/$AGENT"
 fi
 
+# A long session compacts ITSELF at 80% of its window (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE), before a full one costs the org
+# its usage: the CLI knows its own size at every call, and nothing is typed into a box a person may be writing in.
 # settings.json carries the agent's credential VALUE (runtime_env's splice: its login or key), so it is the agent's own,
 # 0600, BEFORE a byte of it is written (medic 12364 R1): a shared 0664 file would hand every reader of the home its key
 ( umask 077; : > "$HOME_D/.claude/settings.json" ) && chmod 600 "$HOME_D/.claude/settings.json"
 cat > "$HOME_D/.claude/settings.json" <<EOF
 {
-  "env": { "ASTRYX_AGENT": "$AGENT", "ASTRYX_HOME": "$ORGH"$TENV$RENV },
+  "env": { "ASTRYX_AGENT": "$AGENT", "ASTRYX_HOME": "$ORGH", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "80"$TENV$RENV },
   "hooks": {
     "PreToolUse": [ { "matcher": "", "hooks": [
       { "type": "command", "command": "$ROOT/venv/bin/python $ROOT/hooks/step.py", "timeout": 5 } ] } ],

@@ -567,7 +567,7 @@ run "ops cog: pause, smoke, refresh and vitals act on THIS org in a cog (plan-11
 run "wall cog: one wall of every org's agents titled agent@org, each pane from its own org's table, each bell to its own org; one org as before" "$PY" tests/test_wall_cog.py
 run "deploy cog: each org's own units, only the primary touches the database, the cog's gateway and front say so (plan-11324 S3f S4)" "$PY" tests/test_deploy_cog.py
 run "deploy restart: a failed resident is named, the run continues, the pulse comes back" bash tests/test_deploy_restart.sh
-run "context compact: /compact reaches only the named session (exact tmux target, no prefix fallback)" "$PY" tests/test_compact_exact_target.py
+run "retire: the observatory kills only the named session (exact tmux target, no prefix fallback)" "$PY" tests/test_retire_exact_target.py
 run "tmux: no pane command targets a bare =session (capture-pane on \"=ax-x\" fails silently: 09-29 idle gates, 10-10 restart)" "$PY" tests/test_tmux_targets.py
 run "the Room: addressing, the wire message, voiceprint lines, every reply kind spoken or acted (owner brief 10-11)" "$PY" tests/test_room.py
 run "the Room's SQL on a fixture schema: voiceprints, the router, the ear's speaker stamp, the speaker's claim/voice/ask" "$PY" tests/test_room_db.py

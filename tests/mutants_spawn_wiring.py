@@ -25,6 +25,9 @@ MUTANTS = {
     "P4 the nudge gets usage.py's timeout":
         ('hooks/nudge.py", "timeout": 3 }', 'hooks/nudge.py", "timeout": 15 }'),
 
+    "P5 no resident compacts itself":
+        (', "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "80"', ''),
+
     "Q1 render writes the heartbeat trigger row":
         ('[ -z "$RENDER" ] && psql "$DSN" -qc "INSERT INTO triggers (agent, name, schedule, kind, next_fire)\n',
          'psql "$DSN" -qc "INSERT INTO triggers (agent, name, schedule, kind, next_fire)\n'),

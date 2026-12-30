@@ -705,8 +705,7 @@ def interrupt_check(name: str, roster: set[str]) -> tuple[int, str] | None:
 def interrupt_argv(name: str, tmux: list[str]) -> list[str]:
     """One Escape into the agent's pane: Claude Code's own "interrupt" key, the same thing the owner would press in
     its tmux window. `=ax-<name>:` is an EXACT session match (a bare target falls back to a prefix match and would
-    reach ax-<name>x; main.agent_retire's measured lesson) and its current window, the one context_compact also
-    targets. A key NAME, never literal text: nothing typed reaches the prompt."""
+    reach ax-<name>x; main.agent_retire's measured lesson) and its current window. A key NAME, never literal text: nothing typed reaches the prompt."""
     return [*tmux, "send-keys", "-t", f"=ax-{name}:", "Escape"]
 
 

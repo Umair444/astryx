@@ -23,6 +23,6 @@ MUTANTS = {
         ('  ORGH=$("$PY" -c \'import sys',
          '  : ORGH=$("$PY" -c \'import sys'),
     'S3 settings.json carries the checkout as ASTRYX_HOME':
-        ('  "env": { "ASTRYX_AGENT": "$AGENT", "ASTRYX_HOME": "$ORGH"$TENV$RENV },',
-         '  "env": { "ASTRYX_AGENT": "$AGENT", "ASTRYX_HOME": "$ROOT"$TENV$RENV },'),
+        ('  "env": { "ASTRYX_AGENT": "$AGENT", "ASTRYX_HOME": "$ORGH", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"',
+         '  "env": { "ASTRYX_AGENT": "$AGENT", "ASTRYX_HOME": "$ROOT", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"'),
 }

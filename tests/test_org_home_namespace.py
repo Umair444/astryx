@@ -10,8 +10,7 @@ resolver; shell callers source scripts/org_tmux.sh). One org (no registry): the 
      never the default socket as a guess
   N1 BOTH orgs spawn the SAME agent name: both come up resident, each on its own org's server (B's spawn does not
      read A's session as its own). Positive control: a second spawn in the SAME org still reads "already resident"
-  N2 a pane action reaches only its org: context_compact's /compact, sent from org A's environment, lands in A's
-     pane and not in B's; agent_heal's body listing from A holds A's extra body, from B it doesn't
+  N2 a pane action sees only its org: agent_heal's body listing from A holds A's extra body, from B it doesn't
   N3 the one-body guard is per org: a channel-server body of the agent carrying HOME-A does NOT stop B's spawn;
      it DOES stop A's (positive control)
   R3 THE PRIMARY (seed #60780: the primary org moves as little as possible), the same registry with A `primary`:
@@ -27,7 +26,7 @@ host's residents. The stand-in body is a `sleep` named like a channel server; no
 reads another process's /proc/<pid>/environ (spawn.sh does, as it always has).
 
 Seams (org_home_fixture.SEAMS): ORG_HOME_SPAWN_SRC, ORG_HOME_ORGS_SRC, ORG_HOME_ORGTMUX_SRC,
-ORG_HOME_COMPACT_SRC, ORG_HOME_HEAL_SRC. Exit 0 · 1 · 77 (no tmux, no fixture).
+ORG_HOME_HEAL_SRC. Exit 0 · 1 · 77 (no tmux, no fixture).
 """
 import os
 import shutil
@@ -62,12 +61,8 @@ sys.path.insert(0, sys.argv[1] + "/src")
 def load(rel, name):
     s = importlib.util.spec_from_file_location(name, sys.argv[1] + "/" + rel); m = importlib.util.module_from_spec(s)
     s.loader.exec_module(m); return m
-if sys.argv[2] == "compact":
-    cc = load("src/astryx/pulse/shipped_triggers/context_compact.py", "cc_under_test")
-    print("sent" if cc._send_compact(sys.argv[3]) else "not-sent")
-else:
-    h = load("src/astryx/pulse/shipped_triggers/agent_heal.py", "heal_under_test")
-    print(" ".join(sorted(h.bodies() or [])))
+h = load("src/astryx/pulse/shipped_triggers/agent_heal.py", "heal_under_test")
+print(" ".join(sorted(h.bodies() or [])))
 """
 
 
@@ -181,27 +176,15 @@ def main():
         check("positive control: a second spawn in the SAME org reads 'already resident'",
               again.returncode == 0 and "already resident" in again.stdout, (again.stdout + again.stderr)[-300:])
 
-        print("\nN2 A PANE ACTION REACHES ONLY ITS ORG")
+        print("\nN2 A PANE ACTION SEES ONLY ITS ORG")
         subprocess.run([*fx.tmux("a"), "new-session", "-d", "-s", f"ax-{ONLY_A}", "sleep 300"], check=True)
 
         def act(o, *a):
             return subprocess.run([py, "-c", PANE_ACT, str(co), *a], env=env(o), cwd="/", capture_output=True,
                                   text=True, timeout=60)
 
-        def pane(o):
-            return subprocess.run([*fx.tmux(o), "capture-pane", "-p", "-t", f"=ax-{AGENT}:"], capture_output=True,
-                                  text=True).stdout
-
         time.sleep(1)
-        before_b = pane("b").count("/compact")
-        r = act("a", "compact", AGENT)
-        check("context_compact from org A's environment sends", r.stdout.strip() == "sent", r.stdout + r.stderr[-300:])
-        deadline = time.time() + 10
-        while time.time() < deadline and "/compact" not in pane("a"):
-            time.sleep(0.3)
-        check("...and /compact lands in A's pane", "/compact" in pane("a"), pane("a")[-300:])
-        check("...and NOT in B's pane", pane("b").count("/compact") == before_b, pane("b")[-300:])
-        la, lb = act("a", "bodies").stdout.split(), act("b", "bodies").stdout.split()
+        la, lb = act("a").stdout.split(), act("b").stdout.split()
         check("agent_heal's bodies() from A: both A bodies", set(la) == {AGENT, ONLY_A}, str(la))
         check("agent_heal's bodies() from B: B's one body, never A's", set(lb) == {AGENT}, str(lb))
 
