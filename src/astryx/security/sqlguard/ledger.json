@@ -122,13 +122,6 @@
    "release seats: a labelled member writes only through the door",
    "session strip: a tier-labelled session's steps and turns carry metadata only, it starts no child session"
   ],
-  "hooks/step.py::handle_stop\u001fupdate classifications set turn_id=? where agent=? and turn_id is null and (session_id is null or session_id = ?) and ts >= ?::timestamptz - interval '10 seconds'": [
-   "a turn a Stop hook made go on is ONE turn, and its continuation delivers nothing by itself (medic 12441)",
-   "doctor units-drift: a live orphan is not told to self-delete",
-   "release seats: a labelled member writes only through the door",
-   "session strip: a tier-labelled session's steps and turns carry metadata only, it starts no child session",
-   "tool ledger: ids only, ledger authorship"
-  ],
   "hooks/step.py::handle_stop\u001fupdate turns set ended_at=now(), duration_ms=?, source=?, input_prompt=?, input_msg_id=?, num_responses=?, num_tools=?, char_count=?, tokens_in=?, tokens_out=?, model=?, stop_reason=?, raw_payload=?, usage_snapshot=?, goal_id=?, run_on=? where id=? returning id": [
    "a turn a Stop hook made go on is ONE turn, and its continuation delivers nothing by itself (medic 12441)"
   ],
@@ -900,7 +893,7 @@
    "UNEXECUTED": 254
   },
   "covering_sha": "9e12b05893173e1b378e8a5cbddd33d095db7e0dbb756448ad99365da3841564",
-  "debt_rows": 477,
+  "debt_rows": 476,
   "env": {
    "ASTRYX_COG_REGISTRY": "ff9cdb4508d76fc2",
    "ASTRYX_FIXTURE_ADMIN_DSN": null,
@@ -4073,6 +4066,10 @@
    ],
    "lines": 64736
   },
+  "settled": {
+   "commit": "022871282e1397deaf1d5de8eb72dddea13f800b",
+   "run": "r1798618412x2107034"
+  },
   "sites_total": 1033,
   "untraced_children": {
    "bridges/gateway.py": [
@@ -4745,13 +4742,6 @@
    "fn": "sha256f:32d6894ffaa8131f886e67e3b48fdfb00a9a3b5a520da2a6dfb3d55acbffb7ac",
    "reason": "unchanged statement; handle_stop gained run_on on 12-29 (the turn's credential), so it is listed anew. Reads a plan-/goal- number off the message a turn answered: only one answer is seen",
    "tk": "sha256t:18de4898d3209b446c984c31c569e404175d455749eef4a9652cbf91a18e4702"
-  },
-  "hooks/step.py::handle_stop\u001fupdate classifications set turn_id=? where agent=? and turn_id is null and (session_id is null or session_id = ?) and ts >= ?::timestamptz - interval '10 seconds'": {
-   "admitted": "2026-12-30",
-   "debt": "EXECUTED",
-   "fn": "sha256f:32d6894ffaa8131f886e67e3b48fdfb00a9a3b5a520da2a6dfb3d55acbffb7ac",
-   "reason": "unchanged statement; handle_stop gained run_on on 12-29 (the turn's credential), so it is listed anew. Runs in test_turn_once, whose fixtures hold no classification to stamp: only the zero-row answer is seen",
-   "tk": "sha256t:be2059108f6d08874b25a2733f91fa3cf70b56189913e90486e320bf30477b80"
   },
   "hooks/step.py::handle_stop\u001fupdate turns set ended_at=now(), duration_ms=?, source=?, input_prompt=?, input_msg_id=?, num_responses=?, num_tools=?, char_count=?, tokens_in=?, tokens_out=?, model=?, stop_reason=?, raw_payload=?, usage_snapshot=?, goal_id=?, run_on=? where id=? returning id": {
    "admitted": "2026-12-30",
