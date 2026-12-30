@@ -358,7 +358,7 @@ for p in _py(REPO):
     seen += len(calls)
     problems += probs
     if calls:
-        by_file[rel] = sorted((form, arg) for _, form, arg in calls)
+        by_file[rel] = sorted((form or "none", arg) for _, form, arg in calls)      # no form is the finding, never a crash
 want(f"C1 every is_site call in the repo and estate passes form= ({seen} calls), and nothing matches _SITE "
      f"outside normalize.py", not problems, "; ".join(problems[:4]))
 want("C2 the five callers pass D1's forms: inventory module-constant + composed-string heads, its statement caller and the "

@@ -476,10 +476,12 @@ try:
            "rows": {lk(k): {"debt": v, "reason": "seed", "listed_since": "2026-01-01"} for k, v in rows.items()},
            "covering": {lk("a.py::old\x1fselect 9"): ["g-old"], lk("a.py::h\x1fselect 3"): ["g-h"]}}
     doc["rows"][lk(MV_IGN_OLD)]["tk"] = tkf(MV_IGN_OLD)          # a hashed row can only be followed by its tk
+    doc["rows"][lk(IGN)]["tk"] = tkf("x.py::z\x1fselect 0")      # a stale one, as 89 rows carried on 12-30
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
         led = t / "ledger.json"
         led.write_text(json.dumps(doc))
+        (t / "run_id").write_text("run-7\n")
         (t / "report.json").write_text(json.dumps({**STAMP, "sites": {k: {"rung": v, "live_only": k == "a.py::lv\x1fselect 7"}
                                                              for k, v in sites.items()},
                                                    "run_not_searched": [], "covering": {}}))
@@ -492,6 +494,7 @@ try:
         OUT["debt_rows"] = after["header"]["debt_rows"]
         OUT["want_keys"] = sorted([lk("a.py::f\x1fselect 1"), lk(IGN), "a.py::new\x1fselect 9", lk(MV_IGN_NEW),
                                    "a.py::lv\x1fselect 7"])
+        OUT["settled"] = after["header"].get("settled") == {"commit": STAMP["stamp"]["commit"], "run": "run-7"}
         OUT["ign_tk"] = after["rows"].get(lk(IGN), {}).get("tk") == tkf(IGN)
         again = ledger.shrink(str(t), led)
         OUT["idempotent"] = again == ([], []) and json.loads(led.read_text()) == after
@@ -979,7 +982,8 @@ def harness_arms(tmp: Path, quiet=False, rev=None, mutate=None):
     arm("shrink carries a moved row's covering and drops a removed one's, then restamps debt_rows",
         not kerr and K["covering"] == {"a.py::new\x1fselect 9": ["g-old"]} and K["debt_rows"] == 5,
         kerr or f"{K['covering']} {K['debt_rows']}")
-    arm("shrink backfills tk on a live hashed row", not kerr and K["ign_tk"], kerr or "no tk")
+    arm("shrink backfills tk on a live hashed row, over a stale one too", not kerr and K["ign_tk"], kerr or "no tk, or the stale one")
+    arm("shrink says which run the list was settled by", not kerr and K["settled"], kerr or "no settled")
     arm("shrink is idempotent (a second run moves nothing, removes nothing)", not kerr and K["idempotent"], kerr)
     arm("shrink refuses a run-level NOT SEARCHED run (absence there proves nothing)",
         not kerr and K["refused"], kerr)
@@ -1034,7 +1038,7 @@ MUTANTS = [
     ("enforce.py", "if not canary or any(", "if False and any(", "canary absent"),
     ("enforce.py", "if runs > NS_RUNS and age.days >= NS_DAYS:", "if True:", "R-CLOCK not before"),
     ("ledger.py", 'if lk in doc["rows"] and', "if False and", "admit refuses"),
-    ("ledger.py", 'doc.setdefault("header", {})["debt_rows"] = len(doc["rows"])', "pass", "admit restamps"),
+    ("ledger.py", 'doc.setdefault("header", {}).update(debt_rows=len(doc["rows"]), settled={', 'doc.setdefault("header", {}).update(settled={', "admit restamps"),
     ("estate.py", "if need_env and not env.is_file():", "if False:", "estate-absent: canary"),
     ("estate.py", "if need_env and not env.is_file():", "if False:", "estate-absent: enforce"),
     ("estate.py", "if missing:", "if False:", "deps-absent: enforce"),
@@ -1069,7 +1073,9 @@ MUTANTS = [
      "AMBIGUOUS"),
     ("ledger.py", 'if s["rung"] == "RESPONSIVE" and not s.get("live_only"):', "if False:", "AMBIGUOUS"),
     ("ledger.py", "old_cov = cov.pop(lk, None)", "old_cov = cov.get(lk)", "covering"),
-    ("ledger.py", 'rows[lk].setdefault("tk", text_key(k))', "None", "backfills tk"),
+    ("ledger.py", 'rows[lk]["tk"] = text_key(k)', "None", "backfills tk"),
+    ("ledger.py", 'rows[lk]["tk"] = text_key(k)', 'rows[lk].setdefault("tk", text_key(k))', "backfills tk"),
+    ("ledger.py", '"run": run.read_text().strip() if run.exists() else ""})', '"run": ""})', "which run the list was settled"),
     ("enforce.py", "tks.setdefault(text_key(k), k)", "tks.setdefault(ledger_key(k), k)", "renamed function keeps"),
 ]
 

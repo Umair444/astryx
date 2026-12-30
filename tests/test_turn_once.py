@@ -122,6 +122,20 @@ def main():
                 got == ([f"last words of {agent_}"] if expect else []), got)
         os.environ["ASTRYX_AGENT"] = "seed"
         conn.rollback()
+        # T9 the turn takes the goal its message's thread names, and the labels made while it ran; not another session's
+        for thread, goal in (("plan-42", 42), ("w:t9", None)):
+            m9 = cur.execute("""INSERT INTO messages (from_agent, from_org, to_agent, thread, intent, body, status, delivered_at)
+                                VALUES ('db', 'local', 'seed', %s, 'chat', 'hi', 'delivered', now()) RETURNING id""", (thread,)).fetchone()[0]
+            cur.execute("INSERT INTO classifications (agent, session_id, family, tier) VALUES ('seed', %s, 't9', 'simple'), ('seed', 'other', 't9', 'simple')", (f"t9-{m9}",))
+            with tempfile.TemporaryDirectory() as td:
+                tp = Path(td) / "t.jsonl"
+                tp.write_text(line("user", f'<channel source="astryx" from="db" thread="{thread}" intent="chat" msg_id="{m9}">hi</channel>', "2026-11-16T10:00:00Z")
+                              + line("assistant", [{"type": "text", "text": "done"}], "2026-11-16T10:00:04Z", f"t9{m9}", u))
+                tid = S.handle_stop(cur, "seed", {"transcript_path": str(tp), "session_id": f"t9-{m9}"})[0]
+            got = (cur.execute("SELECT goal_id FROM turns WHERE id=%s", (tid,)).fetchone()[0],
+                   cur.execute("SELECT array_agg(session_id) FROM classifications WHERE turn_id=%s", (tid,)).fetchone()[0])
+            arm(f"T9 a message on {thread}: the turn's goal is {goal}, and it claims its own session's label only", got == (goal, [f"t9-{m9}"]), got)
+        conn.rollback()
         # T6 a group member's message answered on its thread to the group ('owner', "@Ali …"), not to the member's own
         # name, is answered: the turn's last words are not posted to the group as a second message (owner 14225)
         cur.execute(f"""INSERT INTO messages (from_agent, from_org, to_agent, thread, intent, body, status, delivered_at)

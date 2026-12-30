@@ -147,6 +147,14 @@ def _report(trace_dir: str) -> dict:
     return rep
 
 
+def _write(path: Path, doc: dict, trace_dir: str, rep: dict) -> None:
+    """The ledger after a change, naming the run it was settled by (the header's own commit and run are the baseline's)."""
+    run = Path(trace_dir) / "run_id"
+    doc.setdefault("header", {}).update(debt_rows=len(doc["rows"]), settled={
+        "commit": (rep.get("stamp") or {}).get("commit"), "run": run.read_text().strip() if run.exists() else ""})
+    path.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+
+
 def admit(trace_dir: str, site: str, reason: str, path: Path = None) -> str:
     """The ONLY growth path (R4). `site` is the handle an R-NEW line prints: a sha256 digest for a gitignored
     origin, else `path::qualname :: text`. The site must exist in THIS run's report (report.json, written by
@@ -173,10 +181,9 @@ def admit(trace_dir: str, site: str, reason: str, path: Path = None) -> str:
         raise SystemExit("refusing: already listed")            # listed and its function changed (R-TOUCHED): admitted anew
     doc["rows"][lk] = {"debt": "NOT-SEARCHED-AT-ADMIT" if rung == "NOT SEARCHED" else rung, "reason": reason,
                        "admitted": datetime.date.today().isoformat(), "tk": text_key(key), "fn": fn}
-    doc.setdefault("header", {})["debt_rows"] = len(doc["rows"])
     if rep.get("covering", {}).get(key):
         doc.setdefault("covering", {})[lk] = rep["covering"][key]
-    path.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+    _write(path, doc, trace_dir, rep)
     return lk
 
 
@@ -217,7 +224,7 @@ def shrink(trace_dir: str, path: Path = None) -> tuple:
     """Settle enforce's R-STALE set against a run's report. A row whose site climbed to RESPONSIVE is dropped.
     A row whose key is absent is MOVED when exactly one unledgered live site has its text_key (same file, same
     SQL: a rename re-keyed it), keeping its debt, reason and dates (a3 #22780); otherwise it is dropped. Rows
-    whose site is live get their tk backfilled, so hashed rows can be followed next time.
+    whose site is live get their tk anew, so each can be followed next time.
     Never grows the debt. Refuses a run-level NOT SEARCHED run (with triggers/ absent every gitignored site would
     read as vanished) and privacy errors. Returns (removed, moved), shown hashed for gitignored origin."""
     path = path or LEDGER
@@ -234,7 +241,7 @@ def shrink(trace_dir: str, path: Path = None) -> tuple:
     for lk, k in live.items():
         by_tk.setdefault(text_key(k), []).append(lk)
         if lk in rows:
-            rows[lk].setdefault("tk", text_key(k))
+            rows[lk]["tk"] = text_key(k)                 # a stale one can't follow the row through a rename
     show = lambda lk: lk if lk.startswith("sha256:") else privacy.label(lk)
     removed, moved = [], []
     for lk in list(rows):
@@ -257,8 +264,7 @@ def shrink(trace_dir: str, path: Path = None) -> tuple:
             moved.append(f"{show(lk)} -> {show(new)}")
         else:
             removed.append(show(lk))
-    doc["header"]["debt_rows"] = len(rows)
-    path.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+    _write(path, doc, trace_dir, rep)
     return removed, moved
 
 
