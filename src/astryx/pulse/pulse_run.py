@@ -15,6 +15,7 @@ if not __package__:  # run by path: the checkout root goes first on sys.path so 
     _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.realpath(__file__))))))
 from astryx.paths import repo_root  # noqa: E402
 from astryx import config, paths  # noqa: E402
+from astryx.pulse import shipped  # noqa: E402
 import json
 import os
 import re
@@ -107,7 +108,7 @@ def main():
     # trees' would merge, and a helper this org lacks would quietly be the primary's (abstractor-1 81093)
     sys.modules["triggers"] = own = types.ModuleType("triggers")
     own.__path__ = [str(home / "triggers")]
-    mod = runpy.run_path(str(home / file))
+    mod = runpy.run_path(str(shipped.source(file, home)))
     ctx = Ctx(payload.get("state") or {})
     fire = mod[func](ctx)             # durable wakes were already printed as they were queued
     print(json.dumps({"state": ctx.state,

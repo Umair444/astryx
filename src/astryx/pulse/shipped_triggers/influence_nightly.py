@@ -31,6 +31,7 @@ from pathlib import Path
 from astryx import trigger
 
 REPO = repo_root(__file__)
+REPLACES = ("influence_compute",)         # the org-written nightly this one was made from
 DUE_H, STALE_H = 20, 36
 RUN_MAX_S, RENAG_S = 60 * 60, 12 * 3600
 RUN_GRACE_S = RUN_MAX_S + 10 * 60          # a run is in flight until its timeout has surely fired (pid unknown)

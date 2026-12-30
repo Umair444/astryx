@@ -44,6 +44,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from astryx.core import charter as _charter  # noqa: E402 — the one roster rule
 from astryx.core import routes as _routes  # noqa: E402 — every route, one table (owner 11-16: "just route table")
+from astryx.pulse import shipped as _shipped  # noqa: E402
 from astryx.core import channels as _channels  # noqa: E402 — the one channel table (owner 11-16: "a standard")
 from bridges.owner_surfaces import OWNER_ROW_BRIDGED_SQL  # noqa: E402 — the rows a bridge delivers, not the pane
 from astryx import config, orgs, paths  # noqa: E402 — the ONE resolver (plan-11324 S3a; S3b: its tmux server)
@@ -1630,14 +1631,12 @@ async def trigger_detail(agent: str, name: str):
         "SELECT id, ts, left(body, 600) AS body FROM messages WHERE from_agent='pulse' AND to_agent=$1 "
         "AND left(body, length($2)) = $2 ORDER BY id DESC LIMIT 8", agent, head)
     fires = [f for f in fires if f["body"][len(head):len(head) + 1] in ("]", " ")]
-    # a python trigger's check_src names its file; show the code itself (confined to triggers/, capped)
-    root = (ESTATE / "triggers").resolve()
-    cand = t["check_src"] if t["kind"] == "python" and (t["check_src"] or "").endswith(".py") else f"triggers/{agent}/{name}.py"
-    path = (ESTATE / cand).resolve()           # check_src is org-relative (triggers/<agent>/<name>.py)
-    if root not in path.parents:
-        path = ESTATE / "triggers" / agent / f"{name}.py"
+    # a python trigger's check_src names its file; show the code itself (the org's triggers/ or a shipped one, capped)
+    path = _shipped.source(t["check_src"], ESTATE).resolve() if t["kind"] == "python" and t["check_src"] else None
+    if path and not {(ESTATE / "triggers").resolve(), _shipped.DIR.resolve()} & set(path.parents):
+        path = None
     code = None
-    if path.is_file():
+    if path and path.is_file():
         try:
             code = path.read_text(errors="replace")[:20000]
         except OSError:
@@ -1647,7 +1646,7 @@ async def trigger_detail(agent: str, name: str):
     return {**{k: t[k] for k in ("agent", "name", "schedule", "kind", "enabled", "check_src", "note")},
             "state": json.loads(state) if isinstance(state, str) else state,
             "last_eval": iso(t["last_eval"]), "last_fired": iso(t["last_fired"]), "next_fire": iso(t["next_fire"]),
-            "file": str(path.relative_to(REPO)) if path.is_file() else None, "source": code,
+            "file": t["check_src"].split("::")[0] if path and path.is_file() else None, "source": code,
             "fires": [{"id": f["id"], "ts": f["ts"].isoformat(), "body": f["body"]} for f in fires]}
 
 

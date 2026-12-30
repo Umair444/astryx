@@ -53,6 +53,7 @@ def gate(name, repo, deps=("psycopg",), env=True):
     import os
     import tempfile
     os.environ.setdefault("ASTRYX_COG_REGISTRY", f"{tempfile.gettempdir()}/astryx-gate-{os.getpid()}-no-registry/cog.json")
+    os.environ.setdefault("ASTRYX_SHIPPED_DIR", f"{tempfile.gettempdir()}/astryx-gate-{os.getpid()}-no-shipped")   # nor ours unasked
     got = absent(repo, deps, env)
     if got:
         rc, why = got

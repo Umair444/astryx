@@ -617,6 +617,13 @@ CREATE TABLE IF NOT EXISTS triggers (
 -- (goal 12238) makes `enabled` GENERATED from off_reason, with triggers_kind_known. Reasons, setters, clearers: pulse/trigger_tool.py.
 ALTER TABLE triggers ADD COLUMN IF NOT EXISTS off_reason text CONSTRAINT triggers_off_reason_known CHECK (off_reason IN
   ('held','standdown','retired','fired','vanished','bad_schedule','storm','unknown'));
+DO $$ BEGIN                                               -- 12-30: 'deferred', a shipped trigger standing down (pulse/shipped.py)
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'triggers_off_reason_known' AND conrelid = 'triggers'::regclass
+                 AND pg_get_constraintdef(oid) LIKE '%deferred%') THEN
+    ALTER TABLE triggers DROP CONSTRAINT IF EXISTS triggers_off_reason_known, ADD CONSTRAINT triggers_off_reason_known CHECK
+      (off_reason IN ('held','standdown','retired','fired','vanished','bad_schedule','storm','unknown','deferred'));
+  END IF;
+END $$;
 ALTER TABLE triggers ADD COLUMN IF NOT EXISTS off_why text;
 ALTER TABLE triggers ADD COLUMN IF NOT EXISTS watch text NOT NULL DEFAULT 'new'
   CONSTRAINT triggers_watch_known CHECK (watch IN ('new','while'));

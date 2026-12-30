@@ -14,6 +14,7 @@ in line after a writer from before the land. Each reason names who sets it and w
   retired       retire (python: a tombstone too)   set, enable; reconcile, if the tombstone is gone
   fired         a `once` or `at` firing  a set passing a check, schedule or at (the same one re-arms it)
   vanished      reconcile: function absent or file won't load      reconcile, when it loads
+  deferred      reconcile: a shipped trigger the org has its own of, or no use for (off_why; pulse/shipped.py)   reconcile, when it has not
   bad_schedule  tick                     a set with a good schedule; python: reconcile, on a changed decorator
   storm         the evaluator            enable
   unknown       normalize(): off, written by a writer from before the land       enable
@@ -36,7 +37,7 @@ from croniter import croniter
 from psycopg.types.json import Jsonb
 
 from astryx import config, paths
-from astryx.pulse import pulse, watch
+from astryx.pulse import pulse, shipped, watch
 
 ESTATE = paths.estate(__file__)
 NAME = re.compile(r"^[a-z0-9_]+$")
@@ -428,6 +429,7 @@ def _enable(conn, agent: str, a: dict) -> str:
     fixes = {"standdown": "the org's stand-down holds it, and seed lifts that",
              "fired": "it already fired. To fire again, set a new at, schedule or check",
              "vanished": "its function or file isn't there. Restore the file, and the pulse turns it on",
+             "deferred": f"{t['off_why']}, so the shipped one stands down",
              "bad_schedule": "its schedule is bad. Set a good one (python: fix the decorator)"}
     if r in fixes:
         raise Refuse(f"{t['name']} stays off: {fixes[r]}")
@@ -490,7 +492,7 @@ def _test(conn, agent: str, a: dict) -> str:
                     + (f"Check crashed: {out['error']}" if "error" in out else f"Returned: {out.get('fire')!r}"))
         file = row["check_src"].split("::")[0]
         pulse.PY = sys.executable
-        found = pulse.discover(ESTATE / file)
+        found = pulse.discover(shipped.source(file, ESTATE))
         if isinstance(found, str):
             return f"{file} doesn't load: {found}"
         return (f"{file} loads and defines {', '.join(t['name'] for t in found)}. Its code was NOT run: run=true runs it, "

@@ -53,6 +53,9 @@ SQLGUARD_WRITE_SEEN=${ASTRYX_SQLGUARD_WRITE_SEEN:-}; unset ASTRYX_SQLGUARD_WRITE
 # gate runs as this checkout's own org, which in a cog is the PRIMARY's (its HOME is the checkout), exactly as before the
 # cog; an oracle that needs a cog builds its own registry and names it, as every one does. Before the first estate read.
 export ASTRYX_COG_REGISTRY="${TMPDIR:-/tmp}/astryx-gate-$$-no-registry/cog.json"
+# Nor do the shipped triggers run in a gate that didn't ask: the pulse registers this tree's own (pulse/shipped.py), so an oracle
+# that ticks it against a fixture database would start them all there. One that tests them names its folder.
+export ASTRYX_SHIPPED_DIR="${TMPDIR:-/tmp}/astryx-gate-$$-no-shipped"
 cd "$(dirname "$0")/.."
 PY=${PY:-venv/bin/python}; [ -x "$PY" ] || PY=python3
 
@@ -804,6 +807,7 @@ run "trigger tombstone: the trigger tool's retire retires a python trigger for g
 run "fixture gates with no database: 77 on a committed-only tree, 1 on a live host, never a traceback (seed 54113)" "$PY" tests/test_fixture_unavailable.py
 # plan-9853 D1/D3/D4: "is trigger N installed?" is ONE helper modelling the pulse (checked against discover()), and
 # every init.sh trigger install asks it by NAME
+run "shipped triggers: the pulse runs them itself, the org's own always win, and none can be missing" "$PY" tests/test_shipped.py
 run "trigger names: the pulse's registration model (closure, blind → defer, retired per target, legacy, parity)" "$PY" tests/test_trigger_names.py
 run "agent heal: a dead resident body is respawned, a DEAF idle one restarted (busy never cut), live ones never touched, crash loops stop, a blind tmux or db acts on nothing" "$PY" tests/test_agent_heal.py
 run "agent heal arm two: its pending-rows SQL in a fixture" "$PY" tests/test_agent_heal_sql.py

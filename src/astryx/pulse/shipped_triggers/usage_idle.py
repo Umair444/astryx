@@ -33,6 +33,7 @@ from astryx import trigger
 from astryx.core import usage_refresh, vault
 
 REPO = repo_root(__file__)
+REPLACES = ("usage_poll",)                # the org-written reading this one was made from
 FRESH_S, RETRY_S = 60 * 60, 15 * 60
 SILENT_S, RENAG_S = 3 * 3600, 3 * 3600
 

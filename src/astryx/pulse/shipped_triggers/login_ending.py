@@ -5,7 +5,8 @@ refused, and nobody who could say so can take a turn. On 12-29 the org sat silen
 
 Every 10 minutes, from two facts:
   - when the sign-in ends: its date, the only thing read of it here (usage_refresh.ends, the one reader of that file). Skipped
-    when the org runs on a token of its own (.env's CLAUDE_CODE_OAUTH_TOKEN), which has no date to read;
+    when the org runs on a token of its own (.env's CLAUDE_CODE_OAUTH_TOKEN), which has no date to read, and left to the
+    primary in a cog: one sign-in on one host is one ring, whoever's agents share it;
   - refused turns: hooks/step.py records one as a `stopped` step, authentication_failed. It stands until something is done
     on the same login: a tool used, or a turn finished.
 He is rung himself, on every channel that reaches him: from SOON days before (every other day), in the last day (twice), and
@@ -24,7 +25,7 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
-from astryx import config, paths, trigger
+from astryx import config, orgs, paths, trigger
 from astryx.core import usage_refresh, vault
 from astryx.pulse.alarm import nag, ring_owner
 
@@ -75,7 +76,7 @@ def says(level: int, ends: float | None, refused: list[tuple[str, str]], now: fl
               "their turns are refused, with the step to take; and once it works again.")
 def login_ending(ctx):
     now = time.time()
-    ends = None if config.get("CLAUDE_CODE_OAUTH_TOKEN", env_first=False) else usage_refresh.ends()
+    ends = usage_refresh.ends() if orgs.runs_host() and not config.get("CLAUDE_CODE_OAUTH_TOKEN", env_first=False) else None
     est = paths.estate(__file__)
     refused = standing([(r["agent"], r["key"]) for r in ctx.sql(REFUSED)], vault.load(est), vault.path(est).is_file())
     before = ctx.state.get("last")

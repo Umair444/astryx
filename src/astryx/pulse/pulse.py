@@ -6,7 +6,8 @@ scheduler; this script is only the evaluator. One tick does three things:
 
   1. reconcile   scan triggers/<agent>/*.py for @trigger functions (each file
                  read in a throwaway subprocess: a broken file becomes an error
-                 message to its agent, never a dead clock) and upsert rows.
+                 message to its agent, never a dead clock) and upsert rows; then
+                 the shipped triggers this org doesn't have its own of (shipped.py).
   2. claim       atomically grab due rows (FOR UPDATE SKIP LOCKED) and advance
                  their next_fire per cron. Concurrent ticks cannot double-fire.
   3. evaluate    heartbeats fire as-is; sql checks fire on a new non-empty
@@ -23,7 +24,7 @@ if not __package__:  # run by path: the checkout root goes first on sys.path so 
     _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.realpath(__file__))))))
 from astryx.paths import repo_root  # noqa: E402
 from astryx import config, paths  # noqa: E402
-from astryx.pulse import watch  # noqa: E402
+from astryx.pulse import shipped, watch  # noqa: E402
 
 import functools
 import json
@@ -109,7 +110,9 @@ def say(agent: str, name: str, text: str, conn, coalesce: bool = True) -> bool:
 # ---------------------------------------------------------------- reconcile
 def discover(path: Path) -> list[dict] | str:
     """Import one trigger file in a subprocess; return its @trigger registry."""
-    prog = ("import json, sys, runpy; import astryx; "
+    # triggers/ is its org's, as in pulse_run: from the checkout, a cog org's file would import the primary's helpers
+    prog = ("import json, sys, runpy, types; import astryx; "
+            f"sys.modules['triggers'] = own = types.ModuleType('triggers'); own.__path__ = [{str(ESTATE / 'triggers')!r}]; "
             f"runpy.run_path({str(path)!r}); "
             "print(json.dumps([{k: t[k] for k in ('name','schedule','note')} "
             "for t in astryx._registry]))")
@@ -150,7 +153,7 @@ def astryx_canary() -> str | None:
 
 
 # A python row's reason after its file loads and defines it: what the file's return clears, and what it doesn't.
-_PY_REASON = """CASE WHEN triggers.off_reason IN ('vanished', 'retired') THEN NULL
+_PY_REASON = """CASE WHEN triggers.off_reason IN ('vanished', 'retired', 'deferred') THEN NULL
                            WHEN triggers.off_reason = 'bad_schedule' AND triggers.schedule <> %(s)s THEN NULL
                            ELSE triggers.off_reason END"""
 
@@ -168,6 +171,86 @@ BACKFILL = """CASE WHEN kind = 'python' THEN 'vanished' WHEN note ILIKE '%stand%
                     ELSE 'unknown' END"""
 
 
+def org_files() -> list[tuple[str, Path, list[dict] | str]]:
+    """The org's own trigger files: (agent, file, its triggers, or why it didn't load)."""
+    out = []
+    for f in sorted((ESTATE / "triggers").glob("*/*.py")):
+        try:
+            found = discover(f)
+        except Exception as e:
+            found = str(e)
+        out.append((f.parent.name, f, found))
+    return out
+
+
+def shipped_answers(conn, files) -> list[tuple[shipped.File, dict]] | str:
+    """Each shipped file with what this org does with its names, or why they can't be read. Changes nothing."""
+    declared = shipped.declared()
+    if isinstance(declared, str):
+        return declared
+    ours = {(SEED, t["name"]) for f in declared for t in f.triggers}
+    rows = [r for r in conn.execute("SELECT agent, name FROM triggers WHERE kind='python'").fetchall() if r not in ours]
+    org = shipped.org(ESTATE, files, rows)
+    return [(f, shipped.decide(f, org)) for f in declared]
+
+
+def register(conn, agent: str, t: dict, file: str) -> bool:
+    """Upsert one python trigger's row; True when the org never had it."""
+    return conn.execute(
+        """INSERT INTO triggers (agent, name, schedule, kind, check_src, note, next_fire)
+           VALUES (%(a)s, %(n)s, %(s)s, 'python', %(src)s, %(note)s, now())
+           ON CONFLICT (tenant, agent, name) DO UPDATE
+             SET schedule = %(s)s, check_src = %(src)s, note = %(note)s, off_why = CASE WHEN triggers.off_reason = 'deferred'
+                 THEN NULL ELSE triggers.off_why END, off_reason = {_ON}, enabled = ({_ON}) IS NULL
+           RETURNING xmax = 0""".format(_ON=_PY_REASON),
+        {"a": agent, "n": t["name"], "s": t["schedule"], "src": f"{file}::{t['name']}", "note": t["note"]}).fetchone()[0]
+
+
+def reconcile_shipped(conn, files, seen: set[tuple[str, str]]):
+    """The shipped triggers, under the seed: on where the org has none of its own (shipped.decide). Whatever goes wrong here, what
+    runs stays on, the seed is told, and the tick goes on: the org's own triggers never wait for ours."""
+    try:
+        got = shipped_answers(conn, files)
+        if not isinstance(got, str):
+            return _apply_shipped(conn, got, seen)
+    except Exception as e:
+        got = f"{type(e).__name__}: {str(e)[:300]}"
+    seen |= {(SEED, n) for n, src in conn.execute("SELECT name, check_src FROM triggers WHERE agent=%s AND kind='python'",
+                                                      (SEED,)).fetchall() if not src.startswith("triggers/")}
+    if shipped.DIR.is_dir():                            # a checkout mid-write has none for a moment
+        say(SEED, "shipped triggers", f"can't be brought up to date, and what ran still runs: {got}", conn)
+
+
+def _apply_shipped(conn, got: list[tuple[shipped.File, dict]], seen: set[tuple[str, str]]):
+    """decide()'s answers into rows. A name the seed's own file defines is that file's row, already in `seen`, and is left to it."""
+    new = []
+    for file, answers in got:
+        if file.error:
+            say(SEED, f"file {Path(file.path).name}", f"failed to load: {file.error}", conn)
+            seen |= {(SEED, n) for (n,) in conn.execute("SELECT name FROM triggers WHERE agent=%s AND check_src LIKE %s",
+                                                        (SEED, f"{file.path}::%")).fetchall()}
+            continue
+        for t in file.triggers:
+            key, (answer, why) = (SEED, t["name"]), answers[t["name"]]
+            if key in seen:
+                continue
+            if answer == shipped.ON:
+                seen.add(key)
+                if register(conn, SEED, t, file.path):
+                    new.append(f"{t['name']} ({t['note'].split(':')[0]})")
+            elif answer == shipped.DEFERRED:            # can't tell: a row that runs stays, none is added
+                seen.add(key)
+            else:                                       # the org's own, retired, not here: a row there is off, and says why
+                seen.add(key)
+                conn.execute("UPDATE triggers SET off_reason=%s, off_why=%s, enabled=false WHERE agent=%s AND name=%s "
+                             "AND kind='python' AND (enabled OR off_reason='deferred')",
+                             ("retired" if (ESTATE / "triggers" / SEED / ".retired" / t["name"]).exists() else "deferred",
+                              f"{answer}: {why}", *key))
+    if new:
+        say(SEED, "shipped triggers", f"new with this version of astryx, and running now: {', '.join(new)}. "
+                                      "`trigger action=retire` turns one off for good.", conn, coalesce=False)
+
+
 def reconcile(conn) -> bool:
     """Upsert every trigger file's registry; False (and nothing touched) when astryx itself can't be imported."""
     # THE CANARY. When `import astryx` fails, EVERY file below fails to load, and the loop would read each one as
@@ -179,12 +262,8 @@ def reconcile(conn) -> bool:
                                    f"(all stay enabled; it retries every minute): {err}", conn)
         return False
     seen: set[tuple[str, str]] = set()
-    for f in sorted((ESTATE / "triggers").glob("*/*.py")):
-        agent = f.parent.name
-        try:
-            found = discover(f)
-        except Exception as e:
-            found = str(e)
+    files = org_files()
+    for agent, f, found in files:
         if isinstance(found, str):                      # broken file: tell the owner
             # WHAT THIS MESSAGE MUST SAY, and did not (memory, msg 3046). A file that fails
             # to load is skipped here, so its triggers never enter `seen` — and the retirement
@@ -216,14 +295,8 @@ def reconcile(conn) -> bool:
                 seen.add((agent, t["name"]))
                 continue
             seen.add((agent, t["name"]))
-            conn.execute(
-                """INSERT INTO triggers (agent, name, schedule, kind, check_src, note, next_fire)
-                   VALUES (%(a)s, %(n)s, %(s)s, 'python', %(src)s, %(note)s, now())
-                   ON CONFLICT (tenant, agent, name) DO UPDATE
-                     SET schedule = %(s)s, check_src = %(src)s, note = %(note)s,
-                         off_reason = {_ON}, enabled = ({_ON}) IS NULL""".format(_ON=_PY_REASON),
-                {"a": agent, "n": t["name"], "s": t["schedule"],
-                 "src": f"triggers/{agent}/{f.name}::{t['name']}", "note": t["note"]})
+            register(conn, agent, t, f"triggers/{agent}/{f.name}")
+    reconcile_shipped(conn, files, seen)
     # a python trigger whose function vanished from its file, or whose file won't load, is off until it loads
     for a, n in conn.execute(
             "SELECT agent, name FROM triggers WHERE kind='python' AND enabled").fetchall():

@@ -118,6 +118,12 @@ try:
     real, W.config.get = W.config.get, lambda k, *a, **kw: "fx-token" if k == "CLAUDE_CODE_OAUTH_TOKEN" else real(k, *a, **kw)
     arm("an org on a token of its own isn't judged by the host's sign-in", W.login_ending(Ctx({})) is None)
     W.config.get = real
+    host, W.orgs.runs_host = W.orgs.runs_host, lambda *a: False
+    arm("a cog's other org leaves the host's sign-in to the primary: one ring", W.login_ending(Ctx({})) is None)
+    stop("cook", "authentication_failed", -5)
+    arm("...but hears of its own refused turns", "can't work" in (W.login_ending(Ctx({})) or ""))
+    c.execute("DELETE FROM steps")
+    W.orgs.runs_host = host
     c.execute("DELETE FROM route")
     arm("no channel reaches the owner: its reader is told to", "tell him" in (W.login_ending(Ctx({})) or ""))
     everything = json.dumps([ctx.wakes, ctx.state, said])

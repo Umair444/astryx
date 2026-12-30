@@ -16,7 +16,7 @@ from __future__ import annotations
 import subprocess
 import time
 
-from astryx import trigger
+from astryx import orgs, trigger
 from astryx.pulse.alarm import nag
 
 EVERY = {1: 24 * 3600}
@@ -63,6 +63,11 @@ def failing(ask=systemctl, now=time.monotonic) -> list[str] | None:
     if services is None:
         return None
     return out + [f"{s['Id']} {w}" for s in units(services) if (w := why(s, now()))]
+
+
+def here() -> bool:
+    """The host is its operator's to watch, never a tenant's."""
+    return orgs.runs_host()
 
 
 @trigger("*/15 * * * *",

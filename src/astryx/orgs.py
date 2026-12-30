@@ -201,6 +201,11 @@ def _plain(o, env) -> bool:
     return o is None or load(env)[o]["primary"]
 
 
+def runs_host(env=None, cwd=None) -> bool:
+    """Is this process's org the host's own: the only one here, or the cog's primary? (In a cog no org resolves in: NoHome.)"""
+    return _plain(name(env, cwd), env)
+
+
 def multi(env=None) -> bool:
     """THE predicate: does this host run more than one org?"""
     reg = load(env)

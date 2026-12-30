@@ -16,7 +16,7 @@ from __future__ import annotations
 import shutil
 import time
 
-from astryx import trigger
+from astryx import orgs, trigger
 from astryx.paths import repo_root
 from astryx.pulse.alarm import nag, ring_owner
 
@@ -47,6 +47,11 @@ def level(pct: float | None) -> int | None:
 def reclaim(have=shutil.which) -> str:
     """PURE given `have`. The ways to clear space this host has the tools for."""
     return " · ".join(f"`{cmd}`" for tool, cmd in RECLAIM if have(tool))
+
+
+def here() -> bool:
+    """The host is its operator's to watch, never a tenant's."""
+    return orgs.runs_host()
 
 
 @trigger("*/5 * * * *",

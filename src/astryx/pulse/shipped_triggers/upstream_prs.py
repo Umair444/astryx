@@ -29,7 +29,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from astryx import trigger
+from astryx import orgs, trigger
 
 REPO = repo_root(__file__)
 if str(REPO) not in sys.path:
@@ -120,6 +120,11 @@ def tick(state: dict, up: str, prs: list[dict] | None, why: str | None, say, to:
     for key in [k for k in seen if k not in open_now]:    # closed or merged: forget it
         del seen[key]
     return note
+
+
+def here() -> bool:
+    """The checkout's own org, declared the upstream: a cog's other orgs run from the same checkout and its role."""
+    return orgs.runs_host() and U.is_upstream(REPO)
 
 
 @trigger("*/10 * * * *", note="upstream: each outside PR to the upstream astryx repo (new, or a new head) reaches medic "
