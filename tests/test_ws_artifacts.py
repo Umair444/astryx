@@ -493,6 +493,7 @@ def main():
     SS.save(md["id"], "# layout v3\n")
     arm("(c) a stray subfolder never stops the mirror", (media / "standards" / "md" / "layout.md").read_text() == "# layout v3\n"
         and not {a["id"]: a for a in SS.list_all()}[md["id"]]["stale"])
+    os.environ.setdefault("ASTRYX_DSN", "postgresql://nobody@127.0.0.1:1/none")     # main wants one named to be imported; no arm connects
     import observatory.api.main as M
     arm("a member can't pin (the member allowlist has no PUT here)",
         not M.member_may("PUT", f"/api/ws/artifacts/{j['id']}/standard"), "member_may said yes")

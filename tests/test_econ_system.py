@@ -18,7 +18,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "src"))
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate("test_econ_system", REPO, deps=("psycopg",), env=False)
-from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from astryx.security.sqlguard.fixture import gate_db  # noqa: E402
 from astryx.econ import system as S  # noqa: E402
 from astryx.mind import mind as M  # noqa: E402
 
@@ -39,7 +39,7 @@ os.environ.pop("ASTRYX_AGENT", None)
 def main():
     import psycopg
     from psycopg.rows import dict_row
-    with fixture_db() as d, psycopg.connect(d["url"], autocommit=True, row_factory=dict_row) as c:
+    with gate_db("test_econ_system", fails) as d, psycopg.connect(d["url"], autocommit=True, row_factory=dict_row) as c:
         S.market = lambda c: {"gdp": {"value": None, "status": "NOT_EVALUATED: fixture", "coverage": 0}, "tools": [], "mirror": {}, "trade": [], "days": 7}
         print("S1 an empty org")
         o = S.read(c)

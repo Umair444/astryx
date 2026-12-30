@@ -24,7 +24,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO)); sys.path.insert(0, str(REPO / "src"))
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate("test_owed", REPO, deps=("psycopg",), env=False)
-from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from astryx.security.sqlguard.fixture import gate_db  # noqa: E402
 from astryx.core import address, owed as O  # noqa: E402
 
 fails = []
@@ -43,7 +43,7 @@ arm("O7 person_sql covers the people and only them",
 
 def main():
     import psycopg
-    with fixture_db() as d, psycopg.connect(d["url"], autocommit=True) as c:
+    with gate_db("test_owed", fails) as d, psycopg.connect(d["url"], autocommit=True) as c:
         cur = c.cursor()
 
         def msg(frm, to, thread, body="please look", intent="chat", ago_min=5, delivery=None):

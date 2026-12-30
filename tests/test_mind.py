@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "src"))
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate("test_mind", REPO, deps=("psycopg",), env=False)
-from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from astryx.security.sqlguard.fixture import gate_db  # noqa: E402
 from astryx.mind import mind as M  # noqa: E402
 
 fails = []
@@ -56,7 +56,7 @@ arm("W3 times, counts and versions stay", all(M.mask(x) == x for x in keep), [M.
 def main():
     import psycopg
     from psycopg.rows import dict_row
-    with fixture_db() as d, psycopg.connect(d["url"], autocommit=True, row_factory=dict_row) as c:
+    with gate_db("test_mind", fails) as d, psycopg.connect(d["url"], autocommit=True, row_factory=dict_row) as c:
         M.ensure(c)
         T = M._t
 

@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "src"))
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate("test_energy", REPO, deps=("psycopg",), env=False)
-from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from astryx.security.sqlguard.fixture import gate_db  # noqa: E402
 from astryx.econ import energy as E  # noqa: E402
 
 fails = []
@@ -114,7 +114,7 @@ arm("E8 a directory that isn't there claims nothing (fail closed: no notice)", E
 
 def main():
     import psycopg
-    with fixture_db() as d, psycopg.connect(d["url"], autocommit=True) as c:
+    with gate_db("test_energy", fails) as d, psycopg.connect(d["url"], autocommit=True) as c:
         print("E6 learned from the org's own history")
         E._t = lambda: 'public."t_energy_pace"'
         mid = c.execute("INSERT INTO messages (from_agent, from_org, to_agent, intent, thread, body) VALUES ('pulse','local','a','drive','mind','x') RETURNING id").fetchone()[0]

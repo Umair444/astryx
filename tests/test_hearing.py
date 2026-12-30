@@ -31,6 +31,9 @@ sys.path.insert(0, str(REPO))
 if not shutil.which("bwrap"):
     print("SKIP: no bwrap on this host; VERIFIED NOTHING")
     sys.exit(77)
+if subprocess.run(["bwrap", "--ro-bind", "/", "/", "--unshare-all", "true"], capture_output=True).returncode:
+    print("SKIP: this host refuses bwrap its namespaces, so no worker can run; VERIFIED NOTHING")
+    sys.exit(77)
 from astryx.hearing import ear_fence as F  # noqa: E402
 from astryx.hearing import hear_pool as H  # noqa: E402
 

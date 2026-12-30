@@ -289,7 +289,7 @@ class _Cap(logging.Handler):
 h = _Cap()
 logging.getLogger("uvicorn.error").addHandler(h)
 SENT = "SENTINEL-KEY-0123456789"
-path = get_path_with_query_string({"path": f"/api/hands/{DESK}/vnc", "query_string": f"key={SENT}".encode()})
+path = get_path_with_query_string({"path": f"/api/hands/{DESK}/vnc", "raw_path": f"/api/hands/{DESK}/vnc".encode(), "query_string": f"key={SENT}".encode()})
 logging.getLogger("uvicorn.error").info('%s - "WebSocket %s" [accepted]', "127.0.0.1:5", path)
 logging.getLogger("uvicorn.error").removeHandler(h)
 want("B5: uvicorn's own websocket-accept line, through the filter the observatory installs, carries key=<redacted>",

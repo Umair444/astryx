@@ -17,6 +17,7 @@ triggers/), with ASTRYX_DSN unset:
   U8 a batch fixture whose admin connect fails leaves NO member, so the batch closes without a DSN (e52acd4: the
      never-created member made close() raise LookupError from an oracle's finally, masking its 77; seed #61038)
   U9 test_schema_parity, that finally's oracle, on a committed-only tree → 77, no traceback (CI's symptom)
+  U10 gate_db, the one line a gate needs for all of this: 77 on a committed-only tree, 1 after a red arm or on a live host
 ESTATE_SRC points at a mutant estate.py (tests/mutants_fixture_unavailable.py). Exit 0 pass · 1 fail · 77 not run (no psycopg).
 """
 import os
@@ -127,7 +128,15 @@ with tempfile.TemporaryDirectory(prefix="fxu-") as td:
     rc, out = run("tests/test_schema_parity.py")
     check("U9 tests/test_schema_parity.py with no database on a committed-only tree → 77, NOT SEARCHED, no traceback",
           rc == 77 and "NOT SEARCHED" in out and "Traceback" not in out, f"rc {rc}: {out[-300:]}")
+    asks = lambda failed: subprocess.run([sys.executable, "-c", "from astryx.security.sqlguard.fixture import gate_db\n"   # noqa: E731
+                                          f"with gate_db('g', {failed!r}): print('ran')"], cwd=tree, capture_output=True, text=True,
+                                         env={**env, "PYTHONPATH": str(tree / "src")}, timeout=60)
+    said = lambda r: (r.returncode, "ran" in r.stdout, "Traceback" in r.stderr)   # noqa: E731
+    clone, after_red = said(asks([])), asks(["the red arm"])
+    check("U10 gate_db with no database on a committed-only tree → 77, no traceback", clone == (77, False, False), clone)
+    check("U10 …after a red arm → 1, naming it", said(after_red) == (1, False, False) and "the red arm" in after_red.stdout, after_red.stdout[-300:])
     (tree / "triggers").mkdir()
+    check("U10 …on a live host → 1", said(asks([])) == (1, False, False), said(asks([])))
     for gate in GATES:
         rc, out = run(gate)
         check(f"U3 {gate} with no database on a LIVE host (triggers/ present) → 1, BROKEN",

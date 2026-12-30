@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO), str(REPO / "src")]
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate("test_routes", REPO, deps=("psycopg", "asyncpg"), env=False)
-from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from astryx.security.sqlguard.fixture import gate_db  # noqa: E402
 from astryx.core import routes  # noqa: E402
 
 fails = []
@@ -34,7 +34,7 @@ def arm(name, ok, detail=""):
 G1, OWNER = "1" * 18 + "@g.us", "9" * 12 + "@s.whatsapp.net"
 import psycopg  # noqa: E402
 
-with fixture_db() as d, psycopg.connect(d["url"], autocommit=True) as c, tempfile.TemporaryDirectory() as td:
+with gate_db("test_routes", fails) as d, psycopg.connect(d["url"], autocommit=True) as c, tempfile.TemporaryDirectory() as td:
     est = Path(td)
     (est / "bridges").mkdir()
     (est / "bridges" / "routes-whatsapp.json").write_text(json.dumps(

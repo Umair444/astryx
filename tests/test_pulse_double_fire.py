@@ -12,7 +12,9 @@ so get_next() moves STRICTLY past it. Normal ticks (now >= next_fire) are unchan
 Pure (no DB): the advance arithmetic at the exact boundary, plus T1, the two-ticks-in-one-cron-minute walk.
 Run: venv/bin/python tests/test_pulse_double_fire.py   (also wired into devtools/check.sh)
 """
+import os
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -35,6 +37,8 @@ def want(label, cond, why=""):
         fails.append(label)
 
 
+os.environ["TZ"] = "Asia/Karachi"                       # cron fields are the server's own wall clock: these slots are PKT's
+time.tzset()
 UTC = timezone.utc
 PKT = timezone(timedelta(hours=5))
 SCHED = "59 3 * * *"                                     # seed's night-review, the 11-12 double-fire

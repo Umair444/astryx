@@ -40,7 +40,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO), str(REPO / "src")]
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate("test_connect", REPO, deps=("psycopg", "asyncpg"), env=False)
-from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from astryx.security.sqlguard.fixture import gate_db  # noqa: E402
 os.environ["LINK_KEY"] = "synthetic-link-key-for-the-fixture"   # never the live .env's: config.get reads the env first
 from astryx.core import connect as C, identity  # noqa: E402
 
@@ -66,7 +66,7 @@ def search(q, channel=""):
 
 import psycopg  # noqa: E402
 
-with fixture_db() as d, psycopg.connect(d["url"], autocommit=True) as c, tempfile.TemporaryDirectory() as td:
+with gate_db("test_connect", fails) as d, psycopg.connect(d["url"], autocommit=True) as c, tempfile.TemporaryDirectory() as td:
     est = Path(td)
     c.execute("INSERT INTO route (channel, chat, agent, purpose, rule, opened_by) VALUES ('whatsapp', "
               f"'{N012}@s.whatsapp.net', 'db', 'standing', '{{\"enabled\": true, \"open\": true}}', 'owner')")

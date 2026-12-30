@@ -194,7 +194,7 @@ def url(dsn: str) -> str:
     return f"postgresql://{auth + '@' if auth else ''}{host}/{db}"
 
 
-class FixtureUnavailable(Exception):
+class FixtureUnavailable(LookupError):
     """The ENVIRONMENT can't host a fixture: no .env/DSN, the server unreachable, or a role that can't CREATE
     DATABASE. A consumer that means "skip when there's no database" catches THIS and nothing wider: a broken
     schema.sql, a bad extra DDL or a stamp error propagates as ITSELF, so it reads RED, not "not run". A broad
@@ -225,7 +225,10 @@ def live_dsn() -> str:
         if orgs.is_fixture(v):
             raise ValueError("ASTRYX_FIXTURE_ADMIN_DSN names a fixture database: the admin connection is the org's own")
         return v
-    return config.dsn(base / ".env", env_first=False)   # org-home: base is paths.estate() unless ASTRYX_SQLGUARD_ROOT names a tree
+    try:
+        return config.dsn(base / ".env", env_first=False)
+    except LookupError as e:
+        raise FixtureUnavailable(str(e)) from None   # org-home: base is paths.estate() unless ASTRYX_SQLGUARD_ROOT names a tree
 
 
 def file_sha() -> str:
@@ -393,6 +396,18 @@ def _hold_kills():
             yield
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, old)
+
+
+@contextlib.contextmanager
+def gate_db(name: str, failed=(), **kw):
+    """fixture_db for a gate that is nothing without one. With no database to be had it ends the gate the way estate.unavailable()
+    grades it (77 on a clone, 1 on a live host or after a red arm), never in a traceback that reads as a failure of the code."""
+    from astryx.security.sqlguard.estate import unavailable
+    try:
+        with fixture_db(**kw) as d:
+            yield d
+    except FixtureUnavailable as e:
+        unavailable(name, repo_root(__file__), e, failed)
 
 
 @contextlib.contextmanager

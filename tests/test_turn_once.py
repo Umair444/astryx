@@ -27,7 +27,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO)); sys.path.insert(0, str(REPO / "src"))
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate("test_turn_once", REPO, deps=("psycopg",), env=False)
-from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from astryx.security.sqlguard.fixture import gate_db  # noqa: E402
 
 os.environ["ASTRYX_AGENT"] = "seed"
 spec = importlib.util.spec_from_file_location("step_hook_once", REPO / "hooks" / "step.py")
@@ -55,7 +55,7 @@ def line(kind, content, ts, mid=None, usage=None):
 
 def main():
     import psycopg
-    with fixture_db() as d, psycopg.connect(d["url"]) as conn:
+    with gate_db("test_turn_once", fails) as d, psycopg.connect(d["url"]) as conn:
         cur = conn.cursor()
         cur.execute(f"""INSERT INTO messages (from_agent, from_org, to_agent, thread, intent, body, status, delivered_at)
                        VALUES ('wa-{N000}', 'whatsapp', 'seed', 'wa:{N000}@s.whatsapp.net', 'chat', 'hi', 'delivered', now())

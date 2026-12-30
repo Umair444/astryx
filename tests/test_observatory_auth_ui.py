@@ -35,7 +35,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from node_ts import run_ts  # noqa: E402
+from node_ts import run_ts, ts_unavailable  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 SRC = Path(os.environ.get("OBS_SRC_DIR") or REPO / "observatory" / "web" / "src")
@@ -122,6 +122,9 @@ def run_node(tmp: Path, driver: str):
 
 
 def main():
+    if why := ts_unavailable():
+        print(f"SKIP: {why}; nothing was verified")
+        return 77
     if not shutil.which("node"):
         print("SKIP: no node on PATH")
         return 77

@@ -63,8 +63,11 @@ with tempfile.TemporaryDirectory() as td:
     (stub / "docker").write_text('#!/bin/sh\ncase "$1 $2 $3" in\n  "image inspect run:1") exit 0 ;;\n'
                                  '  "image inspect "*) exit 1 ;;\n  "inspect -f "*) echo run:1 ;;\n  run*) exit 1 ;;\nesac\nexit 0\n')
     r = run([str(stub), str(nodock)])
-    check("the declared image absent, the running container's present → the drill takes the running one",
-          r.returncode == 2 and "docker run of run:1 failed" in r.stderr, f"rc {r.returncode}: {r.stderr[-200:]}")
+    if "no ASTRYX_DSN" in r.stderr or "no venv python" in r.stderr:      # a bare clone: the fixture below ends this gate as not searched
+        print("  NOT SEARCHED: which image the drill takes (this checkout has no .env or venv)")
+    else:
+        check("the declared image absent, the running container's present → the drill takes the running one",
+              r.returncode == 2 and "docker run of run:1 failed" in r.stderr, f"rc {r.returncode}: {r.stderr[-200:]}")
 
     # seed 14905: initdb's bootstrap superuser is the provisioner when its root-only DSN file is readable (the org's role
     # is a restricted login inside), else the org's role; a stub `docker run` records its argv and fails, starting nothing

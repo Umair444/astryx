@@ -74,8 +74,8 @@ threads = ["wa:1203@g.us", "wa:92300@s.whatsapp.net", "tg:-100", "tg:55", "dc:9"
            "t-1", "", None, "tier-1", "ear-1", "w:x"]
 try:
     import psycopg
-    from astryx.security.sqlguard.fixture import fixture_db
-    with fixture_db() as d, psycopg.connect(d["url"]) as conn:
+    from astryx.security.sqlguard.fixture import gate_db
+    with gate_db("test_channels", fails) as d, psycopg.connect(d["url"]) as conn:
         q = lambda pred, t: conn.execute(f"SELECT {pred} FROM (SELECT %s::text AS thread, NULL::jsonb AS delivery) m", (t,)).fetchone()[0]  # noqa: E731
         arm("the regexes' backslashes reach Postgres as written (standard_conforming_strings on; medic 12631)",
             conn.execute("SHOW standard_conforming_strings").fetchone()[0] == "on")

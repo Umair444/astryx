@@ -36,7 +36,7 @@ sys.path.insert(0, str(REPO / "src"))
 
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate('test_cog_life', REPO, deps=('psycopg', 'nacl'), env=False)
-from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from astryx.security.sqlguard.fixture import gate_db  # noqa: E402
 
 fails = []
 SHARED, OWN = "sk-ant-oat01-" + "s" * 40, "sk-ant-oat01-" + "o" * 40
@@ -301,7 +301,7 @@ async def run(store: str, arun_dsn: str, t: Path):
 
 def main() -> int:
     cog_sql = (REPO / "src" / "astryx" / "sql" / "cog_schema.sql").read_text()
-    with fixture_db(extra=(cog_sql,)) as store, fixture_db(extra=(ARUN_SQL,)) as arun:
+    with gate_db("test_cog_life", fails, extra=(cog_sql,)) as store, gate_db("test_cog_life", fails, extra=(ARUN_SQL,)) as arun:
         with tempfile.TemporaryDirectory(prefix="astryx-life-") as t:
             asyncio.run(run(store["dsn"], arun["dsn"], Path(t)))
     print(f"\n{'ALL PASS' if not fails else f'FAILED ({len(fails)})'}: playground companies")

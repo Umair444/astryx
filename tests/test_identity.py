@@ -24,7 +24,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO), str(REPO / "src")]
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate("test_identity", REPO, deps=("psycopg",), env=False)
-from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from astryx.security.sqlguard.fixture import gate_db  # noqa: E402
 from astryx.core import address, identity  # noqa: E402
 
 fails = []
@@ -38,7 +38,7 @@ def arm(name, ok, detail=""):
 
 import psycopg  # noqa: E402
 
-with fixture_db() as d, psycopg.connect(d["url"], autocommit=True) as c:
+with gate_db("test_identity", fails) as d, psycopg.connect(d["url"], autocommit=True) as c:
     who = lambda ch, acct, fb: c.execute("SELECT identity_who(%s, %s, %s)", (ch, acct, fb)).fetchone()[0]  # noqa: E731
     print("I1 THE ONE MINTER")
     arm("an unlinked sender keeps its bridge's name", who("whatsapp", f"{N001}@s.whatsapp.net", f"wa-{N001}") == f"wa-{N001}")

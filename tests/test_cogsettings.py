@@ -21,7 +21,7 @@ sys.path.insert(0, str(REPO / "src"))
 
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate('test_cogsettings', REPO, deps=('psycopg', 'nacl'), env=False)
-from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from astryx.security.sqlguard.fixture import gate_db  # noqa: E402
 from astryx import cogsettings  # noqa: E402
 
 fails = []
@@ -104,7 +104,7 @@ async def run(dsn: str):
 
 def main() -> int:
     cog_sql = (REPO / "src" / "astryx" / "sql" / "cog_schema.sql").read_text()
-    with fixture_db(extra=(cog_sql,)) as d:
+    with gate_db("test_cogsettings", fails, extra=(cog_sql,)) as d:
         asyncio.run(run(d["dsn"]))
     print(f"\n{'FAILED (%d)' % len(fails) if fails else 'OK'}: the cog's settings")
     return 1 if fails else 0

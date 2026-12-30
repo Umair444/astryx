@@ -59,7 +59,7 @@ sys.path.insert(0, str(REPO / "src"))
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate('test_admin_panel', REPO, deps=('psycopg', 'asyncpg', 'fastapi', 'httpx', 'uvicorn', 'cryptography'), env=False)
 from astryx.security.sqlguard import propagate  # noqa: E402
-from astryx.security.sqlguard.fixture import fixture_db  # noqa: E402
+from astryx.security.sqlguard.fixture import gate_db  # noqa: E402
 from tests._smtp_sink import SmtpSink  # noqa: E402
 
 PY = sys.executable
@@ -184,7 +184,7 @@ def main():
     procs = []
     atexit.register(lambda: [p.kill() for p in procs if p.poll() is None])
     cog_sql = (REPO / "src" / "astryx" / "sql" / "cog_schema.sql").read_text()
-    with fixture_db() as da, fixture_db(extra=(cog_sql,)) as dbb:
+    with gate_db("test_admin_panel", fails) as da, gate_db("test_admin_panel", fails, extra=(cog_sql,)) as dbb:
         run(t, da, dbb, procs)
     for p in procs:
         if p.poll() is None:
