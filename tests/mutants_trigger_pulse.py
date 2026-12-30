@@ -54,9 +54,9 @@ MUTANTS = {
     "the cap isn't said":
         ('return names, rows[:cap], len(rows) > cap', 'return names, rows[:cap], False'),
     "reconcile revives a held python row":
-        ("WHEN triggers.off_reason IN ('vanished', 'retired') THEN NULL", "WHEN true THEN NULL"),
+        ("WHEN triggers.off_reason IN ('vanished', 'retired', 'deferred') THEN NULL", "WHEN true THEN NULL"),
     "reconcile leaves a restored file's row off":
-        ("WHEN triggers.off_reason IN ('vanished', 'retired') THEN NULL", "WHEN triggers.off_reason = 'retired' THEN NULL"),
+        ("WHEN triggers.off_reason IN ('vanished', 'retired', 'deferred') THEN NULL", "WHEN triggers.off_reason = 'retired' THEN NULL"),
     "reconcile never clears bad_schedule":
         ("WHEN triggers.off_reason = 'bad_schedule' AND triggers.schedule <> %(s)s THEN NULL", "WHEN false THEN NULL"),
     "reconcile clears bad_schedule on an unchanged decorator":

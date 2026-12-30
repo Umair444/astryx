@@ -55,6 +55,8 @@ VOLATILE = frozenset({"ASTRYX_SQLGUARD_DIR", "ASTRYX_SQLGUARD_GATE", "ASTRYX_SQL
 NOT_INPUT = {
     "ASTRYX_DSN": "read only by config.dsn(env_first=True); every sqlguard DSN read is fixture.live_dsn, which passes "
                   "env_first=False (the .env FILE), and an oracle binds ASTRYX_DSN to its fixture, never the judge",
+    "ASTRYX_SHIPPED_DIR": "estate.gate() pins it to no folder, so no gate's pulse runs the shipped triggers unasked; the judge reads "
+                          "no trigger",
 }
 COMPARED = ("commit", "estate_code_hash", "env")
 

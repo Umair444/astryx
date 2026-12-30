@@ -53,6 +53,7 @@ sys.path.insert(0, str(REPO / "src"))
 from astryx.security.sqlguard.estate import gate, unavailable  # noqa: E402
 gate('test_cog_add_org', REPO, deps=('psycopg', 'nacl', 'asyncpg'), env=False)   # the admin DSN may come by env (fixture.live_dsn)
 from astryx.security.sqlguard.fixture import fixture_db, live_dsn  # noqa: E402
+from astryx.security.sqlguard.propagate import env_for_child  # noqa: E402
 
 SRC = Path(os.environ.get("COG_ADD_SRC") or REPO / "devtools" / "cog_add_org.py")
 fails = []
@@ -101,9 +102,11 @@ def main():
         if "--ports" not in args and "--reconcile" not in args:
             args = (*args, "--ports", own_ports)
         p = subprocess.run([sys.executable, str(tool), *args], capture_output=True, text=True, timeout=300,
-                           env={"PATH": path or os.environ["PATH"], "HOME": os.environ.get("HOME", str(t)),
-                                "ASTRYX_DSN": dsn, "ASTRYX_COG_REGISTRY": str(t / "no-host-registry.json"),
-                                "OBS_KEY": owner, "WINDOWS_CONTAINER": windows})
+                           env={**env_for_child({
+                               "PATH": path or os.environ["PATH"], "HOME": os.environ.get("HOME", str(t)),
+                               "ASTRYX_DSN": dsn, "ASTRYX_COG_REGISTRY": str(t / "no-host-registry.json"),
+                               "OBS_KEY": owner, "WINDOWS_CONTAINER": windows}),
+                               "ASTRYX_SQLGUARD_ROOT": str(t)})         # the tool's copy lives there: its sites by its own path
         return p.returncode, p.stdout + p.stderr
 
     def db_exists(name):

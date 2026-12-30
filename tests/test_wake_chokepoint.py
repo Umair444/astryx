@@ -153,10 +153,15 @@ def to_owner(ctx):
 # 11-16: the pulse holds by the org's FEELING (astryx.econ.energy: need before the reset over what is left), not an 85%
 # line. A gauge here is therefore a reading with a reset two hours out and a usual pace that needs 12 points in those two
 # hours: 90% (10 left) is tired, 84% or less (16+ left) is not, the old rung's meaning kept.
+def pace_table() -> str:
+    """energy's own table (its DDL is outside schema.sql), made by the applier so the fixture stays stamped whole."""
+    from astryx.econ import energy as _E
+    return f"CREATE TABLE IF NOT EXISTS {_E._t()} (id int PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), body jsonb NOT NULL)"
+
+
 def _pace(conn):
     import json as _j
     from astryx.econ import energy as _E
-    conn.execute(f"CREATE TABLE IF NOT EXISTS {_E._t()} (id int PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), body jsonb NOT NULL)")
     body = {"at": datetime.now().astimezone().isoformat(), "hourly": [1e6] * 24, "rate": {"h5": 6e-6, "d7": 1e-7}, "think": 1e5, "usual": {}}
     conn.execute(f"INSERT INTO {_E._t()} (id, body) VALUES (1, %s) ON CONFLICT (id) DO UPDATE SET at = now(), body = EXCLUDED.body", (_j.dumps(body),))
 
@@ -287,7 +292,7 @@ def main():
         check("A24 D2-b: the durable=True sites are exactly the declared ones", durable == declared,
               f"found {durable}, declared {declared}")
 
-    with fixture_db() as fx, tempfile.TemporaryDirectory() as td:
+    with fixture_db(extra=(pace_table(),)) as fx, tempfile.TemporaryDirectory() as td:
         os.environ["ASTRYX_DSN"] = fx["dsn"]        # pulse + pulse_run subprocesses bind to the fixture
         from astryx.pulse import pulse
         if pulse.DSN != fx["dsn"] or not hasattr(pulse, "process"):

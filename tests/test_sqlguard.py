@@ -439,7 +439,7 @@ except TypeError as e:                      # an older package: THOSE arms fail 
     print(json.dumps({"error": f"TypeError: {e}"}))
     sys.exit(0)
 print(json.dumps({"sites": rep["sites"], "run_not_searched": rep["run_not_searched"], "blind": rep["blind"],
-                  "untraced": rep["untraced_children"], "extractors": rep["extractors"],
+                  "untraced": rep["untraced_children"], "extractors": rep["extractors"], "added": rep.get("added", {}),
                   "driver_internal": rep.get("driver_internal", {})}))
 '''
 
@@ -681,7 +681,7 @@ def _build_tree(tmp: Path, rev=None):
         shutil.copytree(REPO / "src" / "astryx" / "security" / "sqlguard", tmp / "src" / "astryx" / "security" / "sqlguard",
                         ignore=shutil.ignore_patterns("__pycache__", "ledger.json"))
     from _astryx_skel import skeleton                # goal 10224 S4: astryx.* needs its spine in the fake repo
-    skeleton(tmp, "src/astryx/security/__init__.py", "src/astryx/pulse/pulse_run.py", "src/astryx/sql/schema.sql")
+    skeleton(tmp, "src/astryx/security/__init__.py", "src/astryx/pulse/pulse_run.py", "src/astryx/pulse/shipped.py", "src/astryx/sql/schema.sql")
     _dsn_env(tmp / ".env")
     (tmp / "triggers").mkdir()
     (tmp / "subj").mkdir()
@@ -834,8 +834,9 @@ def harness_arms(tmp: Path, quiet=False, rev=None, mutate=None):
     arm("an untraced child is recorded, and its sites grade NOT SEARCHED",
         "subj/child.py" in rep["untraced"] and _rung(S, "child_site", "subj/child.py") == "NOT SEARCHED",
         f"{rep['untraced']} {_rung(S, 'child_site', 'subj/child.py')}")
-    arm("F-b the extractor list is derived at runtime (a tests/ CREATE TABLE; the applier never counts)",
-        rc_k == 0 and set(rep["extractors"]) == {"tests/drive.py"}, f"clean rc={rc_k} {rep['extractors']}")
+    arm("F-b a table a test adds inside a fixture_db database makes it no extractor, and is counted; the applier never is",
+        rc_k == 0 and rep["extractors"] == {} and set(rep["added"]) == {"tests/drive.py"},
+        f"clean rc={rc_k} {rep['extractors']} {rep['added']}")
 
     # asymmetry (C1): a NEGATIVE needs every covering gate at rc=0; the ledger's stored map is digest-keyed
     never = next(k for k in S if k.startswith("subj/arms.py::never_run\x1f"))
@@ -1024,14 +1025,15 @@ MUTANTS = [
     ("judge.py", 'if e["write"] and not stamped_fx:', "if False:", "public DML"),
     ("judge.py", "complete = all(gates.get(g, 0) == 0 for g in cov)", "complete = True", "asymmetry"),
     ("judge.py", "old = stored_covering.get(ledger_key(k))", "old = stored_covering.get(k)", "DIGEST"),
-    ("judge.py", "if not any(f[0] == APPLIER for f in fr):", "if True:", "F-b the extractor list"),
+    ("judge.py", "if in_fixture(r):", "if False:", "F-b a table a test adds"),
+    ("judge.py", "or APPLIER in files:", "or False:", "F-b a table a test adds"),
     ("enforce.py", 'R(f"R-NEW {ledger_key(key)}", f"R-NEW {label(key)}', 'report.append(f"R-NEW {label(key)}',
      "R-NEW a new site"),
     ("enforce.py", "if gs and all(gates.get(g) == 0 for g in gs):", "if True:", "proves no absence"),
     ("enforce.py", "if runs >= LEAK_RUNS and now - first >= LEAK_AGE:", "if True:", "not on first sight"),
     ("enforce.py", "if not canary or any(", "if False and any(", "canary absent"),
     ("enforce.py", "if runs > NS_RUNS and age.days >= NS_DAYS:", "if True:", "R-CLOCK not before"),
-    ("ledger.py", 'if lk in doc["rows"]:', "if False:", "admit refuses"),
+    ("ledger.py", 'if lk in doc["rows"] and', "if False and", "admit refuses"),
     ("ledger.py", 'doc.setdefault("header", {})["debt_rows"] = len(doc["rows"])', "pass", "admit restamps"),
     ("estate.py", "if need_env and not env.is_file():", "if False:", "estate-absent: canary"),
     ("estate.py", "if need_env and not env.is_file():", "if False:", "estate-absent: enforce"),
@@ -1072,26 +1074,49 @@ MUTANTS = [
 ]
 
 
-def mutant_battery(only=None):
-    """RED-first, mechanised: every mutant must be KILLED by the arm it names (not merely by some arm)."""
-    import tempfile
-    survived = []
-    todo = [m for m in MUTANTS if not only or only in m[3]]
+def battery(todo, src: Path, kill) -> int:
+    """Run each mutant; every one must be KILLED by the arm it names (not merely by some arm). One whose target text is absent
+    or not unique (its line moved) broke nothing, so it is NOT PROBED: counted, the rest still run, and the exit isn't 0."""
+    survived = stale = 0
     for f, old, new, want in todo:
-        def mutate(tmp, f=f, old=old, new=new):
-            p = tmp / "src" / "astryx" / "security" / "sqlguard" / f
-            s = p.read_text()
-            if s.count(old) != 1:
-                raise SystemExit(f"mutant anchor absent or ambiguous in {f}: {old!r}")
-            p.write_text(s.replace(old, new))
-        with tempfile.TemporaryDirectory(prefix="sqlguard-mut-") as d:
-            failed = harness_arms(Path(d), quiet=True, mutate=mutate)
+        if (src / f).read_text().count(old) != 1:
+            stale += 1
+            print(f"  NOT PROBED  {f}: {old[:70]!r} is not there exactly once: point it at the line as it is now", flush=True)
+            continue
+        failed = kill(f, old, new)
         hit = [a for a in failed if want in a]
-        print(f"  {'KILLED  ' if hit else 'SURVIVED'} {f}: {old[:50]!r} → {new[:22]!r}  ({(hit or failed)[:2]})")
-        if not hit:
-            survived.append(f"{f}: {old}")
-    print(f"\nmutants: {len(todo) - len(survived)}/{len(todo)} killed by their named arm")
-    return 1 if survived else 0
+        survived += not hit
+        print(f"  {'KILLED  ' if hit else 'SURVIVED'} {f}: {old[:50]!r} → {new[:22]!r}  ({(hit or failed)[:2]})", flush=True)
+    print(f"\nmutants: {len(todo) - survived - stale} killed by their named arm, {survived} survived, {stale} not probed, of {len(todo)}")
+    return 1 if survived or stale else 0
+
+
+def mutant_battery(only=None):
+    import tempfile
+
+    def kill(f, old, new):
+        def mutate(tmp):
+            p = tmp / "src" / "astryx" / "security" / "sqlguard" / f
+            p.write_text(p.read_text().replace(old, new))
+        with tempfile.TemporaryDirectory(prefix="sqlguard-mut-") as d:
+            return harness_arms(Path(d), quiet=True, mutate=mutate)
+    return battery([m for m in MUTANTS if not only or only in m[3]], REPO / "src/astryx/security/sqlguard", kill)
+
+
+def battery_arms():
+    """The battery's own rule, on a source of our own, and that no mutant here is stale: read in every plain run."""
+    import contextlib
+    import io
+    import tempfile
+    with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()) as said:
+        (Path(d) / "a.py").write_text("x = 1\ny = 2\n")
+        rcs = [battery(t, Path(d), lambda *_: ["the arm"]) for t in (
+            [("a.py", "x = 1", "x = 2", "arm")], [("a.py", "gone", "", "arm"), ("a.py", "y = 2", "y = 3", "arm")])]
+    check("battery: a mutant whose line is gone is NOT PROBED, the rest still run, and the exit isn't 0",
+          rcs == [0, 1] and "1 killed by their named arm, 0 survived, 1 not probed, of 2" in said.getvalue(), said.getvalue())
+    src = REPO / "src/astryx/security/sqlguard"
+    stale = [f"{f}: {old[:50]}" for f, old, _new, _want in MUTANTS if (src / f).read_text().count(old) != 1]
+    check("battery: every mutant's line is there, once", not stale and len(MUTANTS) > 40, stale)
 
 
 def ledger_inconsistency(doc):
@@ -1194,6 +1219,7 @@ def main():
           len(ledger_inconsistency({"header": {"debt_rows": 2}, "rows": {"a.py::f\x1fselect 1": {}}})) == 2)
     dp_arms()
     propagate_arms()
+    battery_arms()
     with tempfile.TemporaryDirectory(prefix="sqlguard-h-") as d:
         harness_arms(Path(d))
     print(f"\n{'FAIL' if fails else 'PASS'}: sqlguard oracle ({len(fails)} failing)")

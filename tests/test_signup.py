@@ -531,7 +531,7 @@ def gate_arms(t, ds):
     def gate(k, env_lines="", registry=regf):
         (homes[k] / ".env").write_text(f"ASTRYX_ORG=fed-{orgs_[k]}\n{env_lines}")
         r = subprocess.run([str(venv), str(rt), "--gate", "fxagent"], capture_output=True, text=True, timeout=60,
-                           env={**base, "ASTRYX_COG_REGISTRY": str(registry), "ASTRYX_HOME": str(homes[k])})
+                           env=propagate.env_for_child({**base, "ASTRYX_COG_REGISTRY": str(registry), "ASTRYX_HOME": str(homes[k])}))
         return r.returncode, r.stdout + r.stderr
 
     LOGIN = "CLAUDE_CODE_OAUTH_TOKEN=fx-dummy-oauth-0001\n"
@@ -594,9 +594,10 @@ def gate_arms(t, ds):
         fake_home = g / "fakehome"
         fake_home.mkdir(exist_ok=True)
         r = subprocess.run(["bash", str(spawn), "fxagent"], capture_output=True, text=True, timeout=120,
-                           env={**base, "HOME": str(fake_home), "PATH": f"{stub}:{base.get('PATH', '')}",
-                                "ASTRYX_COG_REGISTRY": str(regf), "ASTRYX_HOME": str(homes["s"]),
-                                "FX_STUB_LOG": str(log), "ASTRYX_CLI": str(stub / "node")})
+                           env=propagate.env_for_child({
+                               **base, "HOME": str(fake_home), "PATH": f"{stub}:{base.get('PATH', '')}",
+                               "ASTRYX_COG_REGISTRY": str(regf), "ASTRYX_HOME": str(homes["s"]),
+                               "FX_STUB_LOG": str(log), "ASTRYX_CLI": str(stub / "node")}))
         calls = log.read_text().splitlines() if log.exists() else []
         return r.returncode, r.stdout + r.stderr, calls
 

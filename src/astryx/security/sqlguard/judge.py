@@ -37,8 +37,7 @@ from astryx.security.sqlguard.normalize import is_site, is_write
 REPO = inventory.REPO
 _WHERE = re.compile(r"\b(where|having)\b")
 # ANYWHERE in the statement, not anchored: a test's hand DDL batch often leads with a comment, a DROP or a SET,
-# and an anchored match silently under-derives the extractor list. (It also makes the applier exclusion below
-# load-bearing by STRUCTURE: schema.sql leads with a comment, so an anchored match only skipped the applier by luck.)
+# and an anchored match silently under-derives the extractor list.
 _CREATE = re.compile(r"\bcreate\s+(?:temp\s+|temporary\s+|unlogged\s+)?table\b")
 APPLIER = "src/astryx/security/sqlguard/fixture.py"
 _AGG = re.compile(r"\b(count|sum|max|min|avg|bool_or|bool_and|array_agg|string_agg|jsonb_agg)\s*\(")
@@ -83,6 +82,20 @@ def load_gates(d, sl):
     return out
 
 
+def in_fixture(rec) -> bool:
+    """The record's database is one fixture_db made, by its name. The name only sorts: what earns credit is the stamp, and a
+    database made by hand under this prefix has none."""
+    return str(rec.get("db", "")).startswith("astryx_fx_")
+
+
+def maker_of(rec):
+    """The tests/ file whose own statement (not one it handed the applier) created a table, or None."""
+    files = [f[0] for f in rec.get("frames") or []]
+    if not (rec.get("ok") and _CREATE.search(rec["t"])) or APPLIER in files:
+        return None
+    return next((f for f in files if f.startswith("tests/")), None)
+
+
 def attribute(rec, fns, oracle=None):
     """(site_key, text, kind), kind in {'site','fallback','oracle','blind'}. ONE rule, TEXT PROVENANCE: the owner
     is the first frame (innermost out) whose function's literal set CONTAINS the executed text. A production
@@ -110,6 +123,13 @@ def attribute(rec, fns, oracle=None):
     return None, t, "blind"
 
 
+def by_production(rec) -> bool:
+    """Is production code on the stack? With none, a text nobody owns is the oracle's own: a `python -c` program, a coroutine
+    a lambda made, a text it composed, what it hands the applier. (A production query composed at run time and awaited by a
+    test reads the same; its function is in the inventory as unresolved and is graded there, so it isn't lost.)"""
+    return any(not rel.startswith("tests/") and rel != APPLIER for rel, *_ in rec.get("frames") or [])
+
+
 def judge(trace_dir, inv=None, covering=None, stored_covering=None, seal=None):
     """covering REPLACES the map (tests); stored_covering (the ledger's, from the last clean run, keyed by
     privacy.ledger_key) is UNIONED with this run's. That's what lets a site whose covering gate crashed before
@@ -129,14 +149,14 @@ def judge(trace_dir, inv=None, covering=None, stored_covering=None, seal=None):
                                           "fx_zero": False, "fx_pos": False, "fx_p": {}})
     blind, direct, oracle_own = [], [], 0
     driver_internal = collections.Counter()         # "name@version" -> n: after tiers 1+2, never above them
-    extractors = {}                                  # F-b: test file -> gates, derived from the trace
+    extractors = {}                                  # F-b: test file -> gates that built a database of its own
+    added = collections.Counter()                    # test file -> tables added to a fixture_db database after its stamp
     for r in recs:
-        if _CREATE.search(r["t"]) and r.get("ok"):
-            fr = r.get("frames") or []
-            if not any(f[0] == APPLIER for f in fr):
-                tf = next((f[0] for f in fr if f[0].startswith("tests/")), None)
-                if tf:
-                    extractors.setdefault(tf, set()).add(r.get("gate", ""))
+        if tf := maker_of(r):
+            if in_fixture(r):
+                added[tf] += 1
+            else:
+                extractors.setdefault(tf, set()).add(r.get("gate", ""))
     for r in recs:
         if not is_site(r["t"], form="statement"):
             continue
@@ -154,6 +174,9 @@ def judge(trace_dir, inv=None, covering=None, stored_covering=None, seal=None):
             if drivers.is_internal(r["t"], drv):
                 driver_internal[f"{drv}@{drivers.version(drv)}"] += 1     # no credit, not blind, COUNTED
                 continue
+            if not by_production(r):
+                oracle_own += 1
+                continue
             blind.append({"t": r["t"][:120], "frame": (r.get("frames") or [["?", "?", 0]])[0]})
             continue
         e = ev[(key, text)]
@@ -164,7 +187,7 @@ def judge(trace_dir, inv=None, covering=None, stored_covering=None, seal=None):
         if not r.get("ok"):
             continue
         e["ok"] += 1
-        stamped_fx = str(r.get("db", "")).startswith("astryx_fx_") and r.get("stamped") is True
+        stamped_fx = in_fixture(r) and r.get("stamped") is True
         live_public = r.get("db") == live and r.get("schema") == "public"
         if not (stamped_fx or live_public):
             e["fixture_ddl"] += 1
@@ -245,7 +268,7 @@ def judge(trace_dir, inv=None, covering=None, stored_covering=None, seal=None):
             "driver_internal": dict(driver_internal),
             "run_not_searched": run_not_searched, "covering": covering, "gates": gates,
             "untraced_children": {k: sorted(v) for k, v in untraced.items()},
-            "extractors": {k: sorted(v) for k, v in extractors.items()},
+            "extractors": {k: sorted(v) for k, v in extractors.items()}, "added": dict(added),
             "extractors_static": inv["extractors"], "exempt": inv["exempt"], "excluded": inv.get("excluded", []), "records": len(recs),
             "seal": sl, "post_seal": post_seal, "covering_sha": evidence.covering_sha(stored_covering)}
 
@@ -274,6 +297,9 @@ def print_report(rep):
         p = b["frame"][0]
         what = "" if (p.startswith("tier/") or ignored(p)) else f" ran {b['t']!r}"   # P1: no gitignored SQL text
         print(f"  BLIND (reverse agreement): {p}::{b['frame'][1]}{what}")
+    if rep.get("added"):
+        print(f"  tables a test added to its fixture_db database after the stamp (they cost its writes their credit; hand them to "
+              f"extra=): {rep['added']}")
     print(f"  extractors (static list, until migrated): {len(rep['extractors_static'])}; exempt: {rep['exempt']}; "
           f"excluded roots: {rep.get('excluded', [])}")
 

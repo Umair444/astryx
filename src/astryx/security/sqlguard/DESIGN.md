@@ -106,7 +106,8 @@ B0 review (a3 #22252), for B1:
   TABLE → not credited.
 - F-a: untraced children → NOT SEARCHED, cause named, on the per-site clock. The opt-in is ONE helper in
   src/astryx/security/sqlguard/, never a per-test copy.
-- F-b: the extractor list is derived at RUNTIME ("builds an unstamped fixture"). A listed extractor drops off
+- F-b: the extractor list is derived at RUNTIME (a test creates a table in a database fixture_db did not make; one it
+  adds inside a fixture_db database is just an unstamped relation, which credits nothing). A listed extractor drops off
   ONLY when its gate completed rc=0 without building one, so a skip never silently "migrates" it. EX2/EX3 unchanged.
 - C3: the seed run is a clean worktree with the estate COPIED in. Record sha + count + an ESTATE MANIFEST HASH
   beside the seed stamp.
@@ -166,7 +167,8 @@ Residuals (declared, not closed):
   2. an unresolved repo site is on the stack (FALLBACK);
   3. EVERY ;-statement is a constant in the driver's installed source, AST-derived per version → counted,
      printed as name@version, and given no credit;
-  4. otherwise it's R-BLIND.
+  4. no production code is on the stack → the oracle's own, counted with them;
+  5. otherwise it's R-BLIND.
   The first rule I ruled (immediate caller inside the driver) would have swallowed nearly all repo SQL; see
   #23984. Declared residual: a repo caller the inventory doesn't see as SQL-bearing whose runtime text equals a
   driver constant also reads driver-internal, so the count is not proof that only the driver spoke.

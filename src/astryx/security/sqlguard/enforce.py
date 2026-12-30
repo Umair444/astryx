@@ -157,13 +157,13 @@ def enforce(trace_dir, ledger=None, dsn=None, rep=None, write_seen=False):
     derived = rep["extractors"]
     for f, gs in derived.items():
         if f not in listed:
-            R(f"R-EXTRACT unlisted {f}", f"R-EXTRACT {f} builds an UNSTAMPED fixture and isn't listed: migrate it to "
+            R(f"R-EXTRACT unlisted {f}", f"R-EXTRACT {f} builds a database of its own and isn't listed: migrate it to "
                        f"src/astryx/security/sqlguard/fixture.py, or list it with a reason and a trip")
     for f, meta in listed.items():
         if f not in derived:
             gs = meta.get("gates", [])
             if gs and all(gates.get(g) == 0 for g in gs):
-                R(f"R-EXTRACT gone {f}", f"R-EXTRACT {f} no longer builds an unstamped fixture (its gate completed rc=0): "
+                R(f"R-EXTRACT gone {f}", f"R-EXTRACT {f} no longer builds a database of its own (its gate completed rc=0): "
                            f"remove it from the list (shrink)")
             # else: a skipped or failed gate says nothing about absence (F-b), so leave it listed
 
