@@ -32,7 +32,8 @@
 #      4, naming it, before anything runs. The 11-10 upstream merge (prefer-incoming) deleted the goal-18 double-fire
 #      test with no conflict, and the fix it guarded went with it; the pulse double-fired fleet-wide two nights later.
 #      A deliberate removal is declared: MERGE_CHECK_ALLOW_DROP="tests/a.py tests/b.py".
-# Env: MERGE_CHECK_FULL=0 skips the full check (pushed-tree only); MERGE_CHECK_CHECK / MERGE_CHECK_PTC override the
+# Env: MERGE_CHECK_FULL_S bounds the full check (3 h: the suite took 83 min on 12-30, and an hour's bound gave no verdict);
+# MERGE_CHECK_FULL=0 skips it (pushed-tree only); MERGE_CHECK_CHECK / MERGE_CHECK_PTC override the
 # two commands (the oracle's stubs). Exit: 0 ran (read the report), 2 conflict / bad ref, 3 a link survived, 4 drops a test.
 set -uo pipefail
 # LIVE is the MAIN working tree (it holds the estate), even when this copy runs from a linked worktree: git's common
@@ -121,7 +122,7 @@ if [ "$FULL" != 0 ]; then
     [ "$left" = 0 ] && git worktree remove --force "$WT" >/dev/null 2>&1
     echo "  INTERRUPTED: check stopped, ${#made[@]} link(s) removed, $left survived"; exit 130
   }
-  (cd "$WT" && exec timeout 3600 bash -c "$CHECK") > "$LOG" 2>&1 &
+  (cd "$WT" && exec timeout "${MERGE_CHECK_FULL_S:-10800}" bash -c "$CHECK") > "$LOG" 2>&1 &
   cpid=$!
   trap interrupted INT TERM HUP
   wait "$cpid"; crc=$?
