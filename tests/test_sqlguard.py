@@ -1037,7 +1037,7 @@ MUTANTS = [
     ("enforce.py", "if runs >= LEAK_RUNS and now - first >= LEAK_AGE:", "if True:", "not on first sight"),
     ("enforce.py", "if not canary or any(", "if False and any(", "canary absent"),
     ("enforce.py", "if runs > NS_RUNS and age.days >= NS_DAYS:", "if True:", "R-CLOCK not before"),
-    ("ledger.py", 'if lk in doc["rows"] and', "if False and", "admit refuses"),
+    ("ledger.py", 'if row and row.get("fn") in', 'if False and row.get("fn") in', "admit refuses"),
     ("ledger.py", 'doc.setdefault("header", {}).update(debt_rows=len(doc["rows"]), settled={', 'doc.setdefault("header", {}).update(settled={', "admit restamps"),
     ("estate.py", "if need_env and not env.is_file():", "if False:", "estate-absent: canary"),
     ("estate.py", "if need_env and not env.is_file():", "if False:", "estate-absent: enforce"),

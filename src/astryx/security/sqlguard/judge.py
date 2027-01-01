@@ -11,10 +11,11 @@ first frame whose function holds an unresolved site, at FUNCTION level (FALLBACK
   stack.
 - Anything else with no SQL-bearing function on its stack is BLIND: reverse agreement, the inventory missed it.
 
-RUNGS. UNEXECUTED → EXECUTED → RESPONSIVE (CORRECT belongs to the mutant battery). NOT SEARCHED is orthogonal.
+RUNGS. UNEXECUTED → EXECUTED/FIXTURE-DDL → EXECUTED → RESPONSIVE (CORRECT belongs to the mutant battery). NOT SEARCHED
+is orthogonal.
 - Credit: a READ counts from the live DB's `public` or a fixture relation with a valid stamp. A WRITE counts
   toward EXECUTED from live `public` but reaches RESPONSIVE only in stamped fixtures (#21938).
-- Anything else is FIXTURE-DDL: EXECUTED at most.
+- Anything else is EXECUTED/FIXTURE-DDL: it ran, and nothing it read or wrote counts.
 - (W): row count took both 0 and ≥1. N/A without WHERE/HAVING; NOT-EVALUATED for an aggregate without
   GROUP BY.
 - (P): every computed bool column took two values.
@@ -33,6 +34,18 @@ from pathlib import Path
 
 from astryx.security.sqlguard import drivers, evidence, inventory
 from astryx.security.sqlguard.normalize import is_site, is_write
+
+RUNGS = ("UNEXECUTED", "EXECUTED/FIXTURE-DDL", "EXECUTED", "RESPONSIVE")       # lowest first
+UNSEARCHED_DEBT = ("NOT-SEARCHED-AT-SEED", "NOT-SEARCHED-AT-ADMIT")            # listed with no rung to fall from
+
+
+def fell(debt: str, rung: str) -> bool:
+    """A run observed `rung`, below the `debt` its ledger row says; or the row says no rung there is, so it vouches for
+    nothing. NOT SEARCHED is no observation, so never a fall."""
+    if rung not in RUNGS or debt in UNSEARCHED_DEBT:
+        return False
+    return debt not in RUNGS or RUNGS.index(rung) < RUNGS.index(debt)
+
 
 REPO = inventory.REPO
 _WHERE = re.compile(r"\b(where|having)\b")
@@ -224,7 +237,10 @@ def judge(trace_dir, inv=None, covering=None, stored_covering=None, seal=None):
         for t in texts:
             e = ev.get((key, t))
             cov = covering.get(f"{key}\x1f{t}", [])
-            complete = all(gates.get(g, 0) == 0 for g in cov)          # empty set = vacuously complete
+            # empty set = vacuously complete. A gate with no rc was renamed or removed: in a full check.sh run every gate
+            # records its rc before enforce (the last gate) reads them. Judge a partial run and a missing rc is a gate that
+            # never ran: this must then read `gates.get(g) == 0`.
+            complete = all(gates.get(g, 0) == 0 for g in cov)
             if not e or e["ok"] == 0:
                 # a script launched untraced (cleared env) WAS run, just not observed: that's absence of
                 # evidence, never evidence of absence

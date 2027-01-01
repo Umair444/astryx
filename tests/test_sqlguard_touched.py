@@ -6,8 +6,11 @@ listed, and the list is frozen once. A temp repo and synthetic reports: no datab
      the file's place of it don't; a lambda is its function's; every function the real inventory names has one
   E  enforce: an untouched listed site is quiet; its function edited, it is R-TOUCHED; a row with no digest is, once there is a baseline
   B  baseline: lists what is below RESPONSIVE and never what nobody searched; a second one is refused
+  D  the debt: a listed site observed below its row's rung is R-FELL, as is a row whose rung isn't one; level, above and
+     unsearched are quiet. admit takes the fallen one at the rung the run saw, and never one that didn't fall
   A  admit: takes a touched site again with a reason, and refuses an untouched listed one
 Exit 0 pass · 1 fail."""
+import datetime
 import json
 import os
 import subprocess
@@ -121,6 +124,31 @@ print("A admit")
 arm("the touched site is admitted again, with a reason", not refused(ledger.admit, str(d), ledger.privacy.label(M), "why", lp)
     and red(json.loads(lp.read_text()), R) == [], json.loads(lp.read_text())["rows"])
 arm("an untouched listed one is refused", "already listed" in refused(ledger.admit, str(d), ledger.privacy.label(M), "why", lp))
+
+print("D the debt")
+
+
+def listed(debt, rung):
+    """(what enforce says of a site listed at `debt` and observed at `rung`, what admit says, the debt then listed)."""
+    r = rep(**{M: rung})
+    lp.write_text(json.dumps({"header": {}, "covering": {}, "extractors": {},
+                              "rows": {M: {"debt": debt, "reason": "seed", "fn": touched.fingerprint(M)}}}))
+    (d / "report.json").write_text(json.dumps(r))
+    said = red(json.loads(lp.read_text()), r)
+    return said, refused(ledger.admit, str(d), ledger.privacy.label(M), "why", lp), json.loads(lp.read_text())["rows"][M]["debt"]
+
+
+DDL = "EXECUTED/FIXTURE-DDL"
+for debt, rung in (("EXECUTED", "UNEXECUTED"), ("EXECUTED", DDL), (DDL, "UNEXECUTED"), ("FIXTURE-DDL", DDL)):
+    got = listed(debt, rung)
+    arm(f"listed {debt}, observed {rung}: R-FELL, and admitted at what the run saw", got == (["R-FELL C.m"], "", rung), got)
+for debt, rung in (("EXECUTED", "EXECUTED"), ("UNEXECUTED", "EXECUTED"), ("EXECUTED", "NOT SEARCHED"), ("NOT-SEARCHED-AT-SEED", "UNEXECUTED")):
+    got = listed(debt, rung)
+    arm(f"listed {debt}, observed {rung}: quiet, and not admitted again", got == ([], "refusing: already listed", debt), got)
+led = {"header": {}, "covering": {}, "rows": {M: {"debt": "EXECUTED", "reason": "seed", "fn": touched.fingerprint(M)}},
+       "extractors": {"tests/x.py": {"gates": ["gx"], "listed_since": datetime.date.today().isoformat()}}}
+r = {**rep(**{M: DDL}), "covering": {M: ["gx"]}, "extractors": {"tests/x.py": ["gx"]}}
+arm("a fall to FIXTURE-DDL that a listed extractor explains is reported, not red", red(led, r) == [], red(led, r))
 T.cleanup()
 
 print("F on the real tree")

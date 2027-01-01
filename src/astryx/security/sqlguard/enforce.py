@@ -10,6 +10,11 @@ RED:
   R-STALE   a ledger row whose site climbed to RESPONSIVE, or no longer exists. This forces the shrink.
   R-TOUCHED a listed site whose function's own lines changed since it was listed (touched.py), or a row with no such
             digest once the ledger has a baseline: the list excuses old code, never edited code.
+  R-FELL    a listed site observed below the rung its row says (an arm was deleted, or the row was written by hand), or a
+            row whose rung isn't one. Not seen: a deleted fixture arm while live traffic still runs the site (EXECUTED may
+            rest on live credit: give fixtures a grade of their own if one is ever missed so, or if anything comes to read
+            a listed EXECUTED as reproducible); a climb nobody listed that falls back; a debt lowered by hand, which only
+            git shows.
   R-BLIND   reverse agreement: runtime saw SQL the inventory doesn't know.
   R-CLOCK   a site NOT SEARCHED for more than NS_RUNS runs AND more than NS_DAYS days (per site, in
             sqlguard_seen).
@@ -189,13 +194,18 @@ def enforce(trace_dir, ledger=None, dsn=None, rep=None, write_seen=False):
             R(f"R-TOUCHED {ledger_key(key)}", f"R-TOUCHED {label(key)}: {s['rung']}, and its function changed since it was "
                        f"listed. Make it RESPONSIVE, or admit it again: ledger admit <trace_dir> {handle(key)} '<reason>'")
             continue
-        if row:
+        fell = bool(row) and judge.fell(row["debt"], s["rung"])
+        if row and not fell:
             if row.get("reason", "seed") != "seed":             # an ADMITTED row: its reason prints every run
                 report.append(f"ADMITTED {label(key)} ({row['debt']}, {row.get('admitted', '?')}): {row['reason']}")
             continue                                            # known debt, with its address
         cov = rep["covering"].get(key, [])
         if s["rung"] == "EXECUTED/FIXTURE-DDL" and cov and set(cov) <= open_gates:
             report.append(f"EX3 {label(key)}: capped at FIXTURE-DDL by a LISTED extractor (reported, not RED)")
+            continue
+        if fell:
+            R(f"R-FELL {ledger_key(key)}", f"R-FELL {label(key)}: listed {row['debt']}, observed {s['rung']}. Make it climb back, or "
+                       f"admit it again: ledger admit <trace_dir> {handle(key)} '<reason>'")
             continue
         R(f"R-NEW {ledger_key(key)}", f"R-NEW {label(key)}: {s['rung']} and not in the ledger. Make it RESPONSIVE, or admit it: "
                    f"ledger admit <trace_dir> {handle(key)} '<reason>'")

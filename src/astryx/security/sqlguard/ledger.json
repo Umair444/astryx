@@ -7039,17 +7039,17 @@
    "tk": "sha256t:c07af76af722bbef60efb4a73629d6dcd97e5311d9efee01c52e00093a384f26"
   },
   "src/astryx/security/sqlguard/enforce.py::enforce\u001fselect 1 from goals where id=? and state=?": {
-   "admitted": "2026-12-30",
+   "admitted": "2027-01-01",
    "debt": "UNEXECUTED",
-   "fn": "sha256f:6de0e66fccdab083ceececf79c3c73931c6a3ce7f575bc5c9497902d9d29714c",
-   "reason": "unchanged statement; enforce()'s messages were reworded on 12-30. Asked only for a listed extractor's trip, and none is listed any more",
+   "fn": "sha256f:4f56fc4ae077191139057f4e5cb380d8ffbcb312b2fe77f463d13d8c40b051d6",
+   "reason": "unchanged statement; enforce() gained R-FELL on 01-01. Asked only for a listed extractor's trip, and none is listed any more",
    "tk": "sha256t:335e821a2e1f53c6b0fdff3f1488a1ad8b9529254f0dcd0d0293fb8e6d8c32f3"
   },
   "src/astryx/security/sqlguard/enforce.py::enforce\u001fselect datname from pg_database where datname like 'astryx_fx_%'": {
-   "admitted": "2026-12-30",
+   "admitted": "2027-01-01",
    "debt": "EXECUTED/FIXTURE-DDL",
-   "fn": "sha256f:6de0e66fccdab083ceececf79c3c73931c6a3ce7f575bc5c9497902d9d29714c",
-   "reason": "unchanged statement; enforce()'s messages were reworded on 12-30. Lists the server's fixture databases: a catalog read, never a fixture relation",
+   "fn": "sha256f:4f56fc4ae077191139057f4e5cb380d8ffbcb312b2fe77f463d13d8c40b051d6",
+   "reason": "unchanged statement; enforce() gained R-FELL on 01-01. Lists the server's fixture databases: a catalog read, never a fixture relation",
    "tk": "sha256t:f97db62a8797eb50424dd5b4084584f21f8915b00d7215127d02785bc6ef9b1d"
   },
   "src/astryx/security/sqlguard/fixture.py::_stamp_rels\u001fselect c.oid, quote_ident(n.nspname)||'.'||quote_ident(c.relname) from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p','v','m') and n.nspname not in ('pg_catalog','information_schema','ag_catalog','topology') and n.nspname not like 'pg_toast%%' and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')": {

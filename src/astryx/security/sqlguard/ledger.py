@@ -6,7 +6,7 @@
     venv/bin/python -m astryx.security.sqlguard.ledger baseline <trace_dir>   # ONCE: freeze what was never exercised at this commit
     venv/bin/python -m astryx.security.sqlguard.ledger shrink <trace_dir>   # settle R-STALE: drop, or re-key a moved site
 
-Every site below RESPONSIVE in the seed run becomes a row: its debt rung (UNEXECUTED / EXECUTED / FIXTURE-DDL)
+Every site below RESPONSIVE in the seed run becomes a row: its debt rung (judge.RUNGS)
 or NOT-SEARCHED-AT-SEED, which is recorded, clocked, and never hidden. The header stamps what the seed was
 generated FROM:
   commit        the committed tree's sha (a clean worktree, C3)
@@ -176,9 +176,9 @@ def admit(trace_dir: str, site: str, reason: str, path: Path = None) -> str:
         raise SystemExit("refusing: that site is RESPONSIVE, so there is no debt to admit")
     doc = json.loads(path.read_text())
     lk = ledger_key(key)
-    fn = fingerprint(key)
-    if lk in doc["rows"] and doc["rows"][lk].get("fn") in (None, fn):
-        raise SystemExit("refusing: already listed")            # listed and its function changed (R-TOUCHED): admitted anew
+    fn, row = fingerprint(key), doc["rows"].get(lk)
+    if row and row.get("fn") in (None, fn) and not judge.fell(row["debt"], rung):
+        raise SystemExit("refusing: already listed")            # its function changed (R-TOUCHED) or it fell (R-FELL): admitted anew
     doc["rows"][lk] = {"debt": "NOT-SEARCHED-AT-ADMIT" if rung == "NOT SEARCHED" else rung, "reason": reason,
                        "admitted": datetime.date.today().isoformat(), "tk": text_key(key), "fn": fn}
     if rep.get("covering", {}).get(key):
