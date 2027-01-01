@@ -316,6 +316,23 @@ async def run(store: str, arun_dsn: str, t: Path):
     check("made while full: built, then held paused ('full')", r4["state"] == "paused" and r4["stop_reason"] == "full", r4)
     mem.update(host=4000, agents=4000)
     check("...and wakes once there's room", await life.wake(r4) == "ok")
+    two = [k3, r4["key"]]
+    for k in two:
+        await conn.execute("UPDATE org_life SET state = 'paused' WHERE key = %s", (k,))
+    others = len(await db(cog_life.awake_keys))
+
+    async def one_share(awake):                          # the server has room for the others and ONE more
+        await asyncio.sleep(0.01)
+        return (others + 1 - len(awake)) * orgs.ORG_CONNECTIONS
+    was, life.arun.free_connections = life.arun.free_connections, one_share
+    got = await asyncio.gather(*[life.wake(await db(cog_life.of_key, k)) for k in two])
+    check("two woken at once with one share left: never both", got.count("ok") <= 1 and set(got) <= {"ok", "full"}, got)
+    for k in two:
+        await conn.execute("UPDATE org_life SET state = 'paused' WHERE key = %s", (k,))
+    others = len(await db(cog_life.awake_keys))
+    check("...nothing stays busy after it, and one alone gets that share", not life.busy
+          and await life.wake(await db(cog_life.of_key, k3)) == "ok", life.busy)
+    life.arun.free_connections = was
     mi, cg = t / "meminfo", t / "cg"
     cg.mkdir()
     mi.write_text("MemTotal:  8000000 kB\nMemAvailable:    6291456 kB\n")

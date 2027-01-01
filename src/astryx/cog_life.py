@@ -304,19 +304,19 @@ class Life:
     async def fits(self, but: str = "") -> bool:
         return self.more(await self.free(but)) != 0
 
-    async def _room_now(self) -> bool:
+    async def _room_now(self, key: str) -> bool:
         ceiling = self.st.get("ASTRYX_PLAYGROUND_MAX_AWAKE")
         if ceiling and len(await self.db(awake_keys)) >= ceiling:
             return False
-        return await self.fits()
+        return await self.fits(key)
 
-    async def room(self) -> bool:
-        """A company may wake: the server holds one more (and the optional ceiling isn't reached), after
+    async def room(self, key: str) -> bool:
+        """Company `key` may wake: the server holds one more (and the optional ceiling isn't reached), after
         reaping the idle when it doesn't, so a full cog frees one."""
-        if await self._room_now():
+        if await self._room_now(key):
             return True
         await self.reap()
-        return await self._room_now()
+        return await self._room_now(key)
 
     async def capacity(self) -> dict:
         """For the super admin's page: what is free now and about how many more companies it holds."""
@@ -377,15 +377,15 @@ class Life:
         key = row["key"]
         if key in self.busy:
             return "busy"
-        if row["state"] == "running" and await pages_up(key):
-            await self.db(seen, key)
-            return "ok"
-        if self.tokens_out(row):
-            return "tokens_out"
-        if row["state"] not in ("running",) and not await self.room():
-            return "full"
-        self.busy.add(key)
+        self.busy.add(key)                       # before anything is awaited: two wakes at once each see the other's share
         try:
+            if row["state"] == "running" and await pages_up(key):
+                await self.db(seen, key)
+                return "ok"
+            if self.tokens_out(row):
+                return "tokens_out"
+            if row["state"] != "running" and not await self.room(key):
+                return "full"
             token, used = await self.login_for(row)
             up = await pages_up(key)
             if not up or used != row["login"]:

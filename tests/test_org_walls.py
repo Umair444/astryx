@@ -76,7 +76,10 @@ def not_super():
             cr.ensure_roles(prov, inner)
             with psycopg.connect(fx["dsn"], autocommit=True) as c:
                 cr.provision_db(c, inner)
-                cr.ensure_org(c, inner, "a")
+                try:
+                    cr.ensure_org(c, inner, "a")
+                except cr.Unwalled as e:
+                    check("a lone org is let in with both walls down", False, str(e))
                 first = c.execute("SELECT count(*) FROM cog.orgs").fetchone()[0]
                 ok, why = _refused(c, inner, "b", lambda: cr.ensure_org(c, inner, "b"))
         check("provisioned by no superuser: the first org is made, the second refused for both walls",

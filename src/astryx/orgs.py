@@ -56,7 +56,7 @@ FIXTURE_DB = "astryx_fx_"       # sqlguard.fixture.PREFIX, re-read there by the 
 # set aside there for every company awake (cog_life). Measured 2027-01-01, every half second for 23 minutes: an org with
 # four agents and more services than a company runs (every chat bridge, the room, the gateway) peaked at 37, usually 30;
 # one at rest at 8. Not measured: five agents all busy. A server with 300 slots holds about six companies awake; its
-# max_connections is what to raise for more.
+# max_connections is what to raise for more. Not in it: what an org's arun bridge holds as arun's own role.
 ORG_CONNECTIONS = 40
 
 

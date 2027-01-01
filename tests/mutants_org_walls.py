@@ -32,6 +32,9 @@ MUTANTS = {
         (LIFE, " - len(awake) * orgs.ORG_CONNECTIONS", "", LIFE_ORACLE),
     "C4 two woken at once each see the other's share as free":
         (LIFE, "(await self.db(awake_keys) | self.busy)", "await self.db(awake_keys)", LIFE_ORACLE),
+    "C5 a wake is busy only once it has passed the check":
+        (LIFE, "        self.busy.add(key)                       # before anything is awaited: two wakes at once each see the other's share\n"
+         "        try:\n", "        try:\n", LIFE_ORACLE),
     "C2 a server too full to ask reads as no limit":
         (LIFE, "            return 0\n", "            return None\n", LIFE_ORACLE),
 }
