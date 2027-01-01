@@ -23,7 +23,7 @@ text a row carries says `leak_<org>`, so a leak of a's data into anything b can 
   L7 databases  harden_cluster (on a scratch database standing in for postgres/template1): PUBLIC loses CONNECT, the
                 test and monitor roles keep it, org_b can't connect
   L8 legacy      an UNPROVISIONED database (cog.orgs empty) acts as org 'astryx', as before the cog (fresh init)
-Exit 0 · 1 · 77 (no database, or a provisioner that can't make roles / the store guard).
+Exit 0 · 1 · 77 (no database, or a fixture admin that isn't a superuser).
 """
 import json
 import os
@@ -250,7 +250,7 @@ def l3_escape(c, names, orgs):
         check("L3 SET ROLE to the org group is allowed and sees NOTHING (unmapped: fail-closed)", n == (0, None), str(n))
 
 
-def l4_ddl(c, orgs, sup):
+def l4_ddl(c, orgs):
     with orgs["b"].connect() as bc, orgs["a"].connect() as ac:
         stmts = ["ALTER TABLE messages DISABLE ROW LEVEL SECURITY", "ALTER TABLE messages NO FORCE ROW LEVEL SECURITY",
                  "CREATE POLICY open ON messages USING (true)", "ALTER POLICY tenant ON messages USING (true)",
@@ -259,9 +259,6 @@ def l4_ddl(c, orgs, sup):
         ran = [q for q in stmts if not F.denied(bc, q)[0]]
         check("L4 org_b is refused DISABLE/NO FORCE RLS, CREATE/ALTER/DROP POLICY, CREATE TABLE public.x, a new default",
               not ran, str(ran))
-        if not sup:
-            unverified.append("L4 store arms (the store guard needs a superuser provisioner)")
-            return
         ac.execute("CREATE TABLE store.a__l4 (t text)")
         ac.execute("INSERT INTO store.a__l4 VALUES ('leak_a')")
         ok_b = not F.denied(bc, "CREATE TABLE store.b__l4 (t text)")[0]
@@ -330,18 +327,15 @@ def l8_unprovisioned():
               t == ("astryx", False) and r == "astryx" and w == 1, f"{t} {r} {w}")
 
 
-def l6_lock(orgs, sup):
+def l6_lock(orgs):
     """The one-body lock is the org's own: a and b each hold `seed`, a second body of a's is refused, and a can't reach
-    b's key with the raw locker (revoked from PUBLIC by cog.adopt, which only a superuser applier can do)."""
+    b's key with the raw locker (revoked from PUBLIC by cog.adopt)."""
     src = (REPO / "channel" / "server.mjs").read_text()
     with orgs["a"].connect() as ac, orgs["b"].connect() as bc, orgs["a"].connect() as ac2:
         got = (ac.execute("SELECT cog.body_lock('seed')").fetchone()[0], bc.execute("SELECT cog.body_lock('seed')").fetchone()[0],
                ac2.execute("SELECT cog.body_lock('seed')").fetchone()[0])
     check("L6 the one-body lock is tenant-keyed: a and b both hold `seed`, a's second body doesn't (and server.mjs takes it)",
           got == (True, True, False) and "cog.body_lock($1)" in src, str(got))
-    if not sup:
-        print("  SKIP  L6b the raw lockers stay PUBLIC under a non-superuser applier (cog.adopt says so)")
-        return
     raw = "SELECT pg_try_advisory_lock(hashtext('astryx-body:b'), hashtext('seed'))"
     with orgs["a"].connect() as ac, orgs["b"].connect() as bc:
         d, why = F.denied(ac, raw)
@@ -350,7 +344,7 @@ def l6_lock(orgs, sup):
           f"denied={d} {why} held={held}")
 
 
-def l7_databases(names, orgs, sup):
+def l7_databases(names, orgs):
     adm = psycopg.connect(live_dsn(), autocommit=True)
     try:
         with fixture_db() as fx2:
@@ -374,12 +368,6 @@ def l7_databases(names, orgs, sup):
 
 def main() -> int:
     try:
-        with psycopg.connect(live_dsn(), autocommit=True) as adm:
-            sup = F.is_super(adm)
-            if not sup and not adm.execute("SELECT rolcreaterole AND rolcreatedb FROM pg_roles "
-                                           "WHERE rolname = current_user").fetchone()[0]:
-                print("NOT SEARCHED: the fixture admin can't CREATE ROLE/DATABASE")
-                return 77
         with F.provisioned() as (fx, c, names, orgs):
             tables = [t for (t,) in c.execute(cr.TENANT_TABLES_SQL).fetchall()]
             tables = [t.replace("public.", "", 1) for t in tables]
@@ -390,10 +378,10 @@ def main() -> int:
             l1_read(c, orgs, tables)
             l2_write(c, orgs, tables)
             l3_escape(c, names, orgs)
-            l4_ddl(c, orgs, sup)
+            l4_ddl(c, orgs)
             l5_notify(c, orgs)
-            l6_lock(orgs, sup)
-            l7_databases(names, orgs, sup)
+            l6_lock(orgs)
+            l7_databases(names, orgs)
         l8_unprovisioned()
     except FixtureUnavailable as e:
         print(f"NOT SEARCHED: {e}")

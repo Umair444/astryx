@@ -19,7 +19,7 @@ import psycopg  # noqa: E402
 from psycopg import sql  # noqa: E402
 
 from devtools import cog_roles as cr  # noqa: E402
-from astryx.security.sqlguard.fixture import fixture_db, live_dsn  # noqa: E402
+from astryx.security.sqlguard.fixture import FixtureUnavailable, fixture_db, live_dsn  # noqa: E402
 
 PFX = re.compile(r"^astryx_cr(\d+)_")
 
@@ -74,11 +74,14 @@ class Org:
 
 @contextlib.contextmanager
 def provisioned(keys=("a", "b"), extra=()):
-    """yield (fx, admin_conn_to_fx, names, {key: Org}). The admin is the fixture's own (live_dsn())."""
+    """yield (fx, admin_conn_to_fx, names, {key: Org}). The admin is the fixture's own (live_dsn()): a superuser, as the
+    provisioner is, or there is nothing to judge (two orgs never share a database without its walls, cog_roles.Unwalled)."""
     names = cr.Names(f"astryx_cr{os.getpid()}_")
     adm = psycopg.connect(live_dsn(), autocommit=True)
     made = []
     try:
+        if not is_super(adm):
+            raise FixtureUnavailable("the fixture admin is not a superuser: it can't put up the walls between two orgs")
         reap(adm)
         cr.ensure_roles(adm, names)
         made += names.all()

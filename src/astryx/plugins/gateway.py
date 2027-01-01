@@ -14,9 +14,9 @@ decide.py decides; this module only reads the rows a decision needs, asks decide
   6. the call, with a hard timeout; its secret is attached here and stripped from whatever comes back
   7. close the ledger row: ms, ok, status, bytes
 
-Locally this door is advisory: an agent at the org's uid can skip it (§5). On the cog it is the only way out, and it
-connects only through the pool role with a ticket (NOBYPASSRLS), never as the provisioner: every statement here also
-names `tenant = cog.tenant()`, so a mis-roled connection finds nothing rather than another org's rows."""
+This door is advisory: an agent at the org's uid can skip it (§5). It runs on the connection it is given, the org's own
+role's; every statement here also names `tenant = cog.tenant()`, so a mis-roled connection finds nothing rather than
+another org's rows. Making it the only way out of a public cog, through the pool role with a ticket, is plan-12850's."""
 from __future__ import annotations
 
 import asyncio

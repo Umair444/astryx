@@ -34,6 +34,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from astryx import orgs
+
 # the root tool's command line (a test names a stand-in, without sudo)
 TOOL = shlex.split(os.environ.get("ASTRYX_ORG_TOOL", "sudo -n /usr/local/sbin/astryx-org"))
 BUDGET = 50_000_000          # the spawn gate's ASTRYX_ORG_BUDGET_TOKENS (runtime_env.budget_gate); the cap is ours
@@ -83,7 +85,6 @@ LOGIN_SHAPE = re.compile(r"sk-ant-[A-Za-z0-9_-]{20,400}")
 
 # ---------------------------------------------------------------- the registry and arun
 def _registry() -> dict:
-    from astryx import orgs
     try:
         return json.loads(orgs.path().read_text())
     except (OSError, ValueError):
@@ -173,6 +174,22 @@ class Arun:
                          " coalesce(sum(tokens_out), 0) FROM rt.turn WHERE tenant = %s", key)
         i, c, o = (int(x) for x in r[0])
         return i + c // 10 + o
+
+    async def free_connections(self) -> int | None:
+        """What this database server will still accept (it holds the orgs' databases too); None with no server configured.
+        pg_stat_database counts every role's sessions, and any role may read it. A server that takes no connection has no
+        room: 0, never "can't tell"."""
+        import psycopg
+        if not self.dsn:
+            return None
+        try:
+            return int((await self.q(
+                "SELECT (SELECT sum(setting::int) FILTER (WHERE name = 'max_connections')"
+                " - sum(setting::int) FILTER (WHERE name <> 'max_connections') FROM pg_settings WHERE name IN"
+                " ('max_connections', 'superuser_reserved_connections', 'reserved_connections'))"
+                " - (SELECT sum(numbackends) FROM pg_stat_database)"))[0][0])
+        except psycopg.OperationalError:
+            return 0
 
     async def turning(self, key: str) -> bool:
         """An agent of it is mid-turn now (a lease still held)."""
@@ -267,33 +284,40 @@ class Life:
         memory cap (None when its unit has none or it can't be read). Read fresh each time: agents rest when idle."""
         return read_memory(self.st.get("ASTRYX_PLAYGROUND_RESERVE_MB"))
 
-    def fits(self, mem: dict) -> bool:
-        """One more company fits: the host holds COMPANY_MB more, and arun has room for one warm agent."""
-        if mem.get("host") is not None and mem["host"] < self.st.get("ASTRYX_PLAYGROUND_COMPANY_MB"):
-            return False
-        return mem.get("agents") is None or mem["agents"] >= self.st.get("ASTRYX_PLAYGROUND_AGENT_MB")
+    async def free(self) -> dict:
+        """What the server has left for companies: memory() and the database server's free `connections`."""
+        return {**self.memory(), "connections": await self.arun.free_connections()}
+
+    def more(self, free: dict) -> int | None:
+        """How many more companies `free` holds: each needs COMPANY_MB of the host, AGENT_MB under arun's cap (one warm
+        agent) and its share of connections. None when nothing was readable (no limit from it)."""
+        need = {"host": self.st.get("ASTRYX_PLAYGROUND_COMPANY_MB"), "agents": self.st.get("ASTRYX_PLAYGROUND_AGENT_MB"),
+                "connections": orgs.ORG_CONNECTIONS}
+        holds = [free[k] // n for k, n in need.items() if free.get(k) is not None]
+        return max(0, min(holds)) if holds else None
+
+    async def fits(self) -> bool:
+        return self.more(await self.free()) != 0
 
     async def _room_now(self) -> bool:
         ceiling = self.st.get("ASTRYX_PLAYGROUND_MAX_AWAKE")
         if ceiling and await self.db(awake_count) >= ceiling:
             return False
-        return self.fits(self.memory())
+        return await self.fits()
 
     async def room(self) -> bool:
-        """A company may wake: the server's free memory holds one more (and the optional ceiling isn't reached), after
+        """A company may wake: the server holds one more (and the optional ceiling isn't reached), after
         reaping the idle when it doesn't, so a full cog frees one."""
         if await self._room_now():
             return True
         await self.reap()
         return await self._room_now()
 
-    def capacity(self) -> dict:
-        """For the super admin's page: free memory now and about how many more companies it holds."""
-        mem = self.memory()
-        more = [mem["host"] // self.st.get("ASTRYX_PLAYGROUND_COMPANY_MB")] if mem.get("host") is not None else []
-        if mem.get("agents") is not None:
-            more.append(mem["agents"] // self.st.get("ASTRYX_PLAYGROUND_AGENT_MB"))
-        return {**mem, "more": max(0, min(more)) if more else None, "fits": self.fits(mem)}
+    async def capacity(self) -> dict:
+        """For the super admin's page: what is free now and about how many more companies it holds."""
+        free = await self.free()
+        more = self.more(free)
+        return {**free, "more": more, "fits": more != 0}
 
     async def create(self, uid: int, email: str, name: str | None = None, mission: str = "") -> dict:
         """The account's company: its row now (state creating), the root tool in the background."""
@@ -319,7 +343,7 @@ class Life:
                     mfile = f.name
                 os.chmod(mfile, 0o644)
             model = str(self.st.get("ASTRYX_DEFAULT_MODEL") or "")
-            full = not self.fits(self.memory())   # a new company needs the memory a woken one does (no reap here:
+            full = not await self.fits()          # a new company needs the room a woken one does (no reap here:
                                                   # building one never pauses another; the minute's tick reaps)
             await tool("create", key, email, str(BUDGET), oname, mfile or "", model,
                        keep_of(self.st.get("ASTRYX_AGENT_SLEEP_MIN")), stdin=token)
@@ -536,7 +560,7 @@ async def _tokens(conn, key: str, used: int, own: int) -> None:
 # ---------------------------------------------------------------- the CLI (the timer)
 async def _tick() -> int:
     import psycopg
-    from astryx import cogsettings, config, orgs
+    from astryx import cogsettings, config
     from astryx.security import identity
     c = orgs.cog()
     if not c:

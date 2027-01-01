@@ -3,7 +3,7 @@
 the roles switch, RLS still OFF. devtools/cog_roles.py run on a fixture database with a per-run role set.
 
   R1 roles      the six kinds carry their declared attributes (schema/org NOLOGIN NOBYPASSRLS, test CREATEDB
-                CREATEROLE BYPASSRLS, monitor IN pg_monitor where the provisioner is a superuser, pool LOGIN NOBYPASSRLS)
+                CREATEROLE BYPASSRLS, monitor IN pg_monitor, pool NOLOGIN: nothing mints its ticket yet)
   R2 sweep      every relation and routine in public/library/cog, and the store schema, is OWNED by the schema role;
                 no core object is owned by an org role; the store guard's event trigger exists, enabled ALWAYS
   R3 org role   NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS LOGIN, a member of the org group ONLY;
@@ -27,7 +27,7 @@ the roles switch, RLS still OFF. devtools/cog_roles.py run on a fixture database
   R11 registry  orgs.load + config._check_pair with `role`: two orgs bound by role share one database; a DSN must log in
                 as its own org's role; another org's role is refused; two unroled orgs still can't share a database
   R12 cog store provision_cogstore: every relation of the cog store is astryx_cog's, CONNECT for it alone
-Exit 0 · 1 · 77 (no database, or a provisioner that is neither superuser nor CREATEROLE).
+Exit 0 · 1 · 77 (no database, or a fixture admin that isn't a superuser).
 """
 import json
 import os
@@ -48,9 +48,9 @@ import psycopg  # noqa: E402
 
 from tests import _rls_fixture as F  # noqa: E402
 from devtools import cog_roles as cr  # noqa: E402
-from astryx.security.sqlguard.fixture import FixtureUnavailable  # noqa: E402
+from astryx.security.sqlguard.fixture import FixtureUnavailable, live_dsn  # noqa: E402
 
-fails, unverified = [], []
+fails = []
 
 
 def check(name, ok, detail=""):
@@ -62,20 +62,19 @@ def check(name, ok, detail=""):
 CORE = ("public", "library", "cog")
 
 
-def r1_roles(c, names, sup):
+def r1_roles(c, names):
     attrs = {r: row for r, *row in c.execute(
         "SELECT rolname, rolsuper, rolcanlogin, rolcreatedb, rolcreaterole, rolbypassrls FROM pg_roles "
         "WHERE rolname = ANY(%s)", (names.all(),)).fetchall()}
     want = {names.schema: [False, False, False, False, False], names.org: [False, False, False, False, False],
             names.cog: [False, True, False, False, False], names.test: [False, True, True, True, True],
-            names.monitor: [False, True, False, False, False], names.pool: [False, True, False, False, False]}
+            names.monitor: [False, True, False, False, False], names.pool: [False, False, False, False, False]}
     check("R1 the six roles carry their declared attributes", attrs == want, str(attrs))
-    if sup:
-        m = c.execute("SELECT pg_has_role(%s, 'pg_monitor', 'MEMBER')", (names.monitor,)).fetchone()[0]
-        check("R1 the monitor role is IN pg_monitor", m)
+    m = c.execute("SELECT pg_has_role(%s, 'pg_monitor', 'MEMBER')", (names.monitor,)).fetchone()[0]
+    check("R1 the monitor role is IN pg_monitor", m)
 
 
-def r2_sweep(c, names, sup):
+def r2_sweep(c, names):
     bad = c.execute(
         "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = ANY(%s) AND c.relkind IN ('r','p','v','m','S','f') AND c.relowner <> %s::regrole "
@@ -89,13 +88,10 @@ def r2_sweep(c, names, sup):
                   "WHERE n.nspname = ANY(%s) AND c.relowner = %s::regrole", (list(CORE), names.schema)).fetchone()[0]
     check(f"R2 every core relation, routine and schema is the schema role's ({n} relations)", not bad and n > 40,
           str(bad[:8]))
-    if sup:
-        ev = c.execute("SELECT evtenabled, evtevent, evtowner::regrole::text FROM pg_event_trigger "
-                       "WHERE evtname = 'astryx_store_guard'").fetchone()
-        check("R2 the store guard's event trigger exists, ddl_command_end, enabled ALWAYS", ev is not None
-              and ev[0] == "A" and ev[1] == "ddl_command_end", str(ev))
-    else:
-        unverified.append("R2 event trigger (the provisioner here is not a superuser)")
+    ev = c.execute("SELECT evtenabled, evtevent, evtowner::regrole::text FROM pg_event_trigger "
+                   "WHERE evtname = 'astryx_store_guard'").fetchone()
+    check("R2 the store guard's event trigger exists, ddl_command_end, enabled ALWAYS", ev is not None
+          and ev[0] == "A" and ev[1] == "ddl_command_end", str(ev))
 
 
 def r3_org(c, names, orgs):
@@ -159,10 +155,7 @@ def r5_refused(names, orgs):
           str(ran))
 
 
-def r6_store(c, names, orgs, sup):
-    if not sup:
-        unverified.append("R6 store guard (no event trigger without a superuser provisioner)")
-        return
+def r6_store(c, names, orgs):
     with orgs["a"].connect() as a, orgs["b"].connect() as b:
         a.execute("CREATE TABLE store.a__ledger (i int)")
         a.execute("INSERT INTO store.a__ledger VALUES (1)")
@@ -248,7 +241,7 @@ def r8_reapply(c, names, orgs):
             check("R8 org_a still reads turns_v and writes steps after a re-apply", False, type(e).__name__)
 
 
-def r9_credentials(c, names, orgs, fx, sup, admin_dsn):
+def r9_credentials(c, names, orgs, fx, admin_dsn):
     a = orgs["a"]
     new = cr.password(c, a.role)
     dsn = cr.role_dsn(fx["dsn"], a.role, new)
@@ -281,17 +274,14 @@ def r9_credentials(c, names, orgs, fx, sup, admin_dsn):
         except SystemExit:
             refused = not bad_to.exists()
         check("R9 stash_super refuses a non-superuser DSN and writes nothing", refused)
-        if sup:
-            senv = Path(d) / "s.env"
-            senv.write_text(f"ASTRYX_DSN={admin_dsn}\n")
-            to = Path(d) / "pg-super.dsn"
-            cr.stash_super(senv, to)
-            mode = stat.S_IMODE(to.stat().st_mode)
-            check("R9 stash_super copies a superuser DSN to a 0600 file, never into the org .env",
-                  mode == 0o600 and to.read_text().strip() == admin_dsn, oct(mode))
-            check("R9 super_dsn reads the file", cr.super_dsn(to) == admin_dsn)
-        else:
-            unverified.append("R9 stash_super of a superuser DSN (the provisioner here is not a superuser)")
+        senv = Path(d) / "s.env"
+        senv.write_text(f"ASTRYX_DSN={admin_dsn}\n")
+        to = Path(d) / "pg-super.dsn"
+        cr.stash_super(senv, to)
+        mode = stat.S_IMODE(to.stat().st_mode)
+        check("R9 stash_super copies a superuser DSN to a 0600 file, never into the org .env",
+              mode == 0o600 and to.read_text().strip() == admin_dsn, oct(mode))
+        check("R9 super_dsn reads the file", cr.super_dsn(to) == admin_dsn)
 
 
 RUNTIME_DIRS = ("src", "bridges", "observatory", "channel", "mcp", "hooks", "scripts", "nucleus", "devtools", "plugin")
@@ -388,25 +378,17 @@ def sql_revoke(role, db):
 def main() -> int:
     r11_registry()
     try:
-        from astryx.security.sqlguard.fixture import live_dsn
-        admin_dsn = live_dsn()
-        with psycopg.connect(admin_dsn, autocommit=True) as adm:
-            sup = F.is_super(adm)
-            if not sup and not adm.execute("SELECT rolcreaterole AND rolcreatedb FROM pg_roles "
-                                           "WHERE rolname = current_user").fetchone()[0]:
-                print("NOT SEARCHED: the fixture admin can't CREATE ROLE/DATABASE")
-                return 77
         with F.provisioned() as (fx, c, names, orgs):
-            r1_roles(c, names, sup)
-            r2_sweep(c, names, sup)
+            r1_roles(c, names)
+            r2_sweep(c, names)
             r3_org(c, names, orgs)
             r4_dml(names, orgs)
             r5_refused(names, orgs)
-            r6_store(c, names, orgs, sup)
+            r6_store(c, names, orgs)
             r7_ear(c, names, orgs)
             r8_reapply(c, names, orgs)
             r10_census(names, orgs)
-            r9_credentials(c, names, orgs, fx, sup, admin_dsn)
+            r9_credentials(c, names, orgs, fx, live_dsn())
             r12_cogstore(names)
     except FixtureUnavailable as e:
         print(f"NOT SEARCHED: {e}")
@@ -414,9 +396,6 @@ def main() -> int:
     if fails:
         print(f"\nFAIL: {len(fails)} arm(s) red")
         return 1
-    if unverified:
-        print("\nUNVERIFIED: " + "; ".join(unverified))
-        return 77
     print("\nPASS: cog-rls slice 2 roles")
     return 0
 

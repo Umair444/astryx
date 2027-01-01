@@ -28,15 +28,16 @@ function ago(iso: string | null): string {
 }
 const fmt = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n)
 
-type Capacity = { host: number | null; agents: number | null; more: number | null; fits: boolean }
+type Capacity = { host: number | null; agents: number | null; connections: number | null; more: number | null; fits: boolean }
 
-/* How many companies are awake and what the memory still holds: the limit is the server's free memory, with the
-   admin's ceiling on top when one is set. */
+/* How many companies are awake and what the server still holds: the limit is its free memory and database connections,
+   with the admin's ceiling on top when one is set. */
 function roomLine(awake: number, ceiling: number, c?: Capacity): string {
   const head = ceiling ? `${awake} of at most ${ceiling} awake` : `${awake} awake`
   if (!c || c.more === null) return head
   const gb = (mb: number | null) => mb === null ? '' : `${(Math.max(0, mb) / 1024).toFixed(1)} GB`
-  const free = [c.host !== null && `${gb(c.host)} free`, c.agents !== null && `${gb(c.agents)} for agents`].filter(Boolean).join(', ')
+  const free = [c.host !== null && `${gb(c.host)} free`, c.agents !== null && `${gb(c.agents)} for agents`,
+    c.connections !== null && `${Math.max(0, c.connections)} database connections`].filter(Boolean).join(', ')
   return `${head} · ${c.fits ? `room for about ${c.more} more` : 'full: new ones wait'} (${free})`
 }
 

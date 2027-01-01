@@ -73,10 +73,14 @@ def check(name, ok, detail=""):
         fails.append(name)
 
 
+async def _const(v):
+    return v
+
+
 async def run(store: str, arun_dsn: str, t: Path):
     import psycopg
     from nacl.signing import SigningKey
-    from astryx import cog_life, cogsettings
+    from astryx import cog_life, cogsettings, orgs
 
     log, reg, ports_f, running = t / "tool.log", t / "cog.json", t / "ports.json", t / "running"
     reg.write_text(json.dumps({"orgs": {}}))
@@ -272,7 +276,22 @@ async def run(store: str, arun_dsn: str, t: Path):
     mem.update(host=4000, agents=4000)
     check("room in both, no ceiling: it wakes", await life.wake(await db(cog_life.of_key, k3)) == "ok"
           and (await db(cog_life.of_key, k3))["state"] == "running")
-    cap = life.capacity()
+    free = await life.arun.free_connections()
+    cur = await conn.execute("SELECT current_setting('max_connections')::int")
+    check("free_connections: read from the server, under its max", isinstance(free, int) and 0 < free < (await cur.fetchone())[0], free)
+    life.arun.free_connections = lambda: _const(room)
+    room = orgs.ORG_CONNECTIONS - 1
+    await conn.execute("UPDATE org_life SET state = 'paused' WHERE key = %s", (k3,))
+    check("the database server can't hold one org's connections: 'full'",
+          await life.wake(await db(cog_life.of_key, k3)) == "full")
+    room = orgs.ORG_CONNECTIONS * 2
+    check("...and with its share free it wakes", await life.wake(await db(cog_life.of_key, k3)) == "ok")
+    check("capacity: the connections are the tightest, so 2 more", (await life.capacity())["more"] == 2, await life.capacity())
+    room = 100_000
+    gone = cog_life.Arun("host=127.0.0.1 port=1 dbname=x user=x connect_timeout=2")
+    check("a server that takes no connection has no room (0); none configured is no limit (None)",
+          await gone.free_connections() == 0 and await cog_life.Arun("").free_connections() is None)
+    cap = await life.capacity()
     check("capacity: about min(4000//900, 4000//600) = 4 more", cap["more"] == 4 and cap["fits"] is True, cap)
     mem.update(host=100, agents=100)
     u4 = await user("full@fx.test")

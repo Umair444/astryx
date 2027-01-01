@@ -195,6 +195,10 @@ def plan(a) -> dict:
                 raise Refused(f"--shared {db}: that database isn't provisioned (devtools/cog_roles.py apply first)")
             if c.execute("SELECT 1 FROM cog.orgs WHERE key = %s", (a.key,)).fetchone():
                 raise Refused(f"--shared {db}: org {a.key} already has a row there")
+            try:
+                cr.refuse_unwalled(c, a.key)
+            except cr.Unwalled as e:
+                raise Refused(f"--shared {db}: {e}") from None
     elif not a.dsn:
         import psycopg
         with psycopg.connect(primary_dsn, autocommit=True) as c:

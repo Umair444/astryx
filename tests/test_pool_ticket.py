@@ -69,6 +69,7 @@ def main() -> int:
         key = cr.ticket_key(adm)
         pw = secrets.token_urlsafe(18)
         cr.password(adm, names.pool, pw)
+        adm.execute(f'ALTER ROLE "{names.pool}" LOGIN')     # as the change that adds the first minter will (KINDS says NOLOGIN)
         for k in ("p", "q", "a", "b"):
             adm.execute("INSERT INTO steps (agent, kind, content, tenant) VALUES ('seed', 'probe', %s, %s)", (f"leak_{k}", k))
         pool = psycopg.connect(cr.role_dsn(fx["dsn"], names.pool, pw))

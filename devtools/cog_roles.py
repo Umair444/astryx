@@ -14,7 +14,7 @@ that creates roles, owns objects, or writes a password.
   astryx_cog       LOGIN                                                   cog store, relay_*, leases, usage
   astryx_test      LOGIN CREATEDB CREATEROLE BYPASSRLS                     the fixtures (ASTRYX_TEST_DSN)
   astryx_monitor   LOGIN, IN ROLE pg_monitor                               pg_stat_activity across roles
-  astryx_pool      LOGIN NOBYPASSRLS, in no group                          the public cog's pooled sessions: rows as
+  astryx_pool      NOLOGIN NOBYPASSRLS, in no group                        the public cog's pooled sessions: rows as
                                                                            the org a signed ticket names (schema.sql
                                                                            cog.ticket_tenant), no store CREATE
 
@@ -71,8 +71,9 @@ KINDS = {   # kind -> (base name, attributes). ALTERed back to these on every ap
     "cog": ("astryx_cog", f"LOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"),
     "test": ("astryx_test", f"LOGIN {_NOT} CREATEDB CREATEROLE BYPASSRLS"),
     "monitor": ("astryx_monitor", f"LOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"),
-    # the public cog's one pooled login role: every row-only org's sessions, each as the org its ticket names
-    "pool": ("astryx_pool", f"LOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"),
+    # the public cog's one pooled role: every row-only org's sessions, each as the org its ticket names. Nothing mints a
+    # ticket yet, so it can't log in; the change that adds the first minter makes it LOGIN (plan-12850)
+    "pool": ("astryx_pool", f"NOLOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"),
 }
 ORG_ATTRS = f"LOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"
 BOOTSTRAP = "astryx"                       # OID 10 on the live cluster: never a runtime user
@@ -178,10 +179,38 @@ def ticket_key(conn, key_hex: str | None = None) -> str:
     return key_hex
 
 
+class Unwalled(RuntimeError):
+    """This database can't hold a second org: one of the walls between orgs is down in it."""
+
+
+def walls_down(conn) -> list[str]:
+    """What only a superuser's cog.adopt() puts up between orgs, and isn't up in this database. The lockers are read from
+    the catalog, so one a later Postgres adds counts too."""
+    raw = [f for (f,) in conn.execute(
+        "SELECT oid::regprocedure::text FROM pg_proc WHERE pronamespace = 'pg_catalog'::regnamespace "
+        "AND proname ~ '^pg_(try_)?advisory_(xact_)?lock(_shared)?$' AND has_function_privilege('public', oid, 'EXECUTE') "
+        "ORDER BY 1")]
+    down = [f"any role may take another org's one-body lock ({len(raw)} advisory lockers are PUBLIC: {raw[0]}, …)"] if raw else []
+    if not conn.execute("SELECT 1 FROM pg_event_trigger WHERE evtname = 'astryx_store_guard' AND evtenabled = 'A'").fetchone():
+        down.append("the shared store's guard (event trigger astryx_store_guard) is missing or not ENABLE ALWAYS")
+    return down
+
+
+def refuse_unwalled(conn, key: str) -> None:
+    """Raise before `key` shares this database with another org while a wall between them is down. A lone org has nobody to
+    be walled from, so the first one is always let in."""
+    if conn.execute("SELECT 1 FROM cog.orgs WHERE key <> %s LIMIT 1", (key,)).fetchone():
+        down = walls_down(conn)
+        if down:
+            raise Unwalled(f"org {key!r} can't share this database: {'; '.join(down)}. Apply it as a superuser "
+                           "(devtools/cog_roles.py apply)")
+
+
 def ensure_tenant(conn, key: str, parent: str | None = None) -> None:
     """One ROW-ONLY org (the public cog's shape: owner ruling 12-04, an org is a row): its cog.orgs row with no login
-    role; its sessions come through the pool with a ticket. Idempotent; its seed rows as ensure_org's."""
+    role; its sessions come through the pool with a ticket. Idempotent; its seed rows as ensure_org's. Unwalled as there."""
     _slug(key)
+    refuse_unwalled(conn, key)
     ppath = None
     if parent is not None:
         row = conn.execute("SELECT path FROM cog.orgs WHERE key = %s", (parent,)).fetchone()
@@ -194,17 +223,22 @@ def ensure_tenant(conn, key: str, parent: str | None = None) -> None:
         conn.execute("CALL cog.seed(%s)", (key,))
 
 
-def ensure_org(conn, names: Names, key: str, parent: str | None = None, pw: str | None = None) -> str:
+def ensure_org(conn, names: Names, key: str, parent: str | None = None, pw: str | None = None,
+               connections: int = orgs.ORG_CONNECTIONS) -> str:
     """One org in this database: its LOGIN role (IN ROLE the org group and NOTHING else: any other membership is a
     SET ROLE escape from cog.tenant()) and its cog.orgs row. That is all an org is (owner ruling 11-13: adding
-    an org = one row + one role). Idempotent. Returns the role. `pw` sets the password (else an existing one is kept)."""
+    an org = one row + one role). Idempotent. Returns the role. `pw` sets the password (else an existing one is kept).
+    `connections` is its share of the server, so one org can't starve the rest (-1: no limit, the primary's). Raises
+    Unwalled, having made nothing, when it would be a second org in a database whose walls are down."""
+    refuse_unwalled(conn, key)
     sql = _sql()
     I = sql.Identifier
     role = names.org_role(key)
+    attrs = f"{ORG_ATTRS} CONNECTION LIMIT {int(connections)}"
     if _exists(conn, role):
-        conn.execute(sql.SQL(f"ALTER ROLE {{}} {ORG_ATTRS}").format(I(role)))
+        conn.execute(sql.SQL(f"ALTER ROLE {{}} {attrs}").format(I(role)))
     else:
-        conn.execute(sql.SQL(f"CREATE ROLE {{}} {ORG_ATTRS} IN ROLE {{}}").format(I(role), I(names.org)))
+        conn.execute(sql.SQL(f"CREATE ROLE {{}} {attrs} IN ROLE {{}}").format(I(role), I(names.org)))
     conn.execute(sql.SQL("GRANT {} TO {}").format(I(names.org), I(role)))
     for (other,) in conn.execute("SELECT g.rolname FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid "
                                  "JOIN pg_roles u ON u.oid = m.member WHERE u.rolname = %s AND g.rolname <> %s",
@@ -421,7 +455,7 @@ def cmd_apply(a) -> int:
             for key, e in sorted(keys.items(), key=lambda kv: not kv[1].get("primary")):
                 if a.org and key != a.org:
                     continue
-                role = ensure_org(c, names, key)
+                role = ensure_org(c, names, key, connections=-1 if e.get("primary") else orgs.ORG_CONNECTIONS)
                 print(f"org {key}: role {role}")
         # tenant arrived with a constant default (no rewrite), so it has no statistics until autovacuum happens to
         # analyze each table. Without them the planner guesses `tenant = (SELECT cog.tenant())` at 0.5% and, for "an
