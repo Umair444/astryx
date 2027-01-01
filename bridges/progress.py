@@ -15,8 +15,12 @@ the agent (owner 11-18, homes/seed/progress-requests/DESIGN.md):
                               another chat's request says only that this one waits, is acked, or shares the agent
                               (no content), and only until the chat has been answered (after a reply, filler is
                               noise). One serialized writer per job, always pushing the newest line
-  take(agent, chat, keep)     a reply is being delivered: the bubble to edit the reply into (or None). With `keep` the
-                              job stays, bubble-less, so further work for that chat opens a new bubble under the reply
+  take(agent, chat, keep)     a reply is being delivered. It arrives as a message of its own, for an edit notifies nobody,
+                              and one into a bubble the person has since written under lands above their words (owner
+                              2027-01-01: "I didn't get the response"). So the bubble is finished here. Only where
+                              finishing leaves a mark (WhatsApp), and nobody wrote under it, is it returned, to edit the
+                              reply into. With `keep` the job stays, bubble-less, so further work for that chat opens a
+                              new bubble under the reply
   FINISH                      at a turn's end (the 'response' step, whose meta the hook stamps) a job is closed unless
                               its request still has background work out (its bubble says so and it stays, up to
                               PENDING), still waits, or the turn goes on (`continues`: an owed reply). A job still
@@ -71,13 +75,14 @@ class Progress:
     def _new(agent: str, chat: str, thread: str) -> dict:
         now = time.time()
         return {"agent": agent, "chat": chat, "thread": thread, "opened": now, "last": now, "ph": None, "posted": 0.0,
-                "latest": "", "sent": "", "steps": 0, "busy": False, "taken": False, "pending": False}
+                "latest": "", "sent": "", "steps": 0, "busy": False, "taken": False, "pending": False, "under": False}
 
     def open(self, agent: str, chat: str, thread: str) -> None:
         key, now = (agent, chat), time.time()
         old = self.jobs.get(key)
         if old and now - old["last"] <= self.timeout:
-            return                                       # a follow-up in a live conversation: the same job
+            old["under"] = True                          # a follow-up in a live conversation: the same job, and its
+            return                                       # bubble is no longer the chat's last word
         job = self.jobs[key] = self._new(agent, chat, thread)
         self.closed.pop(key, None)
         if old and old["ph"] is not None:                # an idle job's bubble is finished, not lost
@@ -171,6 +176,7 @@ class Progress:
                             pass
                         job["ph"] = None
                     if job["ph"] is None:
+                        job["under"] = False
                         job["ph"], job["posted"] = await self._post(job["agent"], job["chat"], line), time.time()
                     else:
                         await self._edit(job["agent"], job["chat"], job["ph"], line)
@@ -187,8 +193,8 @@ class Progress:
             await asyncio.sleep(0.2)
 
     async def take(self, agent: str, chat: str, keep: bool):
-        """A reply to `chat` is being delivered: the bubble to edit the reply into (or None: none, or too old to
-        edit, so the reply goes as a message of its own)."""
+        """A reply to `chat` is being delivered: the bubble to edit it into, or None, and it goes as a message of its own
+        (the module's words say when)."""
         job = self.jobs.get((agent, chat))
         if not job:
             return None
@@ -196,10 +202,13 @@ class Progress:
         ph = job["ph"]
         if ph is not None and self.edit_window and time.time() - job["posted"] > self.edit_window - 30:
             ph = None
+        elif ph is not None and (job["under"] or not self.finish_keeps):
+            await self._end(job)
+            ph = None
         if keep:
             now = time.time()
             self.jobs[(agent, chat)] = {**job, "opened": now, "last": now, "ph": None, "posted": 0.0, "latest": "",
-                                        "sent": "", "steps": 0, "busy": False, "taken": True, "pending": False}
+                                        "sent": "", "steps": 0, "busy": False, "taken": True, "pending": False, "under": False}
         else:
             self.jobs.pop((agent, chat), None)
         return ph

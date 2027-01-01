@@ -98,17 +98,8 @@ async def deliver(row):
     out = Outcome()
     try:
         # a reply is not the end of the work: the job stays bubble-less for further steps (bridges/progress.py)
-        ph = await progress.take(agent, chat, keep=live_steps_ok(routes().chat(chat)))
-        sent = False
-        if text and ph:
-            try:                                   # replace the progress bubble
-                await tg("editMessageText", chat_id=int(chat),
-                         message_id=ph, text=text[:4096])
-                out.sent(ph)
-                sent = True
-            except Exception:
-                pass                               # falls through to a normal send below
-        if text and not sent:
+        await progress.take(agent, chat, keep=live_steps_ok(routes().chat(chat)))
+        if text:
             res = await PROVIDER.send(chat, text)
             if res.ok:
                 out.sent(res.message_id)

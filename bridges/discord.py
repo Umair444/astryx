@@ -5,7 +5,7 @@ Platform translation ONLY; everything shared lives in common.py:
   inbound   gateway websocket push (discord.py lib, event-driven — no polling)
             -> row INSERT into messages -> channel delivery wakes agent
   outbound  agent `send`s on a dc: thread -> wire doorbell -> channel.send
-  progress  one placeholder message edited per hook step, replaced by the reply
+  progress  one placeholder message edited per hook step, gone when the reply arrives
   media     attachments land in media/; audio arrives transcribed
   polls     [[poll:]] -> native Discord poll (7-day window); vote add/remove
             events refresh the shared `polls` table and wake the asking agent
@@ -135,18 +135,8 @@ async def deliver(row):
         if not hook:                               # the bot speaks for every agent: name the sender, as WhatsApp does
             text = signed(agent, text, route, "**")
         # a reply is not the end of the work: the job stays bubble-less for further steps (bridges/progress.py)
-        ph = await progress.take(agent, cid, keep=live_steps_ok(route))
-        sent = False
-        if text and ph:
-            try:                                   # replace the progress bubble
-                if hook and isinstance(ph, str):
-                    sent = await hook_edit(hook, ph, text)
-                elif not isinstance(ph, str):      # a bot placeholder (no webhook, or its fallback): named
-                    await ph.edit(content=(signed(agent, text, route, "**") if hook else text)[:2000])
-                    sent = True
-            except Exception:
-                pass
-        if text and not sent:
+        await progress.take(agent, cid, keep=live_steps_ok(route))
+        if text:
             for i in range(0, len(text), 2000):    # discord hard message cap
                 chunk = text[i:i + 2000]
                 mid = await hook_send(hook, agent, chunk) if hook else None

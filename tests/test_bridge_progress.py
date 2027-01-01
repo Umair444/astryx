@@ -3,7 +3,9 @@
 channel's acts and the pool are recorders.
   P1 a step of a turn this chat opened posts the bubble, the next edits it; another chat's turn never shows
   P2 the wire's own send (its call and its "done") never opens or moves a bubble: it IS the reply (owner 11-16, wm_ai)
-  P3 a reply takes the bubble to edit itself into; with keep, the job stays bubble-less and further work opens a new one
+  P3 a reply is a message of its own, its bubble finished first: an edit notifies nobody (owner 2027-01-01). Only where
+     finishing leaves a mark (WhatsApp) does it take the bubble to edit itself into, and not once the person has written
+     under it. With keep, the job stays bubble-less and further work opens a new one
   P4 the turn's end finishes a bubble that still holds only steps (with its step count) and forgets the job; a job with
      no bubble finishes nothing; a job still WAITING for its turn (nothing shown, no reply) is not closed by another
      turn's end (medic 12418)
@@ -100,7 +102,8 @@ async def main():
     await step(5, "db", "mcp__astryx__send done", 1, kind="tool_done")
     arm("P2 the wire's own send (call and done) neither posts nor edits", len(acts) == n, acts[n:])
     ph = await P.take("db", "c1", keep=True)
-    arm("P3 the reply takes the bubble to edit itself into", ph == "m1")
+    arm("P3 a reply's bubble is finished, and the reply goes as a message of its own", ph is None
+        and acts[-1] == ("finish", "c1", "m1", 2), (ph, acts[-1]))
     await step(6, "db", "Bash: still working", 1)
     arm("P3 the job stays, bubble-less: further work opens a NEW bubble under the reply", acts[-1][0] == "post" and acts[-1][2].endswith("still working"), acts[-1])
     await step(7, "db", "", 1, kind="response")
@@ -196,6 +199,18 @@ async def main():
     await step(43, "db", "Bash: fifteen minutes in", 1, prog=W)
     arm("P10 an edit window about to close: the old bubble says 'continued below' and a fresh one carries on",
         acts[:2] and acts[0][0] == "edit" and acts[0][3] == PG.CONTINUED and acts[1][0] == "post", acts)
+    W.jobs[("db", "w1")]["posted"] = PG.time.time()
+    mine, acts[:] = W.jobs[("db", "w1")]["ph"], []
+    arm("P3 WhatsApp: a reply takes the newest message, its bubble, to edit itself into", mine is not None
+        and await W.take("db", "w1", keep=True) == mine and acts == [], (mine, acts))
+    await step(44, "db", "Bash: more", 1, prog=W)
+    mine, acts[:] = W.jobs[("db", "w1")]["ph"], []
+    W.open("db", "w1", "t1")
+    arm("P3 ...but not one the person has written under: that is finished, and the reply comes below their words",
+        await W.take("db", "w1", keep=True) is None and [a[:3] for a in acts] == [("finish", "w1", mine)], acts)
+    await step(45, "db", "Bash: more still", 1, prog=W)
+    arm("P3 ...and the next bubble, under their words, is the newest again", await W.take("db", "w1", keep=True) is not None)
+    await step(46, "db", "Bash: and more", 1, prog=W)
     W.jobs[("db", "w1")]["posted"] -= 900
     arm("P10 a reply never tries to edit an aged bubble (it goes as a message of its own)",
         await W.take("db", "w1", keep=True) is None)
