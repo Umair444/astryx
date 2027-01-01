@@ -13,7 +13,8 @@ TIMEOUT = 400
 
 MUTANTS = {
     "W1 ensure_org asks nothing of the walls":
-        (ROLES, "    refuse_unwalled(conn, key)\n    sql = _sql()\n", "    sql = _sql()\n"),
+        (ROLES, "    refuse_unwalled(conn, key)\n    path = org_path(conn, key, parent)\n    sql",
+         "    path = org_path(conn, key, parent)\n    sql"),
     "W2 a row-only org asks nothing either":
         (ROLES, "    _slug(key)\n    refuse_unwalled(conn, key)\n", "    _slug(key)\n"),
     "W4 a hand list of lockers, without the shared ones":
@@ -26,6 +27,12 @@ MUTANTS = {
         (ROLES, '{ORG_ATTRS} CONNECTION LIMIT {int(connections)}', '{ORG_ATTRS}'),
     "W8 the pool can log in with nobody to mint its ticket":
         (ROLES, 'f"NOLOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"),\n}', 'f"LOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"),\n}'),
+    "W9 an org's path forgets its parent":
+        (ROLES, 'return f"{row[0]}.{key}"', "return key"),
+    "W10 another group is kept on re-apply":
+        (ROLES, 'conn.execute(sql.SQL("REVOKE {} FROM {}").format(I(other), I(role)))', "pass"),
+    "W11 apply limits the primary too":
+        (ROLES, 'connections=-1 if e.get("primary") else orgs.ORG_CONNECTIONS)', "connections=orgs.ORG_CONNECTIONS)"),
     "C1 waking a company ignores the connections":
         (LIFE, ',\n                "connections": orgs.ORG_CONNECTIONS}', "}", LIFE_ORACLE),
     "C3 a company at rest counts as what it holds, not its share":

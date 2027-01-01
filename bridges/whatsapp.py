@@ -264,9 +264,9 @@ async def send_poll(chat: str, agent: str, question: str, options: list[str], mu
     await record_poll(pool, pid, chat, agent, question, options, multi)
 
 
-async def refresh_poll(chat: str, pid: str) -> tuple[dict, dict] | None:
-    """Pull live state from wacli's store and persist it; returns
-    (new_state, previous_votes) for delta reporting."""
+async def refresh_poll(chat: str, pid: str) -> tuple[dict, dict, str | None] | None:
+    """Pull live state from wacli's store and persist it; returns (new_state, previous_votes, the agent that
+    asked it) for delta reporting."""
     try:
         d = (json.loads(await wacli("--json", "poll", "show", "--to", chat,
                                     "--id", pid)) or {}).get("data")
@@ -274,16 +274,17 @@ async def refresh_poll(chat: str, pid: str) -> tuple[dict, dict] | None:
         d = None
     if not d:
         return None
-    await pool.execute(
+    agent = await pool.fetchval(
         """INSERT INTO polls (msg_id, chat, agent, question, options, multi, votes)
            VALUES ($1,$2,NULL,$3,$4,$5,'{}')
            ON CONFLICT (msg_id) DO UPDATE SET question=EXCLUDED.question,
-             options=EXCLUDED.options, multi=EXCLUDED.multi""",
+             options=EXCLUDED.options, multi=EXCLUDED.multi
+           RETURNING agent""",
         pid, chat, d.get("question", ""), json.dumps(d.get("options", [])),
         d.get("selectable_count", 1) or 1)
     old = await update_poll_votes(pool, pid, d.get("aggregates", {}),
                                   d.get("voters", []))
-    return d, old
+    return d, old, agent
 
 
 # -------------------------------------------------------------------- inbound
@@ -360,13 +361,11 @@ async def hook(request: Request):
         pid = pv["PollMessageID"]
         res = await refresh_poll(chat, pid)
         if res:
-            d, old = res
-            rec = await pool.fetchrow("SELECT agent FROM polls WHERE msg_id=$1", pid)
-            ask = (rec and rec["agent"]) or route["agent"]
+            d, old, agent = res
             changes = vote_changes(old, d.get("voters", []))
             voter_jid = jid_str(m.get("SenderJID"))
             sender = await identity_of(pool, "whatsapp", voter_jid, wa_name(voter_jid), route)
-            await wire_insert(pool, sender, "whatsapp", ask, f"wa:{chat}", "poll",
+            await wire_insert(pool, sender, "whatsapp", agent or route["agent"], f"wa:{chat}", "poll",
                               vote_body(d.get("question", "?"), changes,
                                         d.get("aggregates", {})), route=route)
         return {"ok": True}

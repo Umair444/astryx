@@ -17,6 +17,8 @@ Exit 0 pass · 1 fail · 77 a dependency or the fixture DB is absent.
 """
 import ast
 import asyncio
+import hashlib
+import hmac
 import importlib.util
 import json
 import os
@@ -202,6 +204,10 @@ class Pool:
 
     async def fetchrow(self, *a):
         return None
+
+
+async def _now(value):
+    return value
 
 
 class World:
@@ -554,6 +560,29 @@ try:
                           f"text, no chat id",
                           st == "dead" and "RuntimeError" in str(d.get("error")) and "S1C-ERR-SENTINEL" not in row_text
                           and str(route["chat"]) not in row_text and SENT not in row_text, (st, d))
+                # a vote on a WhatsApp poll goes to the agent that asked it, and to the route's when nobody's record names one
+                wa, real = BR["whatsapp"], BR["whatsapp"].wire_insert
+                told = []
+
+                async def wire_insert(pool_, frm, org, to, *rest, **kw):
+                    told.append(to)
+                try:
+                    World("whatsapp", [], pool=pool)
+
+                    async def wacli(*args):
+                        return json.dumps({"data": {"question": "Tea?", "options": ["yes", "no"], "voters": [],
+                                                    "aggregates": {"yes": 1}}})
+                    wa.wacli, wa.wire_insert = wacli, wire_insert
+                    await bridges.common.record_poll(pool, "poll-asked", WA_ORG["chat"], "cook", "Tea?", ["yes", "no"], 1)
+                    for pid in ("poll-asked", "poll-unknown"):
+                        body = json.dumps({"Chat": WA_ORG["chat"], "ID": f"vote-{pid}", "SenderJID": "30303@s.whatsapp.net",
+                                           "PollVote": {"PollMessageID": pid}}).encode()
+                        sig = hmac.new(b"oracle-secret", body, hashlib.sha256).hexdigest()
+                        await wa.hook(SimpleNamespace(headers={"X-Wacli-Signature": f"sha256={sig}"}, body=lambda b=body: _now(b)))
+                finally:
+                    wa.wire_insert = real
+                check("whatsapp (db): a vote goes to the agent that asked the poll, else to the route's",
+                      told == ["cook", WA_ORG["agent"]], told)
                 # the 0-row side of each WHERE: a settled row is never re-refused; a receipt for no row writes nothing
                 i = ins("wa:70707@s.whatsapp.net")
                 await BR["whatsapp"].deliver(await pool.fetchrow("SELECT * FROM messages WHERE id=$1", i))

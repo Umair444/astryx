@@ -6,11 +6,16 @@
   the path  a database provisioned by a CREATEROLE role that is no superuser never got either wall: its FIRST org is
             let in, its second refused for both
   share     an org's role holds at most orgs.ORG_CONNECTIONS, put back on re-apply; the primary's has no limit
+  tree      an org's path runs under its parent's; an unknown parent is refused, having made nothing
+  alone     an org's role is taken out of any other group on re-apply
+  apply     `cog_roles.py apply`, whole: the primary has no limit, the other org its share, the schema's digest is kept
   pool      the pooled role can't log in: nothing mints its ticket yet (plan-12850 turns it on with its first caller)
 Mutants: tests/mutants_org_walls.py. Exit 0 · 1 · 77 (no database, or a fixture admin that isn't a superuser).
 """
+import hashlib
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -20,6 +25,7 @@ from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate("test_org_walls", REPO, deps=("psycopg",), env=False)
 
 import psycopg  # noqa: E402
+from psycopg.conninfo import conninfo_to_dict  # noqa: E402
 
 from tests import _rls_fixture as F  # noqa: E402
 from devtools import cog_roles as cr  # noqa: E402
@@ -104,6 +110,53 @@ def share(c, names):
           got + [lim()] == [registry.ORG_CONNECTIONS, -1, registry.ORG_CONNECTIONS], str(got))
 
 
+def tree(c, names):
+    cr.ensure_tenant(c, "c", parent="a")
+    path = c.execute("SELECT path FROM cog.orgs WHERE key = 'c'").fetchone()[0]
+    try:
+        cr.ensure_org(c, names, "d", parent="nobody")
+        why = "made"
+    except LookupError as e:
+        why = str(e)
+    left = c.execute("SELECT count(*) FROM pg_roles WHERE rolname = %s", (names.org_role("d"),)).fetchone()[0]
+    check("an org sits under its parent; an unknown parent is refused and no role is made",
+          path == "a.c" and "nobody" in why and left == 0, f"path={path} left={left} {why}")
+
+
+def alone(c, names):
+    groups = lambda: {g for (g,) in c.execute(  # noqa: E731
+        "SELECT roleid::regrole::text FROM pg_auth_members WHERE member = %s::regrole", (names.org_role("a"),))}
+    c.execute(f'GRANT "{names.monitor}" TO "{names.org_role("a")}"')
+    before = groups()
+    cr.ensure_org(c, names, "a")
+    check("re-apply takes an org's role out of every group but the orgs'",
+          before == {names.org, names.monitor} and groups() == {names.org}, f"{before} -> {groups()}")
+
+
+def applied():
+    """The command itself, on a database of its own."""
+    names = cr.Names(f"astryx_cr{os.getpid()}_r_")
+    keys = cr._org_keys
+    cr._org_keys = lambda: {"q": {"primary": False}, "p": {"primary": True}}
+    try:
+        with fixture_db() as fx, tempfile.TemporaryDirectory() as d:
+            sup = Path(d) / "super"
+            sup.touch(0o600)
+            sup.write_text(live_dsn())
+            rc = cr.main(["--prefix", names.prefix, "--super-file", str(sup), "apply", "--db", conninfo_to_dict(fx["dsn"])["dbname"]])
+            with psycopg.connect(fx["dsn"]) as c:
+                lims = dict(c.execute("SELECT o.key, r.rolconnlimit FROM cog.orgs o JOIN pg_roles r ON r.rolname = o.role"))
+                sha = c.execute("SELECT sha FROM schema_applied").fetchone()[0]
+        check("apply: the primary has no limit, the other org its share", rc == 0 and lims == {"p": -1, "q": registry.ORG_CONNECTIONS},
+              f"rc={rc} {lims}")
+        check("apply: it keeps the digest of the schema it applied", sha == hashlib.sha256(cr.SCHEMA.read_bytes()).hexdigest(), sha)
+    finally:
+        cr._org_keys = keys
+        with psycopg.connect(live_dsn(), autocommit=True) as adm:
+            left = F.drop_roles(adm, [names.org_role("p"), names.org_role("q"), *reversed(names.all())])
+        check("apply: its roles are gone", not left, str(left))
+
+
 def pool(c, names):
     login = c.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = %s", (names.pool,)).fetchone()[0]
     check("the pooled role can't log in", login is False, str(login))
@@ -114,12 +167,15 @@ def main() -> int:
         with F.provisioned() as (_, c, names, orgs):
             walls(c, names)
             share(c, names)
+            tree(c, names)
+            alone(c, names)
             pool(c, names)
             with orgs["a"].connect(), orgs["b"].connect() as b:
                 n = b.execute("SELECT count(*) FROM pg_stat_activity WHERE datid IS NOT NULL AND usename = %s",
                               (orgs["a"].role,)).fetchone()[0]
             check("a plain role can count another role's sessions (cog_life reads the server's that way)", n >= 1, str(n))
         not_super()
+        applied()
     except FixtureUnavailable as e:
         print(f"NOT SEARCHED: {e}")
         return 77

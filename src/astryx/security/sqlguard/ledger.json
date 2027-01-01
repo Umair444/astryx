@@ -25,9 +25,6 @@
   "bridges/channels.py::Lane.deliver\u001fupdate messages set status=?, delivered_at=now(), delivery=? where id=?": [
    "plugins: channel plugins (inbound only over the plugin's own socket, a plugin never names the sender, core's channel door, replies signed and on the ledger, polls, a moved pin stops delivery)"
   ],
-  "bridges/channels.py::Lane.inbound\u001fselect * from polls where msg_id=?": [
-   "plugins: channel plugins (inbound only over the plugin's own socket, a plugin never names the sender, core's channel door, replies signed and on the ledger, polls, a moved pin stops delivery)"
-  ],
   "bridges/common.py::_role\u001fselect id, thread from messages where id = any(?::bigint[])": [
    "chat: a chat's live progress carries only the work it asked for"
   ],
@@ -78,6 +75,12 @@
    "plan-12849 wall 3: the pooled role reads only its signed ticket's org (none, forged, copied, expired, unknown: nothing); org a can't forge p's",
    "plan-12849: a shared-database org is a role and a row (cog_add_org --shared)"
   ],
+  "devtools/cog_roles.py::cmd_apply\u001finsert into schema_applied (id, sha) values (1, ?) on conflict (id) do update set sha = excluded.sha, applied_at = now()": [
+   "org walls: a second org is refused while a wall between orgs is down; each org has its share of connections; the pool has no login (goal 12849)"
+  ],
+  "devtools/cog_roles.py::cmd_apply\u001fselect distinct a.attrelid::regclass::text from pg_attribute a join pg_class k on k.oid = a.attrelid where a.attname = 'tenant' and not a.attisdropped and k.relkind in ('r', 'p') and k.relnamespace = 'public'::regnamespace": [
+   "org walls: a second org is refused while a wall between orgs is down; each org has its share of connections; the pool has no login (goal 12849)"
+  ],
   "devtools/cog_roles.py::counts\u001f*": [
    "cog-rls slice 3: RLS on (ENABLE+FORCE, tenant policy, default cog.tenant()), security_invoker views, secret per-org NOTIFY tokens, tenant-keyed lock, no cross-org read/write/escape, census"
   ],
@@ -96,6 +99,7 @@
   "devtools/cog_roles.py::ensure_org\u001fselect g.rolname from pg_auth_members m join pg_roles g on g.oid = m.roleid join pg_roles u on u.oid = m.member where u.rolname = ? and g.rolname <> ?": [
    "cog-rls slice 2: roles (schema owner, org group, org_<key>), ownership sweep, org DML only, prefixed shared store + its guard, ear helpers, DSN census, registry role",
    "cog-rls slice 3: RLS on (ENABLE+FORCE, tenant policy, default cog.tenant()), security_invoker views, secret per-org NOTIFY tokens, tenant-keyed lock, no cross-org read/write/escape, census",
+   "org walls: a second org is refused while a wall between orgs is down; each org has its share of connections; the pool has no login (goal 12849)",
    "plan-12849 wall 3: the pooled role reads only its signed ticket's org (none, forged, copied, expired, unknown: nothing); org a can't forge p's",
    "plan-12849: a shared-database org is a role and a row (cog_add_org --shared)"
   ],
@@ -893,7 +897,7 @@
    "UNEXECUTED": 253
   },
   "covering_sha": "9e12b05893173e1b378e8a5cbddd33d095db7e0dbb756448ad99365da3841564",
-  "debt_rows": 475,
+  "debt_rows": 470,
   "env": {
    "ASTRYX_COG_REGISTRY": "ff9cdb4508d76fc2",
    "ASTRYX_FIXTURE_ADMIN_DSN": null,
@@ -4277,12 +4281,6 @@
    "reason": "seed",
    "tk": "sha256t:e09c8bf5594bfce13e9c8854999b104cbbbd199d78a2d7420b8c07b60df9e91f"
   },
-  "bridges/channels.py::Lane.inbound\u001fselect * from polls where msg_id=?": {
-   "debt": "EXECUTED",
-   "fn": "sha256f:7150c0b0fba41cbcbdd15182f7854e780c9ee81e5f3341fb84b9b8f52c2deb6c",
-   "reason": "seed",
-   "tk": "sha256t:1b6c1c33095d4f24af26e1073a3af809c2e22c39fd148c499b26f8995601f4b1"
-  },
   "bridges/common.py::_role\u001fselect id, thread from messages where id = any(?::bigint[])": {
    "debt": "EXECUTED",
    "fn": "sha256f:d68188a91b1e058e80178a9b52d380f6ad1cdfafde08dee40dc4f886eb0a6992",
@@ -4492,18 +4490,6 @@
    "reason": "seed",
    "tk": "sha256t:f90c294876e46b32fdc5455a75756777e18e8297aa884c2a1383b8a39ea24708"
   },
-  "bridges/whatsapp.py::hook\u001fselect agent from polls where msg_id=?": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:b959bb193f5efc88a589da9feeb88b735e53a7e485b03f8720ef209626f2fe7e",
-   "reason": "seed",
-   "tk": "sha256t:0c58cbf16ac1eab30b61558b9fe9bf0c8af78d284d2187c314f10d23eb6aee2f"
-  },
-  "bridges/whatsapp.py::refresh_poll\u001finsert into polls (msg_id, chat, agent, question, options, multi, votes) values (?,?,null,?,?,?,'{}') on conflict (msg_id) do update set question=excluded.question, options=excluded.options, multi=excluded.multi": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:8952d8c30b8e302f92ae64abb58de03d2080e78bd15ccc160608b86201e48ab4",
-   "reason": "seed",
-   "tk": "sha256t:0c5ea99366c26d18ee0d1bab61874a0d1027af520726019ffcee82cfa801dfba"
-  },
   "devtools/branch_check.py::run\u001fselect d.datname from pg_database d join pg_roles r on r.oid = d.datdba where d.datallowconn and r.rolname <> ?": {
    "admitted": "2026-09-30",
    "debt": "UNEXECUTED",
@@ -4552,15 +4538,17 @@
    "tk": "sha256t:dd18ccb711c786dd3a18fcf2b354c015dfa68b3d3204d2be68e4068c068bc5ac"
   },
   "devtools/cog_roles.py::cmd_apply\u001finsert into schema_applied (id, sha) values (1, ?) on conflict (id) do update set sha = excluded.sha, applied_at = now()": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:6e6a51304a0f0e5c0c9cf4d52f6864d295cf4a288bd46e2d51502f2b93b25c65",
-   "reason": "seed",
+   "admitted": "2027-01-01",
+   "debt": "EXECUTED/FIXTURE-DDL",
+   "fn": "sha256f:8607d762bd78aaef847b0a77aa5e5a5e7fa7d45d7a1b09abf4a87426dc7db5da",
+   "reason": "writes the table this command makes itself, so no fixture stamps it: capped at FIXTURE-DDL. test_org_walls runs the whole command and reads the digest back",
    "tk": "sha256t:d45c21e37b5b0bd674d36d369f92b7bb290ffc5eb966de00d9c0c9f6067aa7ae"
   },
   "devtools/cog_roles.py::cmd_apply\u001fselect distinct a.attrelid::regclass::text from pg_attribute a join pg_class k on k.oid = a.attrelid where a.attname = 'tenant' and not a.attisdropped and k.relkind in ('r', 'p') and k.relnamespace = 'public'::regnamespace": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:6e6a51304a0f0e5c0c9cf4d52f6864d295cf4a288bd46e2d51502f2b93b25c65",
-   "reason": "seed",
+   "admitted": "2027-01-01",
+   "debt": "EXECUTED/FIXTURE-DDL",
+   "fn": "sha256f:8607d762bd78aaef847b0a77aa5e5a5e7fa7d45d7a1b09abf4a87426dc7db5da",
+   "reason": "reads only Postgres's own catalog, which no fixture stamps: capped at FIXTURE-DDL. test_org_walls runs the whole command",
    "tk": "sha256t:600c39b9a0357ab5c194395f33c1df28b31653aa195ef48045e4b846f6b4e9f0"
   },
   "devtools/cog_roles.py::cmd_census\u001fselect rolname from pg_roles where rolsuper": {
@@ -4624,22 +4612,11 @@
    "tk": "sha256t:58ed4f64dda3be93101ba6abee3bc4bb1abb58567a9fc2ce146d10f5588fe099"
   },
   "devtools/cog_roles.py::ensure_org\u001fselect g.rolname from pg_auth_members m join pg_roles g on g.oid = m.roleid join pg_roles u on u.oid = m.member where u.rolname = ? and g.rolname <> ?": {
+   "admitted": "2027-01-01",
    "debt": "EXECUTED/FIXTURE-DDL",
-   "fn": "sha256f:7a7147338668c77d1c57eef646f47546168413b5b1dd825d15a567b8dd5cb74e",
-   "reason": "seed",
+   "fn": "sha256f:94e30ca2cd7b1df03b4cf16048c3a1ad1660594c2333057914c02952c2f7f096",
+   "reason": "reads only Postgres's own catalog, which no fixture stamps: capped at FIXTURE-DDL. test_org_walls drives it at 0 and 1 rows (an extra group is taken away on re-apply)",
    "tk": "sha256t:df7f0d9840237a2189eb3adeb17316cc07efaf5f003fe1c874b886a0f9f6dd32"
-  },
-  "devtools/cog_roles.py::ensure_org\u001fselect path from cog.orgs where key = ?": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:7a7147338668c77d1c57eef646f47546168413b5b1dd825d15a567b8dd5cb74e",
-   "reason": "seed",
-   "tk": "sha256t:46313acf020a2bf6206c53921cb6fac65e0d0e5efeacba70979a9bb230f6fbb6"
-  },
-  "devtools/cog_roles.py::ensure_tenant\u001fselect path from cog.orgs where key = ?": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:777be5cd21cd40e3467ee4182f0c639f8ae4a673181da3de4928e3f8fbc00d62",
-   "reason": "seed",
-   "tk": "sha256t:46313acf020a2bf6206c53921cb6fac65e0d0e5efeacba70979a9bb230f6fbb6"
   },
   "devtools/cog_roles.py::provision_cogstore\u001fselect c.oid::regclass::text, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','p','v','m','s') and c.relowner <> ?::regrole and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e') and not (c.relkind = 's' and exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.refclassid = 'pg_class'::regclass and d.deptype in ('a','i')))": {
    "debt": "EXECUTED/FIXTURE-DDL",

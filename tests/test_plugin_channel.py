@@ -310,6 +310,9 @@ try:
         v = await pool.fetchrow("SELECT from_agent, to_agent, body FROM messages WHERE intent = 'poll' AND thread = 'ec:u-ann'")
         arm("a vote comes back to the poll's agent as a poll row", v and v["to_agent"] == "cook" and "Ann → yes" in v["body"],
             dict(v or {}))
+        r = await post({"event": "poll_vote", "sender": {"id": "ann1", "name": "Ann"}, "poll_id": "nobody-asked", "selected": [0]})
+        arm("a vote on a poll nobody recorded is dropped", "dropped" in r.json()
+            and await pool.fetchval("SELECT count(*) FROM messages WHERE intent = 'poll'") == 1, r.text)
         await pool.execute("INSERT INTO limits (entity, calls_day, set_by) VALUES ('agent:cook', 0, 'owner')")
         n0 = len(calls())
         st = await reply("over the limit")

@@ -206,19 +206,24 @@ def refuse_unwalled(conn, key: str) -> None:
                            "(devtools/cog_roles.py apply)")
 
 
+def org_path(conn, key: str, parent: str | None) -> str:
+    """Where `key` sits in the tree of orgs: under `parent` (LookupError when there is no such org), or at the top."""
+    if parent is None:
+        return key
+    row = conn.execute("SELECT path FROM cog.orgs WHERE key = %s", (parent,)).fetchone()
+    if row is None:
+        raise LookupError(f"parent org {parent!r} is not in cog.orgs")
+    return f"{row[0]}.{key}"
+
+
 def ensure_tenant(conn, key: str, parent: str | None = None) -> None:
     """One ROW-ONLY org (the public cog's shape: owner ruling 12-04, an org is a row): its cog.orgs row with no login
     role; its sessions come through the pool with a ticket. Idempotent; its seed rows as ensure_org's. Unwalled as there."""
     _slug(key)
     refuse_unwalled(conn, key)
-    ppath = None
-    if parent is not None:
-        row = conn.execute("SELECT path FROM cog.orgs WHERE key = %s", (parent,)).fetchone()
-        if row is None:
-            raise LookupError(f"parent org {parent!r} is not in cog.orgs")
-        ppath = row[0]
+    path = org_path(conn, key, parent)
     conn.execute("INSERT INTO cog.orgs (key, parent, path, role) VALUES (%s, %s, %s, NULL) ON CONFLICT (key) DO UPDATE "
-                 "SET parent = EXCLUDED.parent, path = EXCLUDED.path", (key, parent, f"{ppath}.{key}" if ppath else key))
+                 "SET parent = EXCLUDED.parent, path = EXCLUDED.path", (key, parent, path))
     if conn.execute("SELECT to_regprocedure('cog.seed(text)')").fetchone()[0]:
         conn.execute("CALL cog.seed(%s)", (key,))
 
@@ -231,6 +236,7 @@ def ensure_org(conn, names: Names, key: str, parent: str | None = None, pw: str 
     `connections` is its share of the server, so one org can't starve the rest (-1: no limit, the primary's). Raises
     Unwalled, having made nothing, when it would be a second org in a database whose walls are down."""
     refuse_unwalled(conn, key)
+    path = org_path(conn, key, parent)
     sql = _sql()
     I = sql.Identifier
     role = names.org_role(key)
@@ -246,15 +252,9 @@ def ensure_org(conn, names: Names, key: str, parent: str | None = None, pw: str 
         conn.execute(sql.SQL("REVOKE {} FROM {}").format(I(other), I(role)))
     if pw is not None:
         password(conn, role, pw)
-    ppath = None
-    if parent is not None:
-        row = conn.execute("SELECT path FROM cog.orgs WHERE key = %s", (parent,)).fetchone()
-        if row is None:
-            raise LookupError(f"parent org {parent!r} is not in cog.orgs")
-        ppath = row[0]
     conn.execute("INSERT INTO cog.orgs (key, parent, path, role) VALUES (%s, %s, %s, %s) ON CONFLICT (key) DO UPDATE "
                  "SET parent = EXCLUDED.parent, path = EXCLUDED.path, role = EXCLUDED.role",
-                 (key, parent, f"{ppath}.{key}" if ppath else key, role))
+                 (key, parent, path, role))
     if conn.execute("SELECT to_regprocedure('cog.seed(text)')").fetchone()[0]:
         conn.execute("CALL cog.seed(%s)", (key,))          # its per-org seed rows (slice 3: they name their org)
     return role
