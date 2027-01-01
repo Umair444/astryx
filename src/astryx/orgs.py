@@ -52,11 +52,12 @@ ROLE = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 NEVER_ORG_DB = ("postgres",)
 SCRATCH_SUFFIX = "_restorecheck"           # restore_verify.sh's scratch is <the org's db>_restorecheck, created and DROPped
 FIXTURE_DB = "astryx_fx_"       # sqlguard.fixture.PREFIX, re-read there by the oracle, never imported here
-# What one org may hold on the database server: its login role's CONNECTION LIMIT (devtools/cog_roles.py), and what must
-# be free there before one more company wakes (cog_life). Its services' pools come to 16 at most (observatory 4, canvas 6,
-# arun's bridge 3, a listener each), each of its 5 agents to 5 (the wire's pool 3, its lock, its listener), and the pulse
-# and hooks open one at a time; an org at rest held 7 (measured 2027-01-01).
-ORG_CONNECTIONS = 60
+# What one org may hold on the database server: its login role's CONNECTION LIMIT (devtools/cog_roles.py), and what is
+# set aside there for every company awake (cog_life). Measured 2027-01-01, every half second for 23 minutes: an org with
+# four agents and more services than a company runs (every chat bridge, the room, the gateway) peaked at 37, usually 30;
+# one at rest at 8. Not measured: five agents all busy. A server with 300 slots holds about six companies awake; its
+# max_connections is what to raise for more.
+ORG_CONNECTIONS = 40
 
 
 UNITS = Path(__file__).resolve().parent / "data" / "org_units.json"
