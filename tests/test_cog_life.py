@@ -276,10 +276,17 @@ async def run(store: str, arun_dsn: str, t: Path):
     mem.update(host=4000, agents=4000)
     check("room in both, no ceiling: it wakes", await life.wake(await db(cog_life.of_key, k3)) == "ok"
           and (await db(cog_life.of_key, k3))["state"] == "running")
-    free = await life.arun.free_connections()
+    free = await life.arun.free_connections([])
     cur = await conn.execute("SELECT current_setting('max_connections')::int")
     check("free_connections: read from the server, under its max", isinstance(free, int) and 0 < free < (await cur.fetchone())[0], free)
-    life.arun.free_connections = lambda: _const(room)
+    real = life.arun.free_connections
+    check("...each awake company's whole share is taken off it, used or not", free - await real([None, None])
+          in range(2 * orgs.ORG_CONNECTIONS - 20, 2 * orgs.ORG_CONNECTIONS + 21), (free, await real([None, None])))
+    me = (await (await conn.execute("SELECT current_user")).fetchone())[0]
+    check("...and what it holds now isn't taken off twice: its own role's sessions are left out",
+          await real([me]) > await real([None]), (await real([me]), await real([None])))
+    asked = []
+    life.arun.free_connections = lambda awake: (asked.append(len(awake)), _const(room))[1]
     room = orgs.ORG_CONNECTIONS - 1
     await conn.execute("UPDATE org_life SET state = 'paused' WHERE key = %s", (k3,))
     check("the database server can't hold one org's connections: 'full'",
@@ -287,10 +294,17 @@ async def run(store: str, arun_dsn: str, t: Path):
     room = orgs.ORG_CONNECTIONS * 2
     check("...and with its share free it wakes", await life.wake(await db(cog_life.of_key, k3)) == "ok")
     check("capacity: the connections are the tightest, so 2 more", (await life.capacity())["more"] == 2, await life.capacity())
+    n = len(await db(cog_life.awake_keys))
+    asked.clear()
+    life.busy.add("u9-being")
+    await life.free()
+    await life.free(but="u9-being")
+    life.busy.discard("u9-being")
+    check("one being woken now has its share already, except when it is the one asking", asked == [n + 1, n], (n, asked))
     room = 100_000
     gone = cog_life.Arun("host=127.0.0.1 port=1 dbname=x user=x connect_timeout=2")
     check("a server that takes no connection has no room (0); none configured is no limit (None)",
-          await gone.free_connections() == 0 and await cog_life.Arun("").free_connections() is None)
+          await gone.free_connections([]) == 0 and await cog_life.Arun("").free_connections([]) is None)
     cap = await life.capacity()
     check("capacity: about min(4000//900, 4000//600) = 4 more", cap["more"] == 4 and cap["fits"] is True, cap)
     mem.update(host=100, agents=100)

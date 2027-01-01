@@ -411,6 +411,7 @@ async def hook(request: Request):
 
     if m.get("FromMe"):
         return {"ok": True}                       # our own sends echo back; drop
+    progress.heard(chat)
 
     text = (m.get("Text") or "").strip()
     # A MENTION-ONLY surface (rule "wake": "tagged"; owner 15092: a busy team group must not burn an agent's tokens on

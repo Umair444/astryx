@@ -11,6 +11,7 @@ the agent (owner 11-18, homes/seed/progress-requests/DESIGN.md):
   open(agent, chat, thread)   a person's ask on a route that shows steps. A follow-up in the same chat while its job
                               is live joins it (no "finished", no new bubble). When another chat's job of the agent is
                               live, the new one says at once that it is queued (the agent may be inside a long tool)
+  heard(chat)                 a person wrote in the chat, to this agent or not: its bubbles are no longer the newest words
   on_step(ev)                 a step for THIS chat's request (common.scoped_line's scope) updates its line; a step for
                               another chat's request says only that this one waits, is acked, or shares the agent
                               (no content), and only until the chat has been answered (after a reply, filler is
@@ -81,14 +82,19 @@ class Progress:
         key, now = (agent, chat), time.time()
         old = self.jobs.get(key)
         if old and now - old["last"] <= self.timeout:
-            old["under"] = True                          # a follow-up in a live conversation: the same job, and its
-            return                                       # bubble is no longer the chat's last word
+            return                                       # a follow-up in a live conversation: the same job
         job = self.jobs[key] = self._new(agent, chat, thread)
         self.closed.pop(key, None)
         if old and old["ph"] is not None:                # an idle job's bubble is finished, not lost
             asyncio.get_event_loop().create_task(self._end(old))
         if any(j is not job and j["sent"] and now - j["last"] < QUEUE_HINT for j in self.of(agent)):
             self._show(job, QUEUED, count=False)         # the agent is mid-way through another chat's request
+
+    def heard(self, chat: str) -> None:
+        """Somebody's words landed in `chat`, whoever they were for: no bubble there is its last word any more."""
+        for (_a, c), job in self.jobs.items():
+            if c == chat:
+                job["under"] = True
 
     def of(self, agent: str) -> list[dict]:
         return [j for (a, _c), j in list(self.jobs.items()) if a == agent]
@@ -194,8 +200,11 @@ class Progress:
 
     async def take(self, agent: str, chat: str, keep: bool):
         """A reply to `chat` is being delivered: the bubble to edit it into, or None, and it goes as a message of its own
-        (the module's words say when)."""
+        (the module's words say when). Either way the chat has new words under every other agent's bubble."""
         job = self.jobs.get((agent, chat))
+        for (who, c), other in self.jobs.items():
+            if c == chat and who != agent:
+                other["under"] = True
         if not job:
             return None
         await self._settled(job)

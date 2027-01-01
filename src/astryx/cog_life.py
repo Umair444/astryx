@@ -175,21 +175,23 @@ class Arun:
         i, c, o = (int(x) for x in r[0])
         return i + c // 10 + o
 
-    async def free_connections(self) -> int | None:
-        """What this database server will still accept (it holds the orgs' databases too); None with no server configured.
-        pg_stat_database counts every role's sessions, and any role may read it. A server that takes no connection has no
-        room: 0, never "can't tell"."""
+    async def free_connections(self, awake: list[str | None]) -> int | None:
+        """What this database server (the orgs' databases are on it too) has left to promise: its slots, less what anyone
+        else holds now, less a whole share (orgs.ORG_CONNECTIONS) for every company in `awake`, which at rest holds a
+        few and may grow to all of it. `awake` is their login roles; one without a role counts twice, the careful way.
+        None with no server configured. A server that takes no connection has no room: 0, never "can't tell"."""
         import psycopg
         if not self.dsn:
             return None
         try:
-            return int((await self.q(
-                "SELECT (SELECT sum(setting::int) FILTER (WHERE name = 'max_connections')"
-                " - sum(setting::int) FILTER (WHERE name <> 'max_connections') FROM pg_settings WHERE name IN"
-                " ('max_connections', 'superuser_reserved_connections', 'reserved_connections'))"
-                " - (SELECT sum(numbackends) FROM pg_stat_database)"))[0][0])
+            left = (await self.q(
+                "SELECT (SELECT sum(CASE name WHEN 'max_connections' THEN setting::int ELSE -setting::int END)"
+                " FROM pg_settings WHERE name IN ('max_connections', 'superuser_reserved_connections', 'reserved_connections'))"
+                " - (SELECT count(*) FROM pg_stat_activity WHERE datid IS NOT NULL AND usename <> ALL(%s::text[]))",
+                [r for r in awake if r]))[0][0]
         except psycopg.OperationalError:
             return 0
+        return int(left) - len(awake) * orgs.ORG_CONNECTIONS
 
     async def turning(self, key: str) -> bool:
         """An agent of it is mid-turn now (a lease still held)."""
@@ -237,9 +239,9 @@ async def seen(conn, key: str) -> None:
     await conn.execute("UPDATE org_life SET last_seen = now() WHERE key = %s", (key,))
 
 
-async def awake_count(conn) -> int:
-    cur = await conn.execute("SELECT count(*) FROM org_life WHERE state IN ('creating', 'running')")
-    return (await cur.fetchone())[0]
+async def awake_keys(conn) -> set[str]:
+    cur = await conn.execute("SELECT key FROM org_life WHERE state IN ('creating', 'running')")
+    return {r[0] for r in await cur.fetchall()}
 
 
 async def own_login(conn, key: str, settings) -> str | None:
@@ -284,9 +286,12 @@ class Life:
         memory cap (None when its unit has none or it can't be read). Read fresh each time: agents rest when idle."""
         return read_memory(self.st.get("ASTRYX_PLAYGROUND_RESERVE_MB"))
 
-    async def free(self) -> dict:
-        """What the server has left for companies: memory() and the database server's free `connections`."""
-        return {**self.memory(), "connections": await self.arun.free_connections()}
+    async def free(self, but: str = "") -> dict:
+        """What the server has left for companies: memory(), and the database server's `connections` nobody was promised.
+        One being woken now (`busy`) has its share already; `but` is the one this is asked for."""
+        reg = _registry().get("orgs", {})
+        awake = (await self.db(awake_keys) | self.busy) - {but}
+        return {**self.memory(), "connections": await self.arun.free_connections([(reg.get(k) or {}).get("role") for k in awake])}
 
     def more(self, free: dict) -> int | None:
         """How many more companies `free` holds: each needs COMPANY_MB of the host, AGENT_MB under arun's cap (one warm
@@ -296,12 +301,12 @@ class Life:
         holds = [free[k] // n for k, n in need.items() if free.get(k) is not None]
         return max(0, min(holds)) if holds else None
 
-    async def fits(self) -> bool:
-        return self.more(await self.free()) != 0
+    async def fits(self, but: str = "") -> bool:
+        return self.more(await self.free(but)) != 0
 
     async def _room_now(self) -> bool:
         ceiling = self.st.get("ASTRYX_PLAYGROUND_MAX_AWAKE")
-        if ceiling and await self.db(awake_count) >= ceiling:
+        if ceiling and len(await self.db(awake_keys)) >= ceiling:
             return False
         return await self.fits()
 
@@ -343,7 +348,7 @@ class Life:
                     mfile = f.name
                 os.chmod(mfile, 0o644)
             model = str(self.st.get("ASTRYX_DEFAULT_MODEL") or "")
-            full = not await self.fits()          # a new company needs the room a woken one does (no reap here:
+            full = not await self.fits(key)       # a new company needs the room a woken one does (no reap here:
                                                   # building one never pauses another; the minute's tick reaps)
             await tool("create", key, email, str(BUDGET), oname, mfile or "", model,
                        keep_of(self.st.get("ASTRYX_AGENT_SLEEP_MIN")), stdin=token)

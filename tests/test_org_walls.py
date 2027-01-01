@@ -108,10 +108,14 @@ def pool(c, names):
 
 def main() -> int:
     try:
-        with F.provisioned() as (_, c, names, _orgs):
+        with F.provisioned() as (_, c, names, orgs):
             walls(c, names)
             share(c, names)
             pool(c, names)
+            with orgs["a"].connect(), orgs["b"].connect() as b:
+                n = b.execute("SELECT count(*) FROM pg_stat_activity WHERE datid IS NOT NULL AND usename = %s",
+                              (orgs["a"].role,)).fetchone()[0]
+            check("a plain role can count another role's sessions (cog_life reads the server's that way)", n >= 1, str(n))
         not_super()
     except FixtureUnavailable as e:
         print(f"NOT SEARCHED: {e}")

@@ -28,6 +28,10 @@ MUTANTS = {
         (ROLES, 'f"NOLOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"),\n}', 'f"LOGIN {_NOT} NOCREATEDB NOCREATEROLE NOBYPASSRLS"),\n}'),
     "C1 waking a company ignores the connections":
         (LIFE, ',\n                "connections": orgs.ORG_CONNECTIONS}', "}", LIFE_ORACLE),
+    "C3 a company at rest counts as what it holds, not its share":
+        (LIFE, " - len(awake) * orgs.ORG_CONNECTIONS", "", LIFE_ORACLE),
+    "C4 two woken at once each see the other's share as free":
+        (LIFE, "(await self.db(awake_keys) | self.busy)", "await self.db(awake_keys)", LIFE_ORACLE),
     "C2 a server too full to ask reads as no limit":
         (LIFE, "            return 0\n", "            return None\n", LIFE_ORACLE),
 }

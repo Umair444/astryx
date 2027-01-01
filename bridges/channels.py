@@ -187,6 +187,8 @@ class Lane:
             return {"ok": True}
         route = self.book.routes().chat(ev["chat"])
         who = await identity_of(pool, self.name, ev["uid"], fb, route) if route else ""
+        if ev["event"] == "message" and self.progress is not None:
+            self.progress.heard(ev["chat"])
         d = C.ingress(ev, self.ch, route, who)
         if d["do"] == "drop":
             return {"ok": True, "dropped": d["why"]}

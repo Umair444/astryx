@@ -205,11 +205,16 @@ async def main():
         and await W.take("db", "w1", keep=True) == mine and acts == [], (mine, acts))
     await step(44, "db", "Bash: more", 1, prog=W)
     mine, acts[:] = W.jobs[("db", "w1")]["ph"], []
-    W.open("db", "w1", "t1")
+    W.heard("w9")
+    arm("P3 ...words in another chat change nothing", not W.jobs[("db", "w1")]["under"])
+    W.heard("w1")
     arm("P3 ...but not one the person has written under: that is finished, and the reply comes below their words",
         await W.take("db", "w1", keep=True) is None and [a[:3] for a in acts] == [("finish", "w1", mine)], acts)
     await step(45, "db", "Bash: more still", 1, prog=W)
     arm("P3 ...and the next bubble, under their words, is the newest again", await W.take("db", "w1", keep=True) is not None)
+    await step(47, "db", "Bash: one of a team", 1, prog=W)
+    await W.take("mate", "w1", keep=True)
+    arm("P3 ...another agent's reply in the chat is new words under this one's bubble too", W.jobs[("db", "w1")]["under"])
     await step(46, "db", "Bash: and more", 1, prog=W)
     W.jobs[("db", "w1")]["posted"] -= 900
     arm("P10 a reply never tries to edit an aged bubble (it goes as a message of its own)",
