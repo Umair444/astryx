@@ -6,6 +6,9 @@
   POST /api/plugins/{id}/enable             {on}: a container plugin moves between review (no network) and its network
   POST /api/plugins/install                 {git, commit} | {path}: fetched, judged by decide.plan, installed OFF
   POST /api/plugins/{id}/sign-in            {start}: where a `login: qr` plugin's sign-in stands, and its code to scan
+  POST /api/plugins/{id}/login              {key}: a pasted key; an empty one signs out, whichever way it signed in
+  POST /api/plugins/{id}/oauth/start        {origin}: a `login: oauth` plugin's own sign-in page, to open
+  POST /api/plugins/{id}/oauth/finish       {landed}: the address the browser came back to; the one place a code is used
   GET  /api/plugins/cards/{key}             a card's page, framed (card.framed), only while the plugin still serves the
                                             SAME bytes under the SAME pin it was drawn with; the owner only, for now
   POST /api/plugins/cards/{key}/call        {name, arguments}: a card page's own tools/call, as the VIEWER (§8b step 6)
@@ -25,7 +28,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from astryx.plugins import decide as D, gateway as G, manifest as M, runtime, store  # noqa: E402
+from astryx.plugins import decide as D, gateway as G, login, manifest as M, runtime, store  # noqa: E402
 
 router = APIRouter()
 _owner = _signed = _pool = None
@@ -56,10 +59,12 @@ async def _listed(entry: dict) -> tuple[list[dict], str]:
     """(what its server lists now, the pin of that and of its card pages: gateway.pin_now, the one pin). Refused (an
     HTTPException saying why) when the owner can't decide on it: no answer, a card that can't be read, a promise unkept."""
     try:
-        async with G.session(G.transport(entry, runtime.sock_of(entry))) as s:
+        async with G.signed(entry, G.transport(entry, runtime.sock_of(entry))) as s:
             offered = await s.list_tools()
             tools = G._tools(offered)
             unkept, pin = M.unkept(entry["manifest"], (t.name for t in offered.tools)), (await G.pin_now(s, tools))[0]
+    except login.Refused as x:
+        raise HTTPException(409, str(x)) from None
     except G.PinUnreadable as x:
         raise HTTPException(502, f"its card page can't be read as it must be: {x}") from None
     except Exception as x:  # noqa: BLE001 — the page says it couldn't ask, never guesses
@@ -94,9 +99,10 @@ async def plugins(request: Request):
         out.append({"id": e["id"], "name": m.get("name"), "version": e.get("version"), "enabled": bool(e.get("enabled")),
                     "runtime": M.runtime(m), "channel": M.is_channel(m), "home": store.home() == e["id"],
                     "accepted": bool(acc.get("pin")), "classes": acc.get("classes") or {},
-                    "login": (m.get("login") or {}).get("kind", "none"), "signed_in": bool(store.login_of(e["id"])),
+                    "login": (m.get("login") or {}).get("kind", "none"), "signed_in": login.signed_in(e["id"], G.transport(e)["url"]),
+                    "signing_in": login.signing_in(e["id"]),
                     "light": D.light(lights.get(e["id"], [])), "notice": m.get("notice", "")})
-    return {"plugins": out}
+    return {"plugins": out, "domains_as_of": login.SUFFIXES_OF}
 
 
 @router.get("/api/plugins/{pid}/review")
@@ -263,7 +269,7 @@ async def _card_call(c, row, viewer: str, name: str, arguments: dict):
     if e is None or not e.get("enabled") or acc.get("pin") != row["pin"]:
         return _err("its plugin is off, or its tools changed since this card was drawn", 409)
     try:
-        async with G.session(G.transport(e, runtime.sock_of(e))) as s:
+        async with G.signed(e, G.transport(e, runtime.sock_of(e))) as s:
             listed = G._tools(await s.list_tools())
     except Exception as x:  # noqa: BLE001
         return _err(f"its plugin didn't answer ({type(x).__name__})", 502)
@@ -319,7 +325,7 @@ async def _card_open(row) -> dict | JSONResponse:
     if e is None or not e.get("enabled") or (e.get("accepted") or {}).get("pin") != row["pin"]:
         return _err("its plugin is off, or its tools changed since this card was drawn", 409)
     try:
-        async with G.session(G.transport(e, runtime.sock_of(e))) as s:
+        async with G.signed(e, G.transport(e, runtime.sock_of(e))) as s:
             pin, pages = await G.pin_now(s, G._tools(await s.list_tools()))
     except Exception as x:  # noqa: BLE001
         return _err(f"its plugin didn't answer ({type(x).__name__})", 502)
@@ -489,7 +495,7 @@ class Login(BaseModel):
 async def set_login(request: Request, pid: str, body: Login):
     """The owner pastes the org's key at this publisher (login kind "key"). It is kept in the plugin's 0600 secrets file,
     never shown back, sent only to the manifest's declared hosts (or the plugin's own socket), never on a person's call.
-    An empty key forgets it."""
+    An empty key forgets it, or ends a sign-in."""
     if (d := _deny_decide(request)):
         return d
     e = store.get(pid)
@@ -498,8 +504,74 @@ async def set_login(request: Request, pid: str, body: Login):
     key = body.key.strip()
     if key and (len(key) > 4096 or any(c.isspace() for c in key)):
         return _err("a key is one line, with no spaces")
-    store.set_login(pid, key)
+    if key:
+        login.paste(pid, G.transport(e)["url"], key)
+    else:
+        await login.sign_out(pid)
     return {"ok": True, "login": bool(key)}
+
+
+class Begin(BaseModel):
+    origin: str
+
+
+class Landed(BaseModel):
+    landed: str
+
+
+def _return_to(origin: str, pid: str) -> str:
+    """Where the publisher sends the owner back: this org's own page, naming the plugin. That page is the address the org
+    declares (ASTRYX_FRONT_URL, its /o/<org> included, as a card's link uses it); `origin`, the page's word, has to be its
+    site. With none declared, this machine, and the org is the registry's name for this home, never a header's or a cookie's."""
+    import re
+    from urllib.parse import urlsplit
+    from astryx import config, orgs, paths
+    home = paths.estate(__file__)
+    org = orgs.org_of(home)
+    room = f"/o/{org}" if org else ""
+    front = (config.read_env(home / ".env").get("ASTRYX_FRONT_URL") or "").rstrip("/")
+    if front:
+        at = urlsplit(front)
+        site = f"{at.scheme}://{at.netloc}".lower()                # as a browser says it
+        if room and at.path != room:
+            raise login.Refused(f"ASTRYX_FRONT_URL isn't this org's page: it should end in {room}")
+        if origin != site:
+            raise login.Refused(f"open this page at {front} to sign in")
+        return f"{site}{at.path}/?plugin_signin={pid}"
+    if not re.fullmatch(r"http://(localhost|127\.0\.0\.1)(:[0-9]{1,5})?", origin):
+        raise login.Refused("a publisher can't send you back to this address: set ASTRYX_FRONT_URL to the page's https address")
+    return f"{origin}{room}/?plugin_signin={pid}"
+
+
+def _oauth(pid: str) -> dict:
+    e = store.get(pid)
+    if e is None or (M.normalize(e["manifest"]).get("login") or {}).get("kind") != "oauth":
+        raise login.Refused("no such plugin, or it doesn't sign in this way")
+    return e
+
+
+@router.post("/api/plugins/{pid}/oauth/start")
+async def oauth_start(request: Request, pid: str, body: Begin):
+    if (d := _deny_decide(request)):
+        return d
+    try:
+        e = _oauth(pid)
+        page = await login.start(pid, G.transport(e)["url"], _return_to(body.origin, pid),
+                                 M.normalize(e["manifest"])["login"].get("scopes"))
+    except login.Refused as x:
+        return _err(str(x), 409)
+    return JSONResponse({"page": page}, headers={"cache-control": "no-store"})
+
+
+@router.post("/api/plugins/{pid}/oauth/finish")
+async def oauth_finish(request: Request, pid: str, body: Landed):
+    if (d := _deny_decide(request)):
+        return d
+    try:
+        await login.finish(pid, G.transport(_oauth(pid))["url"], body.landed)
+    except login.Refused as x:
+        return _err(str(x), 409)
+    return {"ok": True}
 
 
 class SignIn(BaseModel):

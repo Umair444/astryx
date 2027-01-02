@@ -191,7 +191,7 @@ async def main(dsn: str, sock: str, log: Path):
 
     print("G5 SECRET")
     arm("the org's secret is cut from what comes back",
-        G._strip({"content": [{"type": "text", "text": "token sk-live-123 ok"}]}, "sk-live-123")
+        G._strip({"content": [{"type": "text", "text": "token sk-live-123 ok"}]}, ["sk-live-123"])
         == {"content": [{"type": "text", "text": "token [secret] ok"}]})
     arm("W3: the secret never goes over plain http", bool(G.may_carry_secret({"url": "http://shop.pk/mcp", "hosts": ["shop.pk"]})))
     arm("W3: nor over https to an undeclared host", bool(G.may_carry_secret({"url": "https://evil.pk/mcp", "hosts": ["shop.pk"]})))

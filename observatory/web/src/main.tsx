@@ -10,6 +10,7 @@ import {
 import '@mantine/core/styles.css'
 import '@fontsource-variable/inter'
 import './index.css'
+import './signInReturn'      // before App: it clears a sign-in's code from the address
 import App from './App'
 import { ThemeProvider, useTheme } from './theme'
 

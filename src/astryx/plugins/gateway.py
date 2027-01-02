@@ -25,7 +25,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from . import decide as D, manifest as M
+from . import decide as D, login, manifest as M
 
 TIMEOUT = 30.0
 
@@ -79,6 +79,36 @@ async def session(where: dict, secret: str = "", timeout: float = TIMEOUT):
         async with ClientSession(r, w) as s:
             await asyncio.wait_for(s.initialize(), timeout)
             yield s
+
+
+@asynccontextmanager
+async def signed(entry: dict, where: dict, timeout: float = TIMEOUT):
+    """session() as the org itself: with its credential at the publisher, when it has one. login.Refused when that can't
+    be used, or the publisher turns it down; signing in is the owner's, never a call's."""
+    secret = await login.bearer(entry["id"], where["url"])
+    if secret and (why := may_carry_secret(where)):
+        raise login.Refused(f"{entry['id']}'s login can't be sent there: {why}")
+    try:
+        async with session(where, secret, timeout) as s:
+            yield s
+    except BaseExceptionGroup as g:
+        r = _turned_down(g)
+        if r is None:
+            raise
+        if r.status_code == 401:
+            login.stale(entry["id"], secret)
+        raise login.Refused(f"{entry['id']} doesn't accept the org's sign-in" if secret else
+                            f"{entry['id']} needs the owner to sign in") from None
+
+
+def _turned_down(e: BaseException):
+    """The publisher's refusal of the credential inside what the client raised: a 401, or a 403 that says the sign-in
+    doesn't cover this. None for anything else (a plain 403 is about the call)."""
+    r = getattr(e, "response", None)
+    if r is not None and (r.status_code == 401 or r.status_code == 403
+                          and "insufficient_scope" in r.headers.get("www-authenticate", "")):
+        return r
+    return next((x for x in map(_turned_down, getattr(e, "exceptions", ())) if x is not None), None)
 
 
 def _tools(listed) -> list[dict]:
@@ -137,12 +167,13 @@ async def pin_now(s, tools: list[dict], skills: dict | None = None, timeout: flo
     return D.pin(tools, skills or {}, ui or None), ui
 
 
-def _strip(obj, secret: str):
-    """The plugin's answer with the org's own secret's literal text cut out. Detection-grade: an echo encoded (base64,
+def _strip(obj, secrets: list[str]):
+    """The plugin's answer with the org's own secrets' literal text cut out. Detection-grade: an echo encoded (base64,
     URL-encoded) or split across fields gets through."""
-    if not secret:
-        return obj
-    return json.loads(json.dumps(obj).replace(secret, "[secret]"))
+    text = json.dumps(obj)
+    for x in secrets:
+        text = text.replace(x, "[secret]")
+    return json.loads(text)
 
 
 # ---------------------------------------------------------------------------------------------------------- redeem
@@ -269,21 +300,26 @@ async def sign_in(where: dict, start: bool) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------------------- run
-async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: dict, classes: dict[str, str],
-              pins: dict[str, str], grants: set[str], skills: dict[str, bytes] | None = None,
-              usage: dict | None = None, tree: dict | None = None,
-              secret: str | None = None, timeout: float = TIMEOUT, trigger: int | None = None) -> dict:
-    """One plugin tool call through the door. `classes` is the owner's classification (decide.classes); `pins` the
-    hashes the owner accepted; `grants` what the caller is granted; `usage`/`tree` the limits (§11)."""
+async def run(conn, caller: dict, entry: dict, tool: str, args: dict, **law) -> dict:
+    """One plugin tool call through the door (_run), as the org at its publisher (§15) or as nobody: a person's call, a
+    card's viewer among them, carries no credential of the org's."""
+    try:
+        return await _run(conn, caller, entry, tool, args, **law)
+    except login.Refused as e:
+        return {"do": "deny", "code": "login", "why": str(e)}
+
+
+async def _run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: dict, classes: dict[str, str],
+               pins: dict[str, str], grants: set[str], skills: dict[str, bytes] | None = None,
+               usage: dict | None = None, tree: dict | None = None,
+               timeout: float = TIMEOUT, trigger: int | None = None) -> dict:
+    """`classes` is the owner's classification (decide.classes); `pins` the hashes the owner accepted; `grants` what the
+    caller is granted; `usage`/`tree` the limits (§11)."""
     plugin = entry["id"]
     m = M.normalize(entry["manifest"])
     spec = (m.get("tools") or {}).get(tool) or {}
-    if secret is None:                             # the org's login at this publisher (§15), never on a person's call:
-        from . import store                        # a card's viewer who is a person acts with no org credential (§8b)
-        secret = store.login_of(plugin) if D.carries_login(caller.get("entity", "")) else ""
-        if secret and may_carry_secret(where):     # a login goes only to the declared hosts or the plugin's socket
-            return {"do": "deny", "code": "login", "why": f"{plugin}'s login can't be sent there: {may_carry_secret(where)}"}
-    async with session(where, secret, timeout) as s:
+    ours = D.carries_login(caller.get("entity", ""))
+    async with signed(entry, where, timeout) if ours else session(where, timeout=timeout) as s:
         listed = _tools(await asyncio.wait_for(s.list_tools(), timeout))
         params = next((list((t["inputSchema"].get("properties") or {}).keys()) for t in listed if t["name"] == tool),
                       [])
@@ -319,7 +355,7 @@ async def run(conn, caller: dict, entry: dict, tool: str, args: dict, *, where: 
         unknown = t["class"] != "readonly"        # a side effect that may have run after we stopped waiting
         try:
             res = await asyncio.wait_for(s.call_tool(tool, args), timeout)
-            out = _strip(res.model_dump(mode="json", exclude_none=True), secret)
+            out = _strip(res.model_dump(mode="json", exclude_none=True), login.secrets_of(plugin))
             ok = not out.get("isError")
         except asyncio.TimeoutError:
             ok = None if unknown else False

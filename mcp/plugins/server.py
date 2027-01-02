@@ -47,7 +47,7 @@ def reachable() -> list[dict]:
 
 
 async def _listed(e: dict) -> tuple[list[dict], str]:
-    async with G.session(G.transport(e, runtime.sock_of(e))) as s:
+    async with G.signed(e, G.transport(e, runtime.sock_of(e))) as s:
         tools = G._tools(await s.list_tools())
         return tools, (await G.pin_now(s, tools))[0]     # the one pin, card pages included
 

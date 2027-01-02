@@ -11,6 +11,9 @@
   P5 SIGN IN   a `login: qr` plugin says where its sign-in stands: the signed owner only, only while it is on; the code
                is drawn so a phone reads it and is stored nowhere; a plugin that is down never reads as unlinked; no
                agent can call it
+  P6 PUBLISHER a `login: oauth` plugin: only the signed owner begins or finishes; they are sent back to this org's own page
+               (the registry's name for it, no header's), at the declared front or, with none declared, this machine; a
+               refusal is said in its words; signing out is the owner's; no answer carries a token
 Exit 0 · 1 · 77 (no fixture database: P2-P4 are not run)."""
 import asyncio
 import json
@@ -248,6 +251,66 @@ try:
             phone.wait()
         psock.unlink(missing_ok=True)
         arm("the plugin is down: unreachable, never unlinked", (await ask()).json()["state"] == "unreachable")
+        print("P6 PUBLISHER")
+        from astryx import config, orgs
+        login, url = API.login, "https://mcp.shop.example/mcp"
+        store.install({"schema": 2, "id": "pub", "name": "Pub", "version": "1.0.0", "publisher": "t", "description": "x",
+                       "mcp": {"url": url}, "hosts": ["mcp.shop.example"], "login": {"kind": "oauth", "scopes": ["read"]},
+                       "tools": {"hello": {"readonly": True}}}, base=base)
+        begun, front, room = [], {}, [None]
+
+        async def begin(pid, at, redirect, scopes):
+            begun.append((pid, at, redirect, scopes))
+            return "https://auth.shop.example/authorize?x=1"
+        real = login.start, config.read_env, orgs.org_of
+        login.start, config.read_env, orgs.org_of = begin, lambda *a, **k: front, lambda *a, **k: room[0]
+        start = lambda origin, role="owner", pid="pub": c.post(f"/api/plugins/{pid}/oauth/start", json={"origin": origin}, headers=H(role))  # noqa: E731
+        land = lambda role="owner", pid="pub": c.post(f"/api/plugins/{pid}/oauth/finish", json={"landed": "http://127.0.0.1:8090/?plugin_signin=pub&code=c&state=s"}, headers=H(role))  # noqa: E731
+        here = "http://127.0.0.1:8090"
+        arm("the machine key and a member neither begin nor finish", [(await f).status_code for f in (
+            start(here, "key"), start(here, "member"), land("key"), land("member"))] == [403] * 4 and not begun)
+        r = await start(here)
+        arm("the owner is given the publisher's page, uncached", r.json() == {"page": "https://auth.shop.example/authorize?x=1"}
+            and r.headers["cache-control"] == "no-store" and begun == [("pub", url, f"{here}/?plugin_signin=pub", ["read"])], (r.text, begun))
+        room[0] = "acme"
+        r = await c.post("/api/plugins/pub/oauth/start", json={"origin": here}, headers={**H("owner"), "x-astryx-org": "other",
+                                                                                         "x-forwarded-prefix": "/o/other"})
+        arm("in a cog: back to this org's own page, whatever a header says", begun[-1][2] == f"{here}/o/acme/?plugin_signin=pub", begun[-1])
+        n = len(begun)
+        codes = [(await start(o)).status_code for o in ("http://evil.example", "https://evil.example", "http://127.0.0.1.evil.example",
+                                                        "http://127.0.0.1:8090/x", "http://192.168.1.5:8090", "")]
+        arm("no front declared: this machine only", codes == [409] * 6 and len(begun) == n, codes)
+        front["ASTRYX_FRONT_URL"] = "https://Org.example/o/acme/"
+        ok, no = await start("https://org.example"), await start(here)
+        arm("a page declared: back to that very address, its org's path included; never to this machine", ok.status_code == 200
+            and begun[-1][2] == "https://org.example/o/acme/?plugin_signin=pub" and no.status_code == 409
+            and "https://Org.example" in no.json()["error"] and len(begun) == n + 1, (ok.text, no.text, begun[-1]))
+        why = []
+        for other in ("https://org.example/o/other", "https://org.example"):
+            front["ASTRYX_FRONT_URL"] = other
+            why.append((await start("https://org.example")).json().get("error", ""))
+        arm("another org's page declared, or the whole site's: refused here, before the publisher hears of it",
+            all("/o/acme" in w for w in why) and len(begun) == n + 1, why)
+        room[0] = None
+        ok = await start("https://org.example")
+        arm("one org on its own: its page as declared", begun[-1][2] == "https://org.example/?plugin_signin=pub", (ok.text, begun[-1]))
+        arm("a plugin that signs in another way has none of this", (await start("https://org.example", pid="phone")).status_code == 409)
+        login.start, config.read_env, orgs.org_of = real
+        r = await land()
+        arm("nothing waiting: refused in a line", r.status_code == 409 and "press Sign in again" in r.json()["error"], r.text)
+        mine = lambda rows: next(p for p in rows if p["id"] == "pub")  # noqa: E731
+        os.environ["ASTRYX_PLUGINS_DIR"] = str(base)
+        store.seal("pub", lambda s: s.update(signing_in={"issuer": "https://auth.shop.example", "until": time.time() + 60},
+                                             login={"url": url, "access": "access-live", "refresh": "refresh-live", "client": {}}), base)
+        r = await c.get("/api/plugins", headers=H("owner"))
+        p = mine(r.json()["plugins"])
+        arm("the page says signed in, where a sign-in waits, and the suffix list's date; no token", p["signed_in"] is True
+            and p["signing_in"] == "auth.shop.example" and r.json()["domains_as_of"].isdigit() and "-live" not in r.text, p)
+        no = await c.post("/api/plugins/pub/login", json={"key": ""}, headers=H("key"))
+        out = await c.post("/api/plugins/pub/login", json={"key": ""}, headers=H("owner"))
+        p = mine((await c.get("/api/plugins", headers=H("owner"))).json()["plugins"])
+        arm("signing out is the owner's, and forgets a waiting one too", no.status_code == 403 and out.status_code == 200
+            and not p["signed_in"] and not p["signing_in"], (no.status_code, out.text, p))
         await c.aclose()
         await pool.close()
 

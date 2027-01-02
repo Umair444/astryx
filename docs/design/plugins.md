@@ -99,7 +99,7 @@ plugin.
   "senses":   [ { "name": "rider_near", "tool": "rider_near" } ],
   "skills":   [ "skills/ordering.md" ],
 
-  "login":    { "kind": "oauth", "authorize": "https://foodpanda.pk/oauth/authorize", "token": "https://foodpanda.pk/oauth/token", "scopes": ["orders"] },
+  "login":    { "kind": "oauth", "scopes": ["orders"] },
   "settings": [ { "key": "city", "type": "string", "label": "City", "required": true } ],
   "hosts":    [ "mcp.foodpanda.pk", "foodpanda.pk" ]
 }
@@ -659,18 +659,22 @@ Each step lands with its tests and keeps the swap rule. Nothing lands on main be
 
 ## 15. Open
 
-- **Login (org → publisher credential), so hosted effects are real.** Built for kind `key` (12-13): the owner pastes
-  the org's key on the Plugins page (`POST /api/plugins/{id}/login`, signed owner); it lives in the plugin's 0600
-  secrets file, is never shown back, and `G.run` attaches it as a bearer only where `may_carry_secret` allows (the
-  plugin's own socket, or https to a declared host; anything else is refused before connecting, and `session` refuses
-  again), and only on a call by the org itself: `decide.carries_login` is an ALLOWLIST (`agent:*`, `owner`,
-  `core:channel`, a card viewed by the owner or a member); a person, a guest, a peer, any kind added later carries
-  nothing (abstractor-1 L1). OAuth (the owner signs in at the publisher) is still open. Before 12-13: no org
-  credential reached any plugin. A hosted publisher therefore can't
-  tell which org, or which of its own accounts, is calling: every hosted effect plugin is anonymous, or authenticates
-  by something in its arguments (G1's problem again). Build: `login` (oauth or a key) obtained by the owner, kept in
-  the gateway's store, sent only to the manifest's declared `hosts` (`may_carry_secret`). The org-pays checkout
-  variant depends on it (abstractor-1 70104).
+- **Login (org → publisher credential), so hosted effects are real.** Built (`src/astryx/plugins/login.py`; its docstring
+  holds the reasons). One record in the plugin's 0600 secrets file, for the url it was obtained for: a key the owner pasted
+  (12-13), or a sign-in at a hosted plugin's publisher (OAuth 2.1, 2027-01). The manifest says only `"login": {"kind":
+  "oauth", "scopes": […]}`: where the owner signs in and where tokens go is derived, never declared, because a manifest is
+  written by the party to guard against. Every address is on the plugin url's own registrable domain, by the public suffix
+  list with its private section; `GET /api/plugins` gives the list's date (`domains_as_of`). Carried only by the org itself
+  (`decide.carries_login`, an allowlist: agents, the owner, core's channel door, a card the owner or a member views); a
+  person's call carries nothing (a card they open does make core itself list that plugin's tools as the org). A call never signs in: it renews, or is refused as `login`. Signing in comes before the
+  review, because such a server lists nothing to a stranger.
+  Checked 2027-01-02: Linear, Notion, Sentry, Stripe, Atlassian, PayPal, Cloudflare and Vercel describe a sign-in this
+  can use.
+  Grade: prevention against an outsider, and against a malicious publisher where everything under its domain is its own;
+  none against a process of our own user. Trips, each its own change when somebody needs it: a publisher whose sign-in is
+  on another domain or takes only apps registered by hand (GitHub is both); one that lets strangers publish by path on the
+  domain it signs people in at; a shared domain newer than the list (take a newer list, never a second one by hand); a
+  container plugin that signs in this way; members signing in as themselves.
 - **Org-pays checkout:** a capped for_people row charging the org's allowance; after login.
 - **The plugin-served count** (H3's second instrument): after the plugin's socket is core-only.
 

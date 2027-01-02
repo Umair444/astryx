@@ -17,7 +17,7 @@ Pure and dependency-free: the channel table imports it, and hooks import the tab
       "triggers": [{"name": "…", "tool": "<a tool>", "schedule": "<cron>", "tz": "…", "args": {…}}],
       "senses":   [{"name": "…", "tool": "<a tool>"}],
       "skills":   ["skills/x.md"],
-      "login":    {"kind": "oauth", "authorize": "https://…", "token": "https://…", "scopes": […]} | {"kind": "qr" | "key" | "none"},
+      "login":    {"kind": "oauth", "scopes": […]} | {"kind": "qr" | "key" | "none"},
       "settings": [{"key": "…", "type": "string" | "secret" | "bool" | "number" | "choice" | "url", "label": "…"}],
       "hosts":    ["api.example.com", "*.example.com"],
       "inbound":  "none" | "webhook" | "connection",
@@ -32,6 +32,7 @@ rules keep every name safe to splice into SQL and unit names (lowercase letters,
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 SCHEMA = 2
 CAPABILITIES = ("edit", "unsend", "typing", "react", "poll", "media", "inbound", "contacts")
@@ -334,18 +335,22 @@ def validate(m) -> list[str]:
     if any(str(t).startswith(CORE) for t in m.get("tools") or {}):
         err(f"tools: names starting {CORE} are core's own calls, so no tool may take one")
     login = m.get("login", {"kind": "none"})
+    url = str(m["mcp"].get("url") or "") if isinstance(m.get("mcp"), dict) else ""
     if not isinstance(login, dict) or login.get("kind") not in LOGINS:
         err(f"login.kind: one of {', '.join(LOGINS)}")
     elif login["kind"] == "oauth":
-        for k in ("authorize", "token"):
-            if not isinstance(login.get(k), str) or not HTTPS.fullmatch(login[k]):
-                err(f"login.{k}: an https URL")
-        if not isinstance(login.get("scopes", []), list):
-            err("login.scopes: a list")
+        if not url:
+            err("login: oauth is for a plugin at its publisher's https url (mcp.url)")
+        if not isinstance(login.get("scopes", []), list) or any(not isinstance(x, str) for x in login.get("scopes", [])):
+            err("login.scopes: a list of names")
 
     hosts = m.get("hosts", [])
     if not isinstance(hosts, list) or any(not isinstance(h, str) or not HOST.fullmatch(h) for h in hosts):
         err("hosts: host names (api.example.com, *.example.com)")
+    elif url and isinstance(login, dict) and login.get("kind") in ("key", "oauth"):
+        at = urlsplit(url).netloc
+        if not any(at == h or h.startswith("*.") and at.endswith(h[1:]) for h in hosts):
+            err(f"hosts: name {at} too: a login is sent only to a host the manifest declares")
     if m.get("inbound", "none") not in INBOUND:
         err(f"inbound: one of {', '.join(INBOUND)}")
 

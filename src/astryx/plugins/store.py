@@ -5,14 +5,16 @@
                                       (escalations, decisions, permission prompts); none = the web chat
                                       readable by every process of the org: the channel table is built from it, so a
                                       hook or the pulse knows a plugin's threads without a database. No secret in it.
-  <estate>/plugins/<id>/secrets.json  {"token": …, "settings": {<secret settings>}}, mode 0600: the install's token
-                                      (both directions of the contract) and the settings marked secret
+  <estate>/plugins/<id>/secrets.json  {"token": …, "settings": {<secret settings>}, "login": …}, mode 0600: the install's
+                                      token (both directions of the contract), the settings marked secret, and the org's
+                                      credential at the publisher (login.py's record). Written only through seal()
   <estate>/plugins/<id>/data/         the plugin's own storage (a container's only mount)
 
 Writes are atomic (a temp file renamed over), so a reader never sees half a file. ASTRYX_PLUGINS_DIR overrides the
 folder (oracles)."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import secrets as _secrets
@@ -94,20 +96,17 @@ def token_of(pid: str, base: Path | None = None) -> str:
     return str(secrets(pid, base).get("token") or "")
 
 
-def login_of(pid: str, base: Path | None = None) -> str:
-    """The org's credential at this plugin's publisher (a key the owner pasted, plugins §15 login), or ""."""
-    return str(secrets(pid, base).get("login") or "")
-
-
-def set_login(pid: str, value: str, base: Path | None = None) -> None:
-    """Keep (or, with "", forget) the org's credential at this publisher, in its 0600 secrets file only."""
+def seal(pid: str, change, base: Path | None = None):
+    """Change a plugin's secrets in place: `change(secrets)` edits the dict, one writer at a time across the org's
+    processes. Returns what it returns. Never await inside: the lock is the file's, and short."""
     b = base or root()
-    sec = secrets(pid, b)
-    if value:
-        sec["login"] = value
-    else:
-        sec.pop("login", None)
-    _write(b / pid / "secrets.json", sec, 0o600)
+    (b / pid).mkdir(parents=True, exist_ok=True)
+    with open(b / pid / "secrets.lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        sec = secrets(pid, b)
+        out = change(sec)
+        _write(b / pid / "secrets.json", sec, 0o600)
+    return out
 
 
 class Invalid(ValueError):
@@ -133,11 +132,11 @@ def install(m: dict, *, endpoint: str = "", source: str = "", base: Path | None 
         entry["carries"] = old["carries"]
     entry.update(extra or {})                      # the market's own facts (verified), in the same write
     (b / m["id"] / "data").mkdir(parents=True, exist_ok=True)
-    sec = secrets(m["id"], b)
-    if not sec.get("token"):
-        sec["token"] = _secrets.token_urlsafe(32)
-    sec["settings"] = {k: v for k, v in (sec.get("settings") or {}).items() if k in M.secret_keys(m)}
-    _write(b / m["id"] / "secrets.json", sec, 0o600)
+
+    def keep(sec: dict) -> None:
+        sec["token"] = sec.get("token") or _secrets.token_urlsafe(32)
+        sec["settings"] = {k: v for k, v in (sec.get("settings") or {}).items() if k in M.secret_keys(m)}
+    seal(m["id"], keep, b)
     _save([r for r in rows if r["id"] != m["id"]] + [entry], b)
     return entry
 
@@ -225,9 +224,7 @@ def configure(pid: str, values: dict, base: Path | None = None) -> dict:
             if not isinstance(v, str) or len(v) > 4000:
                 raise Invalid(f"{k}: text")
         (sealed if t == "secret" else plain)[k] = v
-    sec = secrets(pid, b)
-    sec.setdefault("settings", {}).update({k: v for k, v in sealed.items() if v != ""})
-    _write(b / pid / "secrets.json", sec, 0o600)
+    seal(pid, lambda sec: sec.setdefault("settings", {}).update({k: v for k, v in sealed.items() if v != ""}), b)
     return _update(pid, b, lambda e: e.setdefault("settings", {}).update(plain))
 
 

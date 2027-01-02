@@ -35,8 +35,7 @@ FP = {"schema": 2, "id": "foodpanda", "name": "Foodpanda", "version": "1.0.0", "
       "tools": {"get_menu": {"readonly": True}, "place_order": {"effect": "spend"}, "rider_near": {}},
       "triggers": [{"name": "daily_menu", "tool": "get_menu", "schedule": "0 9 * * *", "args": {"city": "$setting.city"}}],
       "senses": [{"name": "rider_near", "tool": "rider_near"}], "skills": ["skills/ordering.md"],
-      "login": {"kind": "oauth", "authorize": "https://foodpanda.pk/oauth/authorize",
-                "token": "https://foodpanda.pk/oauth/token", "scopes": ["orders"]},
+      "login": {"kind": "oauth", "scopes": ["orders"]},
       "settings": [{"key": "city", "type": "string", "label": "City"}], "hosts": ["mcp.foodpanda.pk"],
       "inbound": "webhook"}
 ECHO = json.loads((REPO / "tests/fixtures/plugins/echo/astryx-plugin.json").read_text())
@@ -83,7 +82,7 @@ arm("an argument that isn't $setting.<key> is refused",
 arm("$setting of a key it doesn't have is refused",
     refused(with_(FP, triggers=[{"name": "t", "tool": "get_menu", "args": {"x": "$setting.nope"}}]), "$setting"))
 arm("a git source pinned to a branch is refused",
-    refused(with_(FP, mcp={"command": ["python3", "s.py"]}, source={"git": "https://x.org/y.git", "commit": "main"}),
+    refused(with_(FP, login={"kind": "none"}, mcp={"command": ["python3", "s.py"]}, source={"git": "https://x.org/y.git", "commit": "main"}),
             "source.commit"))
 arm("a hosted plugin with a source is refused", refused(with_(FP, source={"path": "."}), "has none"))
 arm("two places for the code is refused", refused(with_(FP, mcp={"url": "https://a.b/c", "command": ["x"]}), "exactly one"))
@@ -102,13 +101,18 @@ arm("its proposal is carried, not applied", p["proposed"] == {"get_menu": "reado
                                                               "rider_near": "ask"})
 arm("hosted read-only is said to be trust", any("publisher's word" in w for w in p["warnings"]))
 arm("a sideload where the org forbids it is refused",
-    not D.plan(with_(FP, mcp={"container": {"image": "x/y"}}, source={"path": "/tmp/x"}), {"sideload": False}, CORE,
+    not D.plan(with_(FP, login={"kind": "none"}, mcp={"container": {"image": "x/y"}}, source={"path": "/tmp/x"}), {"sideload": False}, CORE,
                "sideload")["ok"])
 arm("an outside process is refused (it runs as a container or hosted)",
-    not D.plan(with_(FP, mcp={"command": ["python3", "s.py"]}, source={"package": "https://a.b/p.tgz", "sha256": "a" * 64}),
+    not D.plan(with_(FP, login={"kind": "none"}, mcp={"command": ["python3", "s.py"]}, source={"package": "https://a.b/p.tgz", "sha256": "a" * 64}),
                {}, CORE, "catalog")["ok"])
+arm("signing in at a publisher is for a plugin that is there: one that runs here is refused",
+    any("mcp.url" in e for e in M.validate(with_(FP, mcp={"container": {"image": "x/y"}}, source={"path": "/tmp/x"}))))
+arm("...and its own host has to be among its hosts, for a key as for a sign-in", all(any("mcp.foodpanda.pk too" in e for e in
+    M.validate(with_(FP, login={"kind": k}, hosts=["foodpanda.pk"]))) for k in ("key", "oauth"))
+    and not M.validate(with_(FP, hosts=["*.foodpanda.pk"])))
 arm("the same process from the repo plans",
-    D.plan(with_(FP, mcp={"command": ["python3", "s.py"]}, source={"path": "."}), {}, CORE, "repo")["ok"])
+    D.plan(with_(FP, login={"kind": "none"}, mcp={"command": ["python3", "s.py"]}, source={"path": "."}), {}, CORE, "repo")["ok"])
 taken = D.plan(ECHO, {}, CORE + [{"id": "other", "person": "ec", "thread": "ot"}], "repo")
 arm("a prefix another row holds is refused", not taken["ok"] and "other" in taken["why"][0])
 again = D.plan(FP, {}, CORE + [{"id": "foodpanda", "version": "1.0.0"}], "catalog")

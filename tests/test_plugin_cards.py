@@ -25,7 +25,7 @@ sys.path[:0] = [str(REPO), str(REPO / "src")]
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate("test_plugin_cards", REPO, deps=("asyncpg", "mcp", "httpx", "fastapi"), env=False)
 
-from astryx.plugins import decide as D, gateway as G  # noqa: E402
+from astryx.plugins import decide as D, gateway as G, login, store  # noqa: E402
 
 FAILS = []
 
@@ -381,7 +381,7 @@ try:
                 sent = await H.cards_for(pool, f"[[card:{key}]]", "wa-acct7")
                 arm("... and its channel text carries no link", "/card/" not in sent and "[shop · track_order]" in sent, sent)
                 await conn.execute("UPDATE plugin_cards SET made_by = $2 WHERE key = $1", key, f"agent:{drawer}")
-                del os.environ["ASTRYX_FRONT_URL"]
+                os.environ.pop("ASTRYX_FRONT_URL")
                 arm("no front configured: the text alone, never a guessed link", "/card/" not in await H.cards_for(pool, f"[[card:{key}]]", "wa-x"))
 
                 print("K11 THE PAYER'S OWN ORDER (served)")
@@ -427,9 +427,11 @@ try:
                 recs = [json.loads(x) for x in (tmp / "p.jsonl").read_text().splitlines() if '"pay_own_order"' in x]
                 arm("T2: the payer's call ARRIVES at the plugin with no Authorization header (measured at the plugin)",
                     recs and recs[-1]["auth"] == "", recs[-1:] if recs else recs)
+                login.paste("shop", "http://localhost:8080/mcp", "org-login")
                 ctrl = await G.run(conn, {"entity": f"agent:{drawer}", "agent": drawer, "via": "agent"}, installed | {"manifest": pm},
                                    "pay_own_order", {**args, "order": "o-ctl"}, where={"url": "http://localhost:8080/mcp", "uds": str(psock)},
-                                   classes={"pay_own_order": "readonly"}, pins={"shop": pin}, grants={"shop"}, secret="org-login")
+                                   classes={"pay_own_order": "readonly"}, pins={"shop": pin}, grants={"shop"})
+                await login.sign_out("shop")
                 recs = [json.loads(x) for x in (tmp / "p.jsonl").read_text().splitlines() if '"pay_own_order"' in x]
                 arm("T2 control: a call that carries the org's login arrives WITH it (so the recorder sees headers)",
                     ctrl["do"] == "call" and recs[-1]["auth"] == "Bearer org-login", (ctrl.get("do"), recs[-1:]))
@@ -466,8 +468,7 @@ try:
                 arm("a login is never sent to a host the manifest doesn't declare: refused before any connection",
                     out["do"] == "deny" and out.get("code") == "login", out)
                 await c.post("/api/plugins/shop/login", json={"key": ""}, headers=O)
-                from astryx.plugins import store as _st
-                arm("an empty key forgets it", not _st.login_of("shop", base))
+                arm("an empty key forgets it", "login" not in store.secrets("shop", base))
                 await c.post("/api/plugins/shop/people", json={"tool": "pay_own_order", "on": False}, headers=O)
                 r = await c.post("/api/cards/call", json={"token": tok_me, "name": "pay_own_order", "arguments": {**args, "order": "o-78"}})
                 arm("closed to people again: refused", r.status_code == 403, r.text)

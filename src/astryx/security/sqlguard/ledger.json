@@ -707,16 +707,10 @@
   "src/astryx/pg/schema_parity.py::shape\u001fselect n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod) from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped where c.relkind in ('r', 'p') and n.nspname <> all(?) and n.nspname not like 'pg_toast%%' and n.nspname not like 'pg_temp%%' and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e') order by 1, 2, 3": [
    "schema parity: the live catalog has every table and column the schema files define"
   ],
-  "src/astryx/plugins/gateway.py::limits_now\u001fselect caller, count(*) as n from plugin_calls where tenant = cog.tenant() and ts >= date_trunc('day', now()) group by caller": [
-   "plugins: channel plugins (inbound only over the plugin's own socket, a plugin never names the sender, core's channel door, replies signed and on the ledger, polls, a moved pin stops delivery)"
-  ],
-  "src/astryx/plugins/gateway.py::limits_now\u001fselect distinct x.wire_name from identity x join identity_handle h on h.identity_id = x.id and h.tenant = x.tenant where x.tenant = cog.tenant() and h.channel = 'web'": [
-   "plugins: channel plugins (inbound only over the plugin's own socket, a plugin never names the sender, core's channel door, replies signed and on the ledger, polls, a moved pin stops delivery)"
-  ],
-  "src/astryx/plugins/gateway.py::run\u001fselect id from plugin_approvals where tenant = cog.tenant() and call_hash = ? and pin = ? and approved_at is null and declined_at is null and used_at is null": [
+  "src/astryx/plugins/gateway.py::_run\u001fselect id from plugin_approvals where tenant = cog.tenant() and call_hash = ? and pin = ? and approved_at is null and declined_at is null and used_at is null": [
    "plugins: the gateway on a real MCP server and Postgres (single-use approvals, concurrent redeem, core's card, the ledger)"
   ],
-  "src/astryx/plugins/gateway.py::run\u001fupdate plugin_calls set ms = ?, ok = ?, status = ?, bytes = ? where tenant = cog.tenant() and id = ?": [
+  "src/astryx/plugins/gateway.py::_run\u001fupdate plugin_calls set ms = ?, ok = ?, status = ?, bytes = ? where tenant = cog.tenant() and id = ?": [
    "plugins: cards step 1 (a card-less plugin pins as before; card pages bounded and exact, unreadable fails closed; an unserved page fails the pin; an agent's card call is recorded)",
    "plugins: channel plugins (inbound only over the plugin's own socket, a plugin never names the sender, core's channel door, replies signed and on the ledger, polls, a moved pin stops delivery)",
    "plugins: senses at the org's door (who answers in full, the ack fixtures, wakes from plugin:<id>, the rate) and a loopback-only senses server",
@@ -724,6 +718,12 @@
    "plugins: the gateway on a real MCP server and Postgres (single-use approvals, concurrent redeem, core's card, the ledger)",
    "plugins: the reconciler (every ledger row says what let it run; plugin_unexplained is empty after every legitimate call and shows every forged one)",
    "plugins: tool triggers through pulse (the closed core set, wakes from plugin:<id>, failures back off, walls)"
+  ],
+  "src/astryx/plugins/gateway.py::limits_now\u001fselect caller, count(*) as n from plugin_calls where tenant = cog.tenant() and ts >= date_trunc('day', now()) group by caller": [
+   "plugins: channel plugins (inbound only over the plugin's own socket, a plugin never names the sender, core's channel door, replies signed and on the ledger, polls, a moved pin stops delivery)"
+  ],
+  "src/astryx/plugins/gateway.py::limits_now\u001fselect distinct x.wire_name from identity x join identity_handle h on h.identity_id = x.id and h.tenant = x.tenant where x.tenant = cog.tenant() and h.channel = 'web'": [
+   "plugins: channel plugins (inbound only over the plugin's own socket, a plugin never names the sender, core's channel door, replies signed and on the ledger, polls, a moved pin stops delivery)"
   ],
   "src/astryx/pulse/pulse.py::post\u001fupdate messages set body=? where id=? and status='pending'": [
    "pulse canary: astryx won't import -> one alarm, every trigger stays enabled",
@@ -6822,6 +6822,24 @@
    "reason": "schema parity (a1 #38264): the catalog shape read, run on the fixture AND live by tests/test_schema_parity.py; a pg_catalog read (pg_class/pg_attribute/pg_depend), so RESPONSIVE is unreachable by the judge's relation rule",
    "tk": "sha256t:138d06a73e80673bead0b3ba476e3779662a618592cba9f650ce484ff0646b36"
   },
+  "src/astryx/plugins/gateway.py::_run\u001fdelete from plugin_approvals where id = ?": {
+   "debt": "UNEXECUTED",
+   "fn": "sha256f:3c1f53fa669e464cab3ea2e16edfea05d3a1555507ffc62ba16e8d0d145c21bd",
+   "reason": "seed",
+   "tk": "sha256t:d980374943ee6f58b0d4032f75af297159479bc3f857e719217896f5fb62882d"
+  },
+  "src/astryx/plugins/gateway.py::_run\u001fselect id from plugin_approvals where tenant = cog.tenant() and call_hash = ? and pin = ? and approved_at is null and declined_at is null and used_at is null": {
+   "debt": "EXECUTED",
+   "fn": "sha256f:3c1f53fa669e464cab3ea2e16edfea05d3a1555507ffc62ba16e8d0d145c21bd",
+   "reason": "seed",
+   "tk": "sha256t:62b6fe6209197d3d2aa1558dbfa407ef43fccc00aac61c7e69d17dbb25980748"
+  },
+  "src/astryx/plugins/gateway.py::_run\u001fupdate plugin_calls set ms = ?, ok = ?, status = ?, bytes = ? where tenant = cog.tenant() and id = ?": {
+   "debt": "EXECUTED",
+   "fn": "sha256f:3c1f53fa669e464cab3ea2e16edfea05d3a1555507ffc62ba16e8d0d145c21bd",
+   "reason": "seed",
+   "tk": "sha256t:b088b19fb8e0ff104a78b45707e9fd784b29d760fd57b7978cafcada798a3121"
+  },
   "src/astryx/plugins/gateway.py::limits_now\u001fselect caller, count(*) as n from plugin_calls where tenant = cog.tenant() and ts >= date_trunc('day', now()) group by caller": {
    "debt": "EXECUTED",
    "fn": "sha256f:037e2b1db3ff5b857d224318818e359baba434cda447504a6b3cfd530babd409",
@@ -6839,24 +6857,6 @@
    "fn": "sha256f:ca63d70e5061eecfb8dfa98092e51407568c76b1d5204cb1d5b1c8c65a15af6b",
    "reason": "seed",
    "tk": "sha256t:ce796410d7010c9b855af112992fbc962220eae4e3ce70d7f00683fb48aeada4"
-  },
-  "src/astryx/plugins/gateway.py::run\u001fdelete from plugin_approvals where id = ?": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:8875e7ba1fdba67cfcfb971388f8964db929e4be22f2725ad628e3527d24760c",
-   "reason": "seed",
-   "tk": "sha256t:d980374943ee6f58b0d4032f75af297159479bc3f857e719217896f5fb62882d"
-  },
-  "src/astryx/plugins/gateway.py::run\u001fselect id from plugin_approvals where tenant = cog.tenant() and call_hash = ? and pin = ? and approved_at is null and declined_at is null and used_at is null": {
-   "debt": "EXECUTED",
-   "fn": "sha256f:8875e7ba1fdba67cfcfb971388f8964db929e4be22f2725ad628e3527d24760c",
-   "reason": "seed",
-   "tk": "sha256t:62b6fe6209197d3d2aa1558dbfa407ef43fccc00aac61c7e69d17dbb25980748"
-  },
-  "src/astryx/plugins/gateway.py::run\u001fupdate plugin_calls set ms = ?, ok = ?, status = ?, bytes = ? where tenant = cog.tenant() and id = ?": {
-   "debt": "EXECUTED",
-   "fn": "sha256f:8875e7ba1fdba67cfcfb971388f8964db929e4be22f2725ad628e3527d24760c",
-   "reason": "seed",
-   "tk": "sha256t:b088b19fb8e0ff104a78b45707e9fd784b29d760fd57b7978cafcada798a3121"
   },
   "src/astryx/plugins/snapshot.py::_tables\u001fselect name from sqlite_master where type = 'table'": {
    "debt": "UNEXECUTED",

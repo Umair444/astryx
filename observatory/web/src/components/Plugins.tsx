@@ -4,6 +4,7 @@ import { Modal, ScrollArea, Select } from '@mantine/core'
 import { Action, Panel, sheet, ViewHeader } from '../ui/kit'
 import { BRAND } from '../ui/brands'
 import LinkPhone, { askSignIn, type SignIn } from './LinkPhone'
+import { FinishSignIn, signInAt, signOutOf } from './PluginSignIn'
 import type { Light } from './harness/model'
 import { field, Label, quiet } from './harness/parts'
 
@@ -12,7 +13,7 @@ import { field, Label, quiet } from './harness/parts'
    it waits for you again. A call that needs a person waits below, shown in core's own words, never the plugin's. */
 
 type Row = { id: string; name: string; version: string; enabled: boolean; runtime: string; channel: boolean
-  home: boolean; accepted: boolean; light: Light; notice: string; login: string }
+  home: boolean; accepted: boolean; light: Light; notice: string; login: string; signed_in: boolean }
 type Tool = { name: string; description: string; params: string[]; proposed: string; current: string | null
   changed: boolean; pick: string; money: Record<string, unknown> | null }
 type Review = { pin: string; accepted: string; changed: boolean; added: string[]; removed: string[]; tools: Tool[] }
@@ -24,9 +25,10 @@ const CLASSES: [string, string][] = [
 const plain = (name: string) => { const w = name.replace(/_/g, ' '); return w[0].toUpperCase() + w.slice(1) }
 
 /* what a plugin still needs from you, in order; the first one is the card's one action */
-type Step = 'review' | 'on' | 'link' | 'ready'
-const next = (p: Row, link: SignIn | null): Step => (!p.accepted ? 'review' : !p.enabled ? 'on' : link?.state === 'unlinked' || link?.state === 'waiting' ? 'link' : 'ready')
+type Step = 'signin' | 'review' | 'on' | 'link' | 'ready'
+const next = (p: Row, link: SignIn | null): Step => (p.login === 'oauth' && !p.signed_in ? 'signin' : !p.accepted ? 'review' : !p.enabled ? 'on' : link?.state === 'unlinked' || link?.state === 'waiting' ? 'link' : 'ready')
 const SAYS: Record<Step, string> = {
+  signin: 'Sign in with your account there first',
   review: 'See what it can do, then accept it', on: 'Accepted. Turn it on when you like', link: 'On. Link your phone to finish', ready: '',
 }
 const LIGHT: Record<Light, [string, string]> = {
@@ -98,6 +100,7 @@ export default function Plugins() {
       <div className="grid gap-3 lg:grid-cols-2">
         {rows.map((p) => (
           <PluginCard key={p.id} p={p} onReview={() => setReview(p)} onLink={() => setLink(p)}
+            onSignIn={() => act(() => signInAt(p.id))} onSignOut={() => act(() => signOutOf(p.id))}
             onTurn={(on) => act(() => apiSend('POST', `/plugins/${p.id}/enable`, { on }))} />
         ))}
       </div>
@@ -108,6 +111,7 @@ export default function Plugins() {
       <Modal {...sheet} opened={adding} title="Add a plugin" onClose={() => setAdding(false)}>
         <AddPlugin onAdded={async () => { setAdding(false); await load() }} />
       </Modal>
+      <FinishSignIn onDone={() => void load()} />
       <LinkPhone id={link?.id ?? ''} app={link?.name ?? ''} open={!!link} onClose={() => { setLink(null); void load() }} />
       </div>
     </ScrollArea>
@@ -123,7 +127,8 @@ function PluginMark({ p }: { p: Row }) {
   )
 }
 
-function PluginCard({ p, onReview, onLink, onTurn }: { p: Row; onReview: () => void; onLink: () => void; onTurn: (on: boolean) => Promise<void> }) {
+function PluginCard({ p, onReview, onLink, onSignIn, onSignOut, onTurn }: { p: Row; onReview: () => void; onLink: () => void
+  onSignIn: () => Promise<void>; onSignOut: () => Promise<void>; onTurn: (on: boolean) => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const [link, setLink] = useState<SignIn | null>(null)       // the plugin's own word on its phone, asked now
   useEffect(() => {
@@ -131,10 +136,11 @@ function PluginCard({ p, onReview, onLink, onTurn }: { p: Row; onReview: () => v
     if (p.login === 'qr' && p.enabled) askSignIn(p.id).then(setLink, () => setLink(null))
   }, [p])
   const step = next(p, link)
-  const turn = async (on: boolean) => { setBusy(true); try { await onTurn(on) } finally { setBusy(false) } }
+  const wait = async (fn: () => Promise<void>) => { setBusy(true); try { await fn() } finally { setBusy(false) } }
+  const turn = (on: boolean) => wait(() => onTurn(on))
   const [dot, word] = step !== 'ready' ? ['bg-warn', SAYS[step]] : link?.state === 'unreachable' ? ['bg-bad', "It isn't answering"]
     : link?.account ? ['bg-good', `Linked to the number ending ${link.account}`] : LIGHT[p.light]
-  const act = { review: ['Review', onReview], on: [busy ? 'Turning on…' : 'Turn on', () => turn(true)], link: ['Link your phone', onLink], ready: null }[step] as [string, () => void] | null
+  const act = { signin: [busy ? 'Opening…' : 'Sign in', () => wait(onSignIn)], review: ['Review', onReview], on: [busy ? 'Turning on…' : 'Turn on', () => turn(true)], link: ['Link your phone', onLink], ready: null }[step] as [string, () => void] | null
   return (
     <Panel className="flex flex-col p-5">
       <div className="flex items-center gap-3.5">
@@ -155,6 +161,7 @@ function PluginCard({ p, onReview, onLink, onTurn }: { p: Row; onReview: () => v
       <div className={`mt-4 flex items-center gap-1 ${act ? '' : '-ml-3'}`}>
         {act && <button disabled={busy} onClick={act[1]} className="ax-action h-9 rounded-lg px-4 text-[13px] font-medium disabled:opacity-60">{act[0]}</button>}
         {p.accepted && <button onClick={onReview} className="h-9 rounded-lg px-3 text-[12.5px] text-ink-dim hover:bg-ink/[.06] hover:text-ink">What it can do</button>}
+        {p.login === 'oauth' && p.signed_in && <button disabled={busy} onClick={() => wait(onSignOut)} className="h-9 rounded-lg px-3 text-[12.5px] text-ink-dim hover:bg-ink/[.06] hover:text-ink">Sign out</button>}
         <span className="ml-auto text-[11.5px] tabular-nums text-ink-mute">{p.version}</span>
       </div>
     </Panel>
