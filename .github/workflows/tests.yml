@@ -1,6 +1,6 @@
 # Standing enforcement of the code invariants: runs devtools/check.sh on GitHub's runners, the off-machine twin of
 # the pre-push pushed_tree_check, on every push and PR (seed 10-15; the first manual runs read 0 FAILED, 74 verified
-# bare). The runner has no postgres and no gitignored estate, so those gates read amber by design.
+# bare). check.sh gets no postgres and no gitignored estate here, so those gates read amber by design.
 name: tests
 on:
   push:
@@ -12,6 +12,17 @@ permissions:
 jobs:
   invariants:
     runs-on: ubuntu-latest
+    services:
+      # For "one org against another" alone. The stock image, not arun's infra/pg: schema.sql does without vector, postgis
+      # and age, and all they would add to what these oracles judge is two PostGIS metadata views (read on the live
+      # catalog, 2027-01-02). An oracle that touches what they make, or an upgrade that brings a SECURITY DEFINER function
+      # of theirs, needs infra/pg here.
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci          # gone with the runner
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
     steps:
       # full history: test_workflow L1 and the census arms that name a commit measure main itself (seed, CI red 10-16..19)
       - uses: actions/checkout@v4
@@ -30,6 +41,18 @@ jobs:
           python -m pip install --quiet hatchling
           python -c "import hatch_build as h, pathlib; print('\n'.join(s for g, v in h.deps_groups(pathlib.Path('.')).items() if g != 'media' for s in v))" \
             | python -m pip install --quiet -r /dev/stdin
+      # The walls between two orgs of one cog (goal 12849), proved off the machine that wrote them. A skip proves nothing:
+      # here 77 is a failure.
+      - name: one org against another
+        env:
+          DSN: postgresql://postgres:ci@127.0.0.1:5432/postgres
+        run: |
+          sudo apt-get install -y -qq acl >/dev/null
+          for t in cog_roles rls_leak pool_ticket org_walls cog_add_org_shared org_folders; do
+            echo "::group::$t"
+            env -i HOME="$HOME" PATH="$PATH" USER="${USER:-runner}" LANG=C.UTF-8 ASTRYX_FIXTURE_ADMIN_DSN="$DSN" python3 tests/test_$t.py
+            echo "::endgroup::"
+          done
       # CHECK_ALLOW_SKIP is the VISIBLE exemption, and this is the one place it belongs. check.sh is strict by
       # default: a gate that verifies nothing is RED. A CI clone is the one environment where skipping is
       # legitimate (triggers/, memory/ and the database are absent by construction), so those read amber; check.sh
@@ -37,4 +60,5 @@ jobs:
       # Under env -i (seed #61038, forge #61043): the org census judges OUR process environment, and the runner's own
       # names (ACTIONS_*, ANDROID_*, …) are a vendor's, never classed to fit. HOME, PATH (setup-python's python3), USER
       # (dsn_census reads it) and LANG are host names the fixtures already keep (org_home_fixture.HOST_KEEP).
-      - run: env -i HOME="$HOME" PATH="$PATH" USER="${USER:-runner}" LANG=C.UTF-8 CHECK_ALLOW_SKIP=1 PY=python3 bash devtools/check.sh
+      - if: ${{ !cancelled() }}       # a wall that is down hides none of these
+        run: env -i HOME="$HOME" PATH="$PATH" USER="${USER:-runner}" LANG=C.UTF-8 CHECK_ALLOW_SKIP=1 PY=python3 bash devtools/check.sh

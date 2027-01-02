@@ -7,6 +7,9 @@ behaves exactly as its .env says, and the .env can bootstrap them.
 OPEN SIGN-UP IS THE SERVER OWNER'S (`HOST`): that one is read from the .env alone, so a cog admin in the app can't turn it
 on. That wall is the Linux user: anything with a shell as the front's own user can edit the .env (every agent, on a host
 with one user), and nothing watches for it. The front reads the .env once: restart it after a change.
+Before opening it, look at GitHub's `tests` run for the commit this server runs (`git rev-parse HEAD` there): its step "one org against another" must be
+green. Nobody checks that for you, and nothing stops you opening on a red one: reading it is enough only while a person
+sets this, so anything else that comes to set it must check that step itself.
 
 A SECRET (a password, a client secret, a login token) is stored sealed (libsodium SecretBox) under a key derived from
 the cog's own signing key, so a read of the table alone opens none of them; the admin's view of one is only whether
