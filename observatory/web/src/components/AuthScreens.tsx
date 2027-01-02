@@ -224,6 +224,9 @@ export function SignInScreen() {
               <br /></>}
             No account yet? Your org's owner adds you.</>}
           </p>
+          {w.playground && <p className="mt-4 text-[12px] text-ink-mute">
+            <a href="/terms/" className="auth-link auth-quiet">Terms</a> · <a href="/privacy/" className="auth-link auth-quiet">Privacy</a>
+          </p>}
         </div>
       </section>
     </main>
