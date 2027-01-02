@@ -20,6 +20,7 @@ token and userinfo endpoints (ASTRYX_GOOGLE_API). Settings are written as the su
   W7 PLAYGROUND: with playground mode on, a NEW account made by a code gets its company at once (the root tool's
      create, here a stand-in, on the shared login); /auth/org/state answers it to its owner; another account's
      state is its own (none); the super admin's /auth/cog/orgs lists it; signed out, 401
+  W8 OFF AGAIN: the company that exists is still its owner's; nobody gets a new one
 Exit 0 · 1 · 77 (no database, uvicorn or httpx).
 """
 import asyncio
@@ -131,8 +132,9 @@ def run(t, ds, procs):
     threading.Thread(target=g.serve_forever, daemon=True).start()
     home = t / "cog"
     home.mkdir()
-    (home / ".env").write_text(f"ASTRYX_DSN={ds['url']}\nASTRYX_COG_ORIGINS={ORIGIN}\n"
-                               f"MAIL_FROM=codes@fx-ways.invalid\nMAIL_SMTP=127.0.0.1:{sink.port}\n")
+    dotenv = (f"ASTRYX_DSN={ds['url']}\nASTRYX_COG_ORIGINS={ORIGIN}\n"
+              f"MAIL_FROM=codes@fx-ways.invalid\nMAIL_SMTP=127.0.0.1:{sink.port}\n")
+    (home / ".env").write_text(dotenv)
     regf = t / "cog.json"
     regf.write_text(json.dumps({"orgs": {}}))
     base = {k: os.environ[k] for k in ("PATH", "HOME", "ASTRYX_FIXTURE_ADMIN_DSN") if k in os.environ}
@@ -152,20 +154,27 @@ def run(t, ds, procs):
     s.bind(("127.0.0.1", 0))
     s.listen(64)
     port = s.getsockname()[1]
-    procs.append(subprocess.Popen([PY, "-m", "uvicorn", "front:app", "--fd", str(s.fileno())], pass_fds=(s.fileno(),),
-                                  cwd=REPO / "observatory", stdout=subprocess.DEVNULL, stderr=(t / "front.err").open("w"),
-                                  env={**env, "ASTRYX_GOOGLE_API": f"http://127.0.0.1:{g.server_address[1]}",
-                                       "ASTRYX_ORG_TOOL": f"{PY} {t / 'tool.py'}"}))
-    s.close()
-    end = time.time() + 60
-    while time.time() < end:
-        try:
-            if call(port, "/auth/methods")[0] == 200:
-                break
-        except OSError:
-            time.sleep(0.3)
-    else:
+
+    def front(playground: bool) -> bool:
+        """(Re)start it, the .env saying this of playground mode: it answers."""
+        for p in procs:
+            p.kill()
+            p.wait()
+        (home / ".env").write_text(dotenv + f"ASTRYX_PLAYGROUND={int(playground)}\n")
+        procs[:] = [subprocess.Popen([PY, "-m", "uvicorn", "front:app", "--fd", str(s.fileno())], pass_fds=(s.fileno(),),
+                                     cwd=REPO / "observatory", stdout=subprocess.DEVNULL, stderr=(t / "front.err").open("w"),
+                                     env={**env, "ASTRYX_GOOGLE_API": f"http://127.0.0.1:{g.server_address[1]}",
+                                          "ASTRYX_ORG_TOOL": f"{PY} {t / 'tool.py'}"})]
+        end = time.time() + 60
+        while time.time() < end:
+            try:
+                if call(port, "/auth/methods")[0] == 200:
+                    return True
+            except OSError:
+                time.sleep(0.3)
         check("the front starts", False, (t / "front.err").read_text()[-400:])
+        return False
+    if not front(playground=False):
         return
 
     from nacl.signing import SigningKey  # noqa: F401
@@ -279,9 +288,11 @@ def run(t, ds, procs):
     check("the admin reads them: secrets as set + hint, never the value", st == 200 and r.returncode == 0
           and v["settings"]["GOOGLE_CLIENT_SECRET"] == {"source": "settings", "set": True, "hint": "cret"}
           and "fx-dummy-google-secret" not in b and v["redirect_uris"] == [f"{ORIGIN}/auth/google"], b[:300])
-    st, _, b = call(port, "/auth/cog/settings", "PUT", {"ASTRYX_PLAYGROUND_IDLE_MIN": 0, "ASTRYX_PLAYGROUND": True}, boss)
+    st, _, b = call(port, "/auth/cog/settings", "PUT", {"ASTRYX_PLAYGROUND_IDLE_MIN": 0, "ASTRYX_PLAYGROUND_MAX_AWAKE": 3}, boss)
     check("a bad value: 400, nothing written", st == 400 and "ASTRYX_PLAYGROUND_IDLE_MIN" in json.loads(b)["errors"]
-          and not q("SELECT 1 FROM settings WHERE key = 'ASTRYX_PLAYGROUND'"), b)
+          and not q("SELECT 1 FROM settings WHERE key = 'ASTRYX_PLAYGROUND_MAX_AWAKE'"), b)
+    st, _, b = call(port, "/auth/cog/settings", "PUT", {"ASTRYX_PLAYGROUND": True}, boss)
+    check("opening sign-up is not an admin's: 400, it says where", st == 400 and "on the server" in b, b)
     st, _, b = call(port, "/auth/cog/settings", "PUT", {"ASTRYX_SIGNIN_PASSWORD": False, "ASTRYX_SIGNIN_CODE": False,
                                                         "ASTRYX_SIGNIN_GOOGLE": False}, boss)
     check("every way in off: refused", st == 400 and "keep at least one" in b, b)
@@ -305,7 +316,9 @@ def run(t, ds, procs):
     check("sign out everywhere: it stops", call(port, "/auth/me", headers=newbie)[0] == 401)
 
     print("W7 PLAYGROUND")
-    put(ASTRYX_PLAYGROUND=True, CLAUDE_CODE_OAUTH_TOKEN="sk-ant-oat01-" + "f" * 40, ASTRYX_SIGNIN_PASSWORD=True)
+    if not front(playground=True):
+        return
+    put(CLAUDE_CODE_OAUTH_TOKEN="sk-ant-oat01-" + "f" * 40, ASTRYX_SIGNIN_PASSWORD=True)
     call(port, "/auth/code/send", "POST", {"email": "play@fx-ways.invalid"}, SO)
     st, hs, b = call(port, "/auth/code", "POST", {"email": "play@fx-ways.invalid", "code": code_of("play@fx-ways.invalid")}, SO)
     play = {"cookie": cookies(hs, "astryx_session")[0].split(";")[0], **SO} if cookies(hs, "astryx_session") else SO
@@ -335,6 +348,19 @@ def run(t, ds, procs):
     put(ASTRYX_SIGNIN_PASSWORD=False)
     check("password off: /auth/login 404", call(port, "/auth/login", "POST", {"email": "old@fx-ways.invalid",
           "password": "fx-dummy-pass-old-0001"}, SO)[0] == 404)
+
+    print("W8 PLAYGROUND OFF AGAIN")
+    if not front(playground=False):
+        return
+    st, _, b = call(port, "/auth/org/state", headers=play)
+    check("a company that exists is still its owner's", st == 200 and json.loads(b).get("key") == life[0][0], f"{st} {b[:200]}")
+    check("nobody gets a new one", [call(port, f"/auth/org/{x}", m, d, boss)[0] for x, m, d in
+                                    (("state", "GET", None), ("create", "POST", {}))] == [404, 404])
+    q("UPDATE org_life SET state = 'failed' WHERE key = %s", life[0][0])
+    n = len((t / "tool.log").read_text().splitlines())
+    st, _, b = call(port, "/auth/org/create", "POST", {}, play)
+    check("one whose making failed isn't made anew either", st == 404 and q("SELECT key, state FROM org_life") == [(life[0][0], "failed")]
+          and len((t / "tool.log").read_text().splitlines()) == n, f"{st} {b}")
 
 
 if __name__ == "__main__":

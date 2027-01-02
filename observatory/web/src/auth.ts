@@ -316,8 +316,8 @@ export function signinReason(): string | null {
   return WAY_WORDS[w] ?? WAY_WORDS.google_failed
 }
 
-/* YOUR COMPANY (playground mode; front.py /auth/org/*): its state, and what its owner does to it. A 404 means this site
-   has no playground companies; the caller then stays out of the way. */
+/* YOUR COMPANY (front.py /auth/org/*): its state, and what its owner does to it. A 404 means you have none and this site
+   makes none at sign-up; the caller then stays out of the way. */
 export interface Company {
   key?: string; name?: string; state: 'none' | 'creating' | 'running' | 'paused' | 'stopped' | 'failed'
   stop_reason?: string | null; note?: string | null; pct?: number; agents?: number; live?: number; awake?: number

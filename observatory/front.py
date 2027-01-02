@@ -1596,7 +1596,7 @@ async def cog_user_act(uid: int, act: str, request: Request):
 
 
 async def on_user_off(a: _Auth, uid: int, act: str) -> None:
-    """An account was disabled or signed out everywhere: its company pauses (playground mode)."""
+    """An account was disabled or signed out everywhere: its company pauses."""
     row = await a.db(cog_life.of_user, uid)
     if row and row["state"] == "running":
         try:
@@ -1605,22 +1605,29 @@ async def on_user_off(a: _Auth, uid: int, act: str) -> None:
             print(f"front: pausing {row['key']}: {e}", file=sys.stderr)
 
 
-# ---------------------------------------------------------------- your company (playground mode)
+# ---------------------------------------------------------------- your company
 #   GET  /auth/org/state      {state: none|creating|running|paused|stopped|failed, key, agents, live, staff, pages,
-#                              tokens, cap, tokens_out, idle_min, ...} | 404 (not playground mode)
+#                              tokens, cap, tokens_out, idle_min, ...} | 404 (none, and playground mode is off)
 #   POST /auth/org/create     {mission?}: your company, when you have none (or its making failed)
 #   POST /auth/org/wake | seen | pause      POST /auth/org/delete {confirm: its name}
 #   POST /auth/org/claude-login {token}    POST /auth/org/claude-login/remove     your own Claude login (outside the cap)
+NO_NEW = b'{"error":"this site makes no new companies at sign-up"}'
+
+
 async def _mine(request: Request) -> tuple | Response:
-    """(auth, account id, email, its company row or None), or the refusal."""
+    """(auth, account id, email, its company row, or None where it may make one), or the refusal. A company is its owner's
+    whatever the mode says now: playground mode off means no new ones."""
     a = auth()
-    if a is None or not a.playground():
-        return _nope(404, b'{"error":"this site has no playground companies"}')
+    if a is None:
+        return _nope(404, b'{"error":"this cog has no sign-in"}')
     v = await viewer_id(request, a)
     n = _account_n(a, v[0]) if v else None
     if n is None:
         return _nope(401, b'{"error":"signed out"}')
-    return a, n, v[2], await a.db(cog_life.of_user, n)
+    row = await a.db(cog_life.of_user, n)
+    if row is None and not a.playground():
+        return _nope(404, NO_NEW)
+    return a, n, v[2], row
 
 
 @app.get("/auth/org/state")
@@ -1642,6 +1649,8 @@ async def org_create(request: Request):
     a, n, email, row = got
     if row and row["state"] != "failed":
         return _json(await a.life.state(row))
+    if not a.playground():          # a failed one is made anew, so it is a new one
+        return _nope(404, NO_NEW)
     j = await _body(request) or {}
     mission = j.get("mission") if isinstance(j.get("mission"), str) else ""
     row = await a.life.create(n, email, None, mission[:2000])

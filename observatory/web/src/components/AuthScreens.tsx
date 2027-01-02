@@ -8,7 +8,7 @@ import { CompanyGate } from './Company'
 import GoogleMark from './GoogleMark'
 
 const Home = lazy(() => import('./Home'))
-import { ACCEPT_WORDS, CODE_WORDS, ORG_KEY, SIGNUP_WORDS, WAY_WORDS, WORDS, acceptLink, codeSignIn, linkToken, nextHash, orgKey, readLink, readMe, readMethods, roleWords, sendCode, signIn, signInHref, signinReason, signOut, signUp } from '../auth'
+import { ACCEPT_WORDS, CODE_WORDS, ORG_KEY, SIGNUP_WORDS, WAY_WORDS, WORDS, acceptLink, codeSignIn, company, linkToken, nextHash, orgKey, readLink, readMe, readMethods, roleWords, sendCode, signIn, signInHref, signinReason, signOut, signUp } from '../auth'
 import type { Accept, AuthOrg, LinkInfo, Me, MeState, Methods, OrgRequest } from '../auth'
 import { agentColor, obsKey, saveObsKey } from '../api'
 import { chooseOrg, chosenOrg, safeBase, setOrg, useCog } from '../cog'
@@ -746,8 +746,8 @@ export function AccountMenu() {
   const [me, setMe] = useState<MeState | null>(null)
   const [failed, setFailed] = useState(false)
   const [linking, setLinking] = useState(false)      // "Your channels": link your own WhatsApp, Telegram … (MyChannels)
-  const [play, setPlay] = useState(false)
-  useEffect(() => { readMe().then(setMe); readMethods().then((m) => setPlay(m.playground)) }, [])
+  const [hasCompany, setHasCompany] = useState(false)
+  useEffect(() => { readMe().then(setMe); company().then((r) => setHasCompany(r.status === 200)) }, [])
   if (!me || me.state === 'unavailable') return null
   if (me.state === 'out') return <a href={signInHref()} className="auth-chip">Sign in</a>
   const many = me.me.orgs.length > 1
@@ -766,7 +766,7 @@ export function AccountMenu() {
       <Menu.Dropdown>
         <Menu.Label>Signed in as {me.me.user}</Menu.Label>
         {many && <Menu.Item component="a" href={`#/orgs?next=${encodeURIComponent(location.hash.slice(1) || '/')}`}>Switch org</Menu.Item>}
-        {play && <Menu.Item component="a" href="#/company">Your company</Menu.Item>}
+        {hasCompany && <Menu.Item component="a" href="#/company">Your company</Menu.Item>}
         <Menu.Item onClick={() => setLinking(true)}>Your channels</Menu.Item>
         {me.me.cogAdmin && <Menu.Item component="a" href="#/cog">Site settings</Menu.Item>}
         <Menu.Item onClick={async () => {

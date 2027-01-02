@@ -4,6 +4,10 @@ A setting is named like the cog .env key it overrides (ASTRYX_COG_SIGNUP, MAIL_S
 the store's `settings` table wins, else the cog .env, else the default below. So a cog that never opened its settings
 behaves exactly as its .env says, and the .env can bootstrap them.
 
+OPEN SIGN-UP IS THE SERVER OWNER'S (`HOST`): that one is read from the .env alone, so a cog admin in the app can't turn it
+on. That wall is the Linux user: anything with a shell as the front's own user can edit the .env (every agent, on a host
+with one user), and nothing watches for it. The front reads the .env once: restart it after a change.
+
 A SECRET (a password, a client secret, a login token) is stored sealed (libsodium SecretBox) under a key derived from
 the cog's own signing key, so a read of the table alone opens none of them; the admin's view of one is only whether
 it is set and its last four characters, never the value.
@@ -59,7 +63,8 @@ def _str(v) -> str:
 
 # key: (parse, default, secret)
 SPEC: dict[str, tuple] = {
-    # playground mode: sign-up makes the company at once, idle companies pause, a free token cap per account
+    # playground mode: a sign-up makes its company at once. It lets new companies in and decides nothing about those that
+    # exist: they are metered, paused and reached by their owners whatever it says (cog_life.Life.tick, front._mine)
     "ASTRYX_PLAYGROUND": (_bool, False, False),
     # How many companies may be awake is the server's free memory (cog_life.Life.room): one more wakes only while
     # MemAvailable less RESERVE_MB still holds COMPANY_MB, and arun's own cap (its unit's MemoryMax) has room for one
@@ -97,6 +102,7 @@ SPEC: dict[str, tuple] = {
     "MAIL_PASSWORD": (_str, "", True),
     "CLAUDE_CODE_OAUTH_TOKEN": (_str, "", True),
 }
+HOST = ("ASTRYX_PLAYGROUND",)
 MAIL_KEYS = ("MAIL_FROM", "MAIL_SMTP", "MAIL_SECURITY", "MAIL_USER", "MAIL_PASSWORD")
 
 
@@ -134,6 +140,7 @@ class Settings:
             from nacl.secret import SecretBox
             self._box = SecretBox(key)
         self.rows: dict[str, object] = {}
+        self.ignored: set[str] = set()         # HOST keys an older version let the app set
         self.allowed: list[str] = []
         self.loaded = 0.0
 
@@ -141,16 +148,12 @@ class Settings:
     async def refresh(self, conn, force: bool = False) -> "Settings":
         if force or time.monotonic() - self.loaded > TTL:
             cur = await conn.execute("SELECT key, value FROM settings")
-            self.rows = {k: v for k, v in await cur.fetchall()}
+            rows = dict(await cur.fetchall())
+            self.ignored = {k for k in HOST if rows.pop(k, None) is not None}
+            self.rows = rows
             cur = await conn.execute("SELECT pattern FROM allowed_emails ORDER BY pattern")
             self.allowed = [r[0] for r in await cur.fetchall()]
             self.loaded = time.monotonic()
-        return self
-
-    def refresh_sync(self, conn) -> "Settings":
-        self.rows = {k: v for k, v in conn.execute("SELECT key, value FROM settings").fetchall()}
-        self.allowed = [r[0] for r in conn.execute("SELECT pattern FROM allowed_emails ORDER BY pattern").fetchall()]
-        self.loaded = time.monotonic()
         return self
 
     def _open(self, v):
@@ -220,6 +223,8 @@ class Settings:
                 d.update(set=bool(v), hint=(v[-4:] if v and len(v) >= 12 else ""))
             else:
                 d["value"] = v
+            if k in HOST:
+                d.update(host=True, ignored=k in self.ignored)
             out[k] = d
         return {"settings": out, "allowed": list(self.allowed)}
 
@@ -251,6 +256,9 @@ class Settings:
         for k, v in changes.items():
             if k not in SPEC:
                 errors[k] = "unknown setting"
+                continue
+            if k in HOST:
+                errors[k] = "set on the server, in the cog's .env"
                 continue
             if v is None:
                 cells[k] = None

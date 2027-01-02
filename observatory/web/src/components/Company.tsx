@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { company, readMethods } from '../auth'
+import { company } from '../auth'
 import type { Company, Me } from '../auth'
 import { chooseOrg, chosenOrg } from '../cog'
 
@@ -32,22 +32,20 @@ function enter(c: Company) {
 }
 
 export function CompanyGate({ me, fallback }: { me: Me; fallback: ReactNode }) {
-  const [play, setPlay] = useState<boolean | null>(null)
+  const [none, setNone] = useState(false)          // no company, and this site makes none at sign-up
   const [c, setC] = useState<Company | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [mission, setMission] = useState('')
   const [busy, setBusy] = useState(false)
   const shown = useRef(Date.now())
 
-  useEffect(() => { readMethods().then((m) => setPlay(m.playground)) }, [])
   useEffect(() => {
-    if (!play) return
     let live = true
     let t: ReturnType<typeof setTimeout>
     const tick = async () => {
       const r = await company()
       if (!live) return
-      if (r.status === 404) { setPlay(false); return }
+      if (r.status === 404) { setNone(true); return }
       if (!r.data) { t = setTimeout(tick, 3000); return }
       setC(r.data)
       if (r.data.state === 'paused' || r.data.state === 'stopped') {
@@ -66,10 +64,10 @@ export function CompanyGate({ me, fallback }: { me: Me; fallback: ReactNode }) {
     }
     tick()
     return () => { live = false; clearTimeout(t) }
-  }, [play])
+  }, [])
 
-  if (play === false) return <>{fallback}</>
-  if (play === null || c === null) return <main className="min-h-dvh bg-deck" aria-busy="true" />
+  if (none) return <>{fallback}</>
+  if (c === null) return <main className="min-h-dvh bg-deck" aria-busy="true" />
   if (c.state === 'none' || c.state === 'failed') return (
     <Frame title={c.state === 'failed' ? 'Setup didn’t finish' : 'Your company'}
       lede={c.state === 'failed' ? 'Something went wrong setting up your company. Try again; nothing you made is lost.'

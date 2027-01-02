@@ -391,9 +391,6 @@
    "cog: each org's own settings",
    "sign-in: the ways an org offers"
   ],
-  "src/astryx/cogsettings.py::Settings.put\u001fdelete from settings where key = ?": [
-   "cog: each org's own settings"
-  ],
   "src/astryx/core/canvas.py::publish\u001fupdate canvases set version=version+1, updated_at=now() where id=? returning version": [
    "canvas: trust lines, claim, shell"
   ],
@@ -897,7 +894,7 @@
    "UNEXECUTED": 253
   },
   "covering_sha": "9e12b05893173e1b378e8a5cbddd33d095db7e0dbb756448ad99365da3841564",
-  "debt_rows": 470,
+  "debt_rows": 467,
   "env": {
    "ASTRYX_COG_REGISTRY": "ff9cdb4508d76fc2",
    "ASTRYX_FIXTURE_ADMIN_DSN": null,
@@ -6181,24 +6178,6 @@
    "fn": "sha256f:bd00b11a861d76aef0e5b00c49ce260cbee5c166f511b4bffa1cbed2f24009aa",
    "reason": "seed",
    "tk": "sha256t:8127b69d26b42fad5927bed006601a9b8ddb43c4a7a142ba7c21258d9838ed0b"
-  },
-  "src/astryx/cogsettings.py::Settings.put\u001fdelete from settings where key = ?": {
-   "debt": "EXECUTED",
-   "fn": "sha256f:6c0363710499bdc4ea32c94153ac1785d785ca6cf78d3039fc7595ce814d3a69",
-   "reason": "seed",
-   "tk": "sha256t:b89b535229275dea325497eaa6cc153ca75d118010126e145f30b99bce9be666"
-  },
-  "src/astryx/cogsettings.py::Settings.refresh_sync\u001fselect key, value from settings": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:6abdb28bcdebf15f55060986276f2c89700947e531176dd692eb6a8fae283550",
-   "reason": "seed",
-   "tk": "sha256t:3d4253b934b117ab48959c855f74b18837883a4bce1ee330f778993d7456b1d7"
-  },
-  "src/astryx/cogsettings.py::Settings.refresh_sync\u001fselect pattern from allowed_emails order by pattern": {
-   "debt": "UNEXECUTED",
-   "fn": "sha256f:6abdb28bcdebf15f55060986276f2c89700947e531176dd692eb6a8fae283550",
-   "reason": "seed",
-   "tk": "sha256t:147c0ed393de0e2e4bee09a6feafe7b99b0f6b66b3c9fdad77899047eba4bfb0"
   },
   "src/astryx/contrib/canopus_inbound.py::main\u001finsert into signals (agent, priority, ref) values (?, ?, ?)": {
    "debt": "UNEXECUTED",

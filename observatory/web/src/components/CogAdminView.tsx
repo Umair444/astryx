@@ -11,7 +11,7 @@ import { Frame } from './Company'
    value is a setting in the cog's store (src/astryx/cogsettings.py) that overrides the cog .env key of the same name.
    A secret is write-only: the page shows whether it is set and its last four characters, never the value. */
 
-type Setting = { source: 'settings' | 'env' | 'default'; value?: unknown; set?: boolean; hint?: string }
+type Setting = { source: 'settings' | 'env' | 'default'; value?: unknown; set?: boolean; hint?: string; host?: boolean; ignored?: boolean }
 interface View {
   settings: Record<string, Setting>; allowed: string[]; redirect_uris: string[]
   methods: { password: boolean; code: boolean; google: boolean }
@@ -119,10 +119,12 @@ function SettingsForm({ view, fields, onSaved, title, intro }: {
               <div className="sm:w-1/2 min-w-0">
                 <label htmlFor={`set-${f.key}`} className="text-[14px] text-ink">{f.label}</label>
                 {f.help && <div className="text-[12.5px] text-ink-mute mt-0.5">{f.help}</div>}
+                {s?.ignored && <div className="text-[12.5px] text-ink-mute mt-0.5">An older choice made on this page no longer counts.</div>}
                 {s?.source === 'env' && !(f.key in draft) && <div className="text-[11.5px] text-ink-mute mt-0.5">from the server's .env</div>}
               </div>
               <div className="sm:w-1/2 min-w-0">
-                {f.kind === 'bool' && (
+                {s?.host && <span id={`set-${f.key}`} className="text-[14px] text-ink">{s.value ? 'On' : 'Off'}</span>}
+                {f.kind === 'bool' && !s?.host && (
                   <button id={`set-${f.key}`} type="button" role="switch" aria-checked={!!val(f)}
                     onClick={() => set(f.key, !val(f))} className="cog-switch" data-on={val(f) ? '' : undefined}>
                     <span /></button>
@@ -174,9 +176,9 @@ function SettingsForm({ view, fields, onSaved, title, intro }: {
 function PlaygroundSection({ view, onSaved }: { view: View; onSaved: (v: View) => void }) {
   return (<>
     <SettingsForm view={view} onSaved={onSaved} title="Playground mode"
-      intro="With playground mode on, a new account gets its own company straight away (no approval), idle companies are paused to save the server, and each account runs on a free token allowance."
+      intro="With playground mode on, a new account gets its own company straight away, with no approval. On or off, every company runs on a free token allowance, is paused when idle to save the server, and is removed when unvisited for long."
       fields={[
-        { key: 'ASTRYX_PLAYGROUND', label: 'Playground mode', kind: 'bool', help: 'Off: sign-up files a request a super admin approves.' },
+        { key: 'ASTRYX_PLAYGROUND', label: 'Playground mode', kind: 'bool', help: 'Off: sign-up files a request a super admin approves. Only the server\u2019s owner changes it: ASTRYX_PLAYGROUND in the cog\u2019s .env, then restart this site.' },
         { key: 'ASTRYX_PLAYGROUND_MAX_AWAKE', label: 'Most companies awake at once', kind: 'int', help: 'An extra ceiling. 0: none, the server\u2019s free memory alone decides (below). More wait until there\u2019s room.' },
         { key: 'ASTRYX_PLAYGROUND_COMPANY_MB', label: 'Memory to wake a company', kind: 'int', unit: 'MB', help: 'Free memory a company needs to wake or be made. Measured: its pages ~270 MB, each working agent ~570 MB more; idle agents rest.' },
         { key: 'ASTRYX_PLAYGROUND_AGENT_MB', label: 'Memory for one working agent', kind: 'int', unit: 'MB', help: 'Room the agents runtime must still have under its own cap before another company wakes.' },

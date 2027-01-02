@@ -106,7 +106,7 @@ async def run(store: str, arun_dsn: str, t: Path):
             return await fn(conn, *args)
     st = cogsettings.Settings({"CLAUDE_CODE_OAUTH_TOKEN": SHARED}, cogsettings.seal_key(SigningKey.generate()))
     await db(st.refresh, True)
-    await db(st.put, {"ASTRYX_PLAYGROUND": True, "ASTRYX_PLAYGROUND_MAX_AWAKE": 2, "ASTRYX_PLAYGROUND_TOKEN_CAP": 1000,
+    await db(st.put, {"ASTRYX_PLAYGROUND_MAX_AWAKE": 2, "ASTRYX_PLAYGROUND_TOKEN_CAP": 1000,
                       "ASTRYX_PLAYGROUND_WARM_S": 5}, None)
     life = cog_life.Life(db, st, arun_dsn)
     mem = {"host": 100_000, "agents": 100_000}      # plenty, unless an arm says otherwise (L8)
@@ -122,6 +122,11 @@ async def run(store: str, arun_dsn: str, t: Path):
                 return
             await asyncio.sleep(0.05)
     a_sql = lambda sql, *args: life.arun.q(sql, *args)
+
+    print("L0 NOBODY")
+    os.environ["FX_LOG"] = str(t / "nobody.jsonl")
+    check("no company: a tick asks nothing of the root tool", await life.tick() == {} and not (t / "nobody.jsonl").exists())
+    os.environ["FX_LOG"] = str(log)
 
     print("L1 CREATE")
     u1 = await user("ann@fx.test")
@@ -215,8 +220,10 @@ async def run(store: str, arun_dsn: str, t: Path):
     await conn.execute("UPDATE org_life SET tokens = 0, own_tokens = 0, login = 'shared' WHERE key = %s", (key,))
     await a_sql("INSERT INTO rt.turn (tenant, tokens_in, tokens_cached, tokens_out) VALUES (%s, 600, 1000, 300)", key)
     running.write_text(f"{key}\n{k3}\n")
-    await life.meter()
+    check("playground mode is off here", st.get("ASTRYX_PLAYGROUND") is False)
+    out = await life.tick()
     row = await db(cog_life.of_key, key)
+    check("a tick meters and caps a company all the same", out.get("capped") == 1, out)
     check("tokens = fresh + cached/10 + out (1000): past the cap of 1000 → paused, tokens", row["tokens"] == 1000
           and row["state"] == "paused" and row["stop_reason"] == "tokens", row)
     await conn.execute("UPDATE org_life SET login = 'own', state = 'running' WHERE key = %s", (key,))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A cog's companies in PLAYGROUND MODE (the super admin's setting ASTRYX_PLAYGROUND, src/astryx/cogsettings.py):
+"""A cog's companies in PLAYGROUND MODE (ASTRYX_PLAYGROUND in the cog's .env, src/astryx/cogsettings.py):
 each account gets its own company at sign-up, idle companies are paused, long-paused ones shut down, unvisited ones
 removed, and the free token allowance is metered.
 
@@ -449,6 +449,12 @@ class Life:
         return d
 
     # ------------------------------------------------------------ the tick (astryx-cog-life.timer)
+    async def tick(self) -> dict:
+        """meter and reap, for as long as there is a company: what lets new ones in never decides who watches these."""
+        if not await self.db(every):
+            return {}
+        return {"capped": await self.meter(), **await self.reap()}
+
     async def meter(self) -> int:
         """Each company's tokens from arun; pause those on the shared login past their cap. The count paused."""
         n = 0
@@ -580,13 +586,9 @@ async def _tick() -> int:
         async with lock:
             return await fn(conn, *args)
     await db(st.refresh, True)
-    if not st.get("ASTRYX_PLAYGROUND"):
-        return 0
-    life = Life(db, st, env.get("ASTRYX_ARUN_DSN", ""))
-    paused = await life.meter()
-    out = await life.reap()
-    if paused or any(out.values()):
-        print(f"cog_life: capped {paused}, " + ", ".join(f"{k} {v}" for k, v in out.items()))
+    out = await Life(db, st, env.get("ASTRYX_ARUN_DSN", "")).tick()
+    if any(out.values()):
+        print("cog_life: " + ", ".join(f"{k} {v}" for k, v in out.items()))
     return 0
 
 

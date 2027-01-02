@@ -8,6 +8,7 @@
      cog's key opens nothing (falls back); the admin view shows only set + the last four, never the value
   S4 ALLOWLIST: patterns are normalised (address, *@domain, *); bad ones refused; with ASTRYX_COG_ALLOWLIST off anyone
      may join, on only a match
+  S7 HOST: open sign-up is the .env's alone: the app's write is refused, an old row is ignored and said
   S5 MAIL: the mailbox dict exists only with MAIL_FROM and MAIL_SMTP, from rows or the .env
 Exit 0 · 1 · 77 (no database).
 """
@@ -47,8 +48,8 @@ async def run(dsn: str):
     check("no row, no .env: the default", s.get("ASTRYX_PLAYGROUND") is False and s.get("ASTRYX_SIGNIN_PASSWORD") is True)
 
     print("S2 OVERRIDE")
-    err = await s.put(conn, {"ASTRYX_COG_SIGNUP_DAILY": 5, "ASTRYX_PLAYGROUND": "on"}, None)
-    check("a row wins", not err and s.get("ASTRYX_COG_SIGNUP_DAILY") == 5 and s.get("ASTRYX_PLAYGROUND") is True, err)
+    err = await s.put(conn, {"ASTRYX_COG_SIGNUP_DAILY": 5, "ASTRYX_SIGNIN_CODE": "on"}, None)
+    check("a row wins", not err and s.get("ASTRYX_COG_SIGNUP_DAILY") == 5 and s.get("ASTRYX_SIGNIN_CODE") is True, err)
     err = await s.put(conn, {"ASTRYX_COG_SIGNUP_DAILY": -1, "ASTRYX_PLAYGROUND_IDLE_MIN": 9}, None)
     check("an invalid value refuses the batch", "ASTRYX_COG_SIGNUP_DAILY" in err
           and s.get("ASTRYX_PLAYGROUND_IDLE_MIN") == 30, f"{err} {s.get('ASTRYX_PLAYGROUND_IDLE_MIN')}")
@@ -56,6 +57,7 @@ async def run(dsn: str):
     check("an unknown key is refused", err == {"NOPE": "unknown setting"}, err)
     await s.put(conn, {"ASTRYX_COG_SIGNUP_DAILY": None}, None)
     check("None returns it to the .env", s.get("ASTRYX_COG_SIGNUP_DAILY") == 40 and s.source("ASTRYX_COG_SIGNUP_DAILY") == "env")
+    check("None for a key with no row: nothing to do", await s.put(conn, {"ASTRYX_COG_SIGNUP_DAILY": None}, None) == {})
 
     print("S3 SECRETS")
     secret = "fx-dummy-client-secret-1234"
@@ -99,6 +101,18 @@ async def run(dsn: str):
     await s.put(conn, {"ASTRYX_DEFAULT_MODEL": "Sonnet"}, None)
     await s.refresh(conn, force=True)
     check("a harness option is kept, lower-cased", s.get("ASTRYX_DEFAULT_MODEL") == "sonnet", s.get("ASTRYX_DEFAULT_MODEL"))
+
+    print("S7 THE SERVER OWNER'S")
+    err = await s.put(conn, {"ASTRYX_PLAYGROUND": True, "ASTRYX_COG_SIGNUP_DAILY": 7}, None)
+    check("the app can't open sign-up, nor write anything beside it", list(err) == ["ASTRYX_PLAYGROUND"]
+          and s.get("ASTRYX_COG_SIGNUP_DAILY") == 40, err)
+    await conn.execute("INSERT INTO settings (key, value) VALUES ('ASTRYX_PLAYGROUND', 'true')")
+    await s.refresh(conn, force=True)
+    v = s.view()["settings"]["ASTRYX_PLAYGROUND"]
+    check("a row an older version wrote counts for nothing, and the view says so", s.get("ASTRYX_PLAYGROUND") is False
+          and v == {"source": "default", "value": False, "host": True, "ignored": True}, v)
+    on = await cogsettings.Settings({"ASTRYX_PLAYGROUND": "1"}, key).refresh(conn, force=True)
+    check("the .env opens it", on.get("ASTRYX_PLAYGROUND") is True)
     await conn.close()
 
 
