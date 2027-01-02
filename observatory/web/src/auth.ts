@@ -322,7 +322,7 @@ export interface Company {
   key?: string; name?: string; state: 'none' | 'creating' | 'running' | 'paused' | 'stopped' | 'failed'
   stop_reason?: string | null; note?: string | null; pct?: number; agents?: number; live?: number; awake?: number
   staff?: { name: string; model: string }[]; pages?: boolean; tokens?: number; cap?: number; tokens_out?: boolean
-  login?: 'own' | 'shared'; idle_min?: number; refused?: 'full' | 'tokens_out' | 'busy'
+  login?: 'own' | 'shared'; idle_min?: number; at_conn_limit?: boolean | null; refused?: 'full' | 'tokens_out' | 'busy'
 }
 export async function company(path = 'state', body?: unknown): Promise<{ status: number; data: Company | null; error?: string }> {
   try {

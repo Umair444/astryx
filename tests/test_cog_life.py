@@ -21,18 +21,22 @@ create, puts the company in a registry whose ports are this test's listening soc
   L8 MEMORY: the server's free memory is the limit: a wake is 'full' when the host can't hold COMPANY_MB more, or arun
      can't hold one more working agent; with no ceiling (MAX_AWAKE 0) memory alone decides; a company made while
      full is built and held paused ('full'); read_memory parses MemAvailable less the reserve and arun's cgroup
+  L9 CONNECTIONS: a company is at_conn_limit exactly when Postgres refuses its login role's next connection, paused or
+     awake; a parallel worker is not one; a role without a limit never is; no role in the registry, or none of that name,
+     is unknown, never "not at it"; a tick names it with who holds them, and no query
 Exit 0 · 1 · 77 (no database).
 """
 import asyncio
 import json
 import os
+import secrets
 import socket
 import sys
 import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / "src"))
+sys.path[:0] = [str(REPO / "src"), str(REPO)]          # the root for _oracle_debris's devtools import
 
 from astryx.security.sqlguard.estate import gate  # noqa: E402
 gate('test_cog_life', REPO, deps=('psycopg', 'nacl'), env=False)
@@ -79,6 +83,8 @@ async def _const(v):
 
 async def run(store: str, arun_dsn: str, t: Path):
     import psycopg
+    from _oracle_debris import reap
+    from psycopg.conninfo import make_conninfo
     from nacl.signing import SigningKey
     from astryx import cog_life, cogsettings, orgs
 
@@ -88,8 +94,8 @@ async def run(store: str, arun_dsn: str, t: Path):
     for s in socks:
         s.bind(("127.0.0.1", 0))
         s.listen(16)
-    ports_f.write_text(json.dumps({"astryx-observatory-org": socks[0].getsockname()[1],
-                                   "astryx-canvas": socks[1].getsockname()[1]}))
+    up = {"astryx-observatory-org": socks[0].getsockname()[1], "astryx-canvas": socks[1].getsockname()[1]}
+    ports_f.write_text(json.dumps(up))
     running.write_text("")
     (t / "tool").write_text(TOOL)
     (t / "tool").chmod(0o755)
@@ -121,6 +127,21 @@ async def run(store: str, arun_dsn: str, t: Path):
             if key not in life.busy:
                 return
             await asyncio.sleep(0.05)
+
+    def pages(key, at):
+        d = json.loads(reg.read_text())
+        d["orgs"][key]["ports"] = at
+        reg.write_text(json.dumps(d))
+
+    async def wake_from_down(key):
+        """Wake a company whose pages are down; they come up once the tool was told to start it."""
+        pages(key, {"astryx-observatory-org": 1, "astryx-canvas": 1})
+        n = len(calls())
+        wake = asyncio.create_task(life.wake(await db(cog_life.of_key, key)))
+        while not wake.done() and "start" not in [x["args"][0] for x in calls()[n:]]:
+            await asyncio.sleep(0.05)
+        pages(key, up)
+        return await wake
     a_sql = lambda sql, *args: life.arun.q(sql, *args)
 
     print("L0 NOBODY")
@@ -173,17 +194,8 @@ async def run(store: str, arun_dsn: str, t: Path):
     check("paused, pages up: start only, no new login", out == "ok" and [x["args"][0] for x in c] == ["start"], c)
     check("...and running again", (await db(cog_life.of_key, key))["state"] == "running")
     await life.pause(key, "idle")
-    ports_f.write_text(json.dumps({"astryx-observatory-org": 1, "astryx-canvas": 1}))
-    d = json.loads(reg.read_text())
-    d["orgs"][key]["ports"] = {"astryx-observatory-org": 1, "astryx-canvas": 1}
-    reg.write_text(json.dumps(d))
     n = len(calls())
-    wake = asyncio.create_task(life.wake(await db(cog_life.of_key, key)))
-    await asyncio.sleep(0.8)
-    d["orgs"][key]["ports"] = {"astryx-observatory-org": socks[0].getsockname()[1],
-                               "astryx-canvas": socks[1].getsockname()[1]}
-    reg.write_text(json.dumps(d))
-    out = await wake
+    out = await wake_from_down(key)
     c = calls()[n:]
     check("pages down: login then start (waits for the pages)", out == "ok" and [x["args"][0] for x in c] == ["login", "start"]
           and c[0]["stdin"] == SHARED, c)
@@ -208,7 +220,7 @@ async def run(store: str, arun_dsn: str, t: Path):
     check("saved sealed", OWN not in (await cur.fetchone())[0])
     await life.pause(k2, "owner")
     n = len(calls())
-    out = await life.wake(await db(cog_life.of_key, k3))
+    out = await wake_from_down(k3)
     c = calls()[n:]
     row3 = await db(cog_life.of_key, k3)
     check("its own login: no cap; the tool got the OWN token; the row says own", out == "ok" and c[0]["args"][0] == "login"
@@ -351,6 +363,77 @@ async def run(store: str, arun_dsn: str, t: Path):
     check("arun with no cap: agents None (no limit)", cog_life.read_memory(0, str(mi), str(cg))["agents"] is None)
     check("unreadable: both None (no limit, never a false full)",
           cog_life.read_memory(0, str(t / "no"), str(t / "no")) == {"host": None, "agents": None})
+
+    print("L9 CONNECTIONS")
+    role, reader, pw = f"astryx_fx_conn_{os.getpid()}", f"astryx_fx_reader_{os.getpid()}", secrets.token_hex(8)
+    admin = psycopg.connect(arun_dsn, autocommit=True)
+    reap(admin)
+    dbname = (await a_sql("SELECT current_database()"))[0][0]
+    entry = json.loads(reg.read_text())
+
+    def registered(name):
+        entry["orgs"].setdefault(k3, {})["role"] = name
+        reg.write_text(json.dumps(entry))
+
+    async def limit():
+        return (await life.state(await db(cog_life.of_key, k3))).get("at_conn_limit")
+
+    async def login():
+        return await psycopg.AsyncConnection.connect(make_conninfo(arun_dsn, user=role, password=pw,
+                                                                   application_name="fx-service"), autocommit=True)
+
+    async def refused():
+        try:
+            held.append(await login())
+            return False
+        except psycopg.OperationalError as e:
+            return "too many connections" in str(e)
+    held = []
+    admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{pw}' CONNECTION LIMIT 3")
+    admin.execute(f"CREATE ROLE {reader} LOGIN PASSWORD '{pw}'")
+    try:
+        admin.execute(f"GRANT CONNECT ON DATABASE {dbname} TO {role}, {reader}")
+        await conn.execute("UPDATE org_life SET state = 'paused' WHERE key = %s", (k3,))
+        registered(None)
+        check("no role in the registry: unknown", await limit() is None, await limit())
+        registered(role + "_typo")
+        check("no role of that name: unknown, never 'not at it'", await limit() is None, await limit())
+        registered(role)
+        held += [await login(), await login()]
+        await held[0].execute("SET debug_parallel_query = on")
+        slow = asyncio.create_task(held[0].execute("SELECT pg_sleep(30)"))
+        for _ in range(200):
+            seen = (await a_sql("SELECT count(*) FROM pg_stat_activity WHERE usename = %s", role))[0][0]
+            if seen == 3:
+                break
+            await asyncio.sleep(0.05)
+        check("two sessions and a parallel worker, limit 3: not at it", seen == 3 and await limit() is False, (seen, await limit()))
+        check("...and Postgres takes the third", not await refused())
+        check("three sessions: at it, though the company is paused", await limit() is True, await limit())
+        check("...and Postgres refuses the next", await refused())
+        plain = cog_life.Arun(make_conninfo(arun_dsn, user=reader, password=pw))
+        check("a reader without monitoring rights sees it too", await plain.at_conn_limit(role) is True)
+        await plain.conn.close()
+        line = (await life.tick()).get("at_conn_limit")
+        check("a tick names the company and who holds them, by name and state", len(line or []) == 1 and line[0].startswith(k3)
+              and "2 'fx-service' idle" in line[0] and "'fx-service' active" in line[0] and "oldest transaction" in line[0], line)
+        check("...and no query of theirs", "pg_sleep" not in str(line), line)
+        check("...and nobody holds a role that isn't there", await life.arun.holders(role + "_typo") == "")
+        admin.execute(f"ALTER ROLE {role} CONNECTION LIMIT -1")
+        check("a role without a limit is never at it", await limit() is False, await limit())
+        check("...so a tick names nobody", (await life.tick()).get("at_conn_limit") == [])
+        await held[0].cancel_safe()
+        await asyncio.gather(slow, return_exceptions=True)
+        was, life.arun = life.arun, gone
+        check("arun unreachable: nothing is said of it", await limit() is None and await life.crowded() == [])
+        life.arun = was
+    finally:
+        for c in held:
+            await c.close()
+        admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = ANY(%s)", ([role, reader],))
+        admin.execute(f"DROP OWNED BY {role}, {reader}")
+        admin.execute(f"DROP ROLE {role}, {reader}")
+        admin.close()
     await conn.close()
     for s in socks:
         s.close()

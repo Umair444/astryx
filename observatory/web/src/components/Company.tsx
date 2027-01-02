@@ -164,6 +164,7 @@ export default function CompanyScreen() {
             : c.state === 'creating' ? 'Being set up.' : `${c.state === 'paused' ? 'Paused' : 'Shut down'}. ${WHY[c.stop_reason ?? ''] ?? ''}`}
           {c.state === 'running' && c.idle_min ? ` It pauses after ${c.idle_min} minutes without you, and wakes when you open it.` : ''}
         </p>
+        {c.at_conn_limit && <p role="status" className="mt-2 text-[14px] text-ink-dim">Your company is using all its database connections. New ones are refused until some close, so some answers may not come.</p>}
         <div className="mt-5 flex flex-wrap gap-3">
           {c.state === 'running'
             ? <button className="ax-action px-4 py-2 rounded-xl text-[13px]" disabled={!!busy} onClick={() => act('pause', {}, 'Paused. Open the chat to wake it.')}>{busy === 'pause' ? 'Pausing…' : 'Pause it'}</button>

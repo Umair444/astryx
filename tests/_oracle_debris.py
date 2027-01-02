@@ -30,6 +30,7 @@ DIRLESS_GRACE_S = 3600                                         # see reap()'s di
 TEST_ROLE = re.compile(r"^astryx_hardendep_(\d+)$|^astryx_hardenforeign_(\d+)$"   # test_init_harden's two planted LOGIN roles
                        r"|^astryx_fx_rot_(\d+)$|^astryx_fx_rot_sync_(\d+)$"     # test_rotate_db_password, test_pg_role_sync
                        r"|^astryx_fx_drill_(\d+)$"                              # test_restore_drill's NOLOGIN group
+                       r"|^astryx_fx_conn_(\d+)$|^astryx_fx_reader_(\d+)$"      # test_cog_life's limited org role, its plain reader
                        r"|^bc_(\d+)x100[0-3]$")    # runscope's synthetic orphans (reused / outside / foreign / unstamped)
 
 

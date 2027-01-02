@@ -193,6 +193,31 @@ class Arun:
             return 0
         return int(left) - len(awake) * orgs.ORG_CONNECTIONS
 
+    async def at_conn_limit(self, role: str | None) -> bool | None:
+        """Login role `role` holds all the connections it may (its CONNECTION LIMIT, devtools/cog_roles.py): Postgres
+        refuses its next one, until some close. Asked from here because a refused process can't say so itself. A reading
+        of this moment: a short spike between two looks is missed, and nobody is woken by it. None: no such role.
+        Parallel workers don't count towards the limit (measured on 18.6); a reader without pg_read_all_stats sees no
+        backend_type and counts them too."""
+        r = await self.q(
+            "SELECT r.rolconnlimit >= 0 AND r.rolconnlimit <= (SELECT count(*) FROM pg_stat_activity a"
+            " WHERE a.usename = r.rolname AND a.backend_type IS DISTINCT FROM 'parallel worker')"
+            " FROM pg_roles r WHERE r.rolname = %s", role)
+        return r[0][0] if r else None
+
+    async def holders(self, role: str) -> str:
+        """Who holds its connections: how many by name and state, and the oldest open transaction's age. Never a query:
+        that is the company's data, and this goes to the server owner's journal. A name is quoted: the company chose it.
+        States and ages need pg_read_all_stats: without it Postgres hides them, and each line says 'state hidden'
+        (measured on 18.6). Not yet tried with a real cog's arun role."""
+        rows = await self.q(
+            "SELECT coalesce(nullif(application_name, ''), 'unnamed'), coalesce(state, 'state hidden'), count(*),"
+            " extract(epoch FROM now() - min(xact_start))::int FROM pg_stat_activity WHERE usename = %s"
+            " GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2", role)
+        ages = [r[3] for r in rows if r[3] is not None]
+        return "; ".join([f"{n} {name!r} {state}" for name, state, n, _ in rows]
+                         + ([f"oldest transaction {max(ages)} s"] if ages else []))
+
     async def turning(self, key: str) -> bool:
         """An agent of it is mid-turn now (a lease still held)."""
         return bool((await self.q("SELECT count(*) FROM rt.turn WHERE tenant = %s AND ended_at IS NULL"
@@ -286,12 +311,15 @@ class Life:
         memory cap (None when its unit has none or it can't be read). Read fresh each time: agents rest when idle."""
         return read_memory(self.st.get("ASTRYX_PLAYGROUND_RESERVE_MB"))
 
+    def role(self, key: str) -> str | None:
+        """Its login role on the database server, as the registry has it."""
+        return (_registry().get("orgs", {}).get(key) or {}).get("role")
+
     async def free(self, but: str = "") -> dict:
         """What the server has left for companies: memory(), and the database server's `connections` nobody was promised.
         One being woken now (`busy`) has its share already; `but` is the one this is asked for."""
-        reg = _registry().get("orgs", {})
         awake = (await self.db(awake_keys) | self.busy) - {but}
-        return {**self.memory(), "connections": await self.arun.free_connections([(reg.get(k) or {}).get("role") for k in awake])}
+        return {**self.memory(), "connections": await self.arun.free_connections([self.role(k) for k in awake])}
 
     def more(self, free: dict) -> int | None:
         """How many more companies `free` holds: each needs COMPANY_MB of the host, AGENT_MB under arun's cap (one warm
@@ -443,6 +471,7 @@ class Life:
         try:
             d.update(await self.arun.warm(key, self.st.get("ASTRYX_PLAYGROUND_WARM_S")))
             d["staff"] = await self.arun.staff(key)
+            d["at_conn_limit"] = await self.arun.at_conn_limit(self.role(key))
         except Exception as e:  # noqa: BLE001 — arun unreachable: the state alone
             print(f"cog_life: arun: {type(e).__name__}", file=sys.stderr)
         d["pages"] = await pages_up(key)
@@ -453,7 +482,7 @@ class Life:
         """meter and reap, for as long as there is a company: what lets new ones in never decides who watches these."""
         if not await self.db(every):
             return {}
-        return {"capped": await self.meter(), **await self.reap()}
+        return {"capped": await self.meter(), **await self.reap(), "at_conn_limit": await self.crowded()}
 
     async def meter(self) -> int:
         """Each company's tokens from arun; pause those on the shared login past their cap. The count paused."""
@@ -475,6 +504,18 @@ class Life:
                 except LifeError as e:
                     print(f"cog_life: pausing {row['key']} at its cap: {e}", file=sys.stderr)
         return n
+
+    async def crowded(self) -> list[str]:
+        """The companies at their connection limit, each with who holds them: only while it lasts can that be seen."""
+        out = []
+        for row in await self.db(every):
+            role = self.role(row["key"])
+            try:
+                if await self.arun.at_conn_limit(role):
+                    out.append(f"{row['key']} ({await self.arun.holders(role)})")
+            except Exception:  # noqa: BLE001 — arun unreachable: unknown, so not named
+                continue
+        return out
 
     async def _turning(self, key: str) -> bool:
         try:
