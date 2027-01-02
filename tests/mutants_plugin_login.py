@@ -5,18 +5,19 @@
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-LOGIN, GATE, API = "src/astryx/plugins/login.py", "src/astryx/plugins/gateway.py", "observatory/api/plugins.py"
+LOGIN, ROAD = "src/astryx/plugins/login.py", "src/astryx/plugins/publisher.py"
+GATE, API = "src/astryx/plugins/gateway.py", "observatory/api/plugins.py"
 ORACLE, PAGE = REPO / "tests" / "test_plugin_login.py", REPO / "tests" / "test_plugins_api.py"
 TIMEOUT = 120
 
 MUTANTS = {
-    "A1 any domain may sign the owner in": (LOGIN, "domain(u.hostname) != domain(p.hostname)", "False"),
-    "A2 a shared domain's tenants are one company": (LOGIN, "PublicSuffixList()", "PublicSuffixList(only_icann=True)"),
-    "A3 a description's addresses go unchecked": (LOGIN, '(why := own(meta.get(k), url))', '(why := "")'),
-    "A4 a description of another resource is taken": (LOGIN, 'if not _same(about.get("resource"), url):', "if False:"),
-    "A5 an issuer that isn't the one named is taken": (LOGIN, 'if not _same(meta.get("issuer"), issuer):', "if False:"),
-    "B1 a private address is reached": (LOGIN, "if not all(ipaddress.ip_address(a).is_global for a in found):", "if False:"),
-    "B2 connected by name, looked up again": (LOGIN, "request.url.copy_with(host=found[0])", "request.url"),
+    "A1 any domain may sign the owner in": (ROAD, "domain(u.hostname) != domain(p.hostname)", "False"),
+    "A2 a shared domain's tenants are one company": (ROAD, "PublicSuffixList()", "PublicSuffixList(only_icann=True)"),
+    "A3 a description's addresses go unchecked": (ROAD, '(why := own(meta.get(k), url))', '(why := "")'),
+    "A4 a description of another resource is taken": (ROAD, 'if not _same(about.get("resource"), url):', "if False:"),
+    "A5 an issuer that isn't the one named is taken": (ROAD, 'if not _same(meta.get("issuer"), issuer):', "if False:"),
+    "B1 a private address is reached": (ROAD, "if not all(ipaddress.ip_address(a).is_global for a in found):", "if False:"),
+    "B2 connected by name, looked up again": (ROAD, "request.url.copy_with(host=found[0])", "request.url"),
     "C1 a sign-in can be used twice": (LOGIN, 'return s.pop("signing_in") if', 'return s["signing_in"] if'),
     "C2 anybody's state will do": (LOGIN, 'hmac.compare_digest(got.get("state", "").encode(), row["state"].encode())', "True"),
     "C3 it never runs out": (LOGIN, 'row["until"] < time.time()', "False"),
@@ -32,6 +33,7 @@ MUTANTS = {
     "E1 a 401 leaves the token as good": (GATE, "if r.status_code == 401:", "if False:"),
     "E2 a person's call carries the org's sign-in": (GATE, 'ours = D.carries_login(caller.get("entity", ""))', "ours = True"),
     "E3 any 403 is the sign-in's": (GATE, '"insufficient_scope" in r.headers.get("www-authenticate", "")', "True"),
+    "G1 every plugin call needs the sign-in's packages": (LOGIN, "from . import decide as D, store\n", "from . import decide as D, store\nimport httpx\n"),
     "F1 sent back to any origin": (API, "if not re.fullmatch(", "if False and not re.fullmatch(", PAGE),
     "F2 this machine too, when a front is declared": (API, "if origin != site:", "if False:", PAGE),
     "F4 another org's page, declared by mistake, is taken": (API, "if room and at.path != room:", "if False:", PAGE),

@@ -659,8 +659,8 @@ Each step lands with its tests and keeps the swap rule. Nothing lands on main be
 
 ## 15. Open
 
-- **Login (org → publisher credential), so hosted effects are real.** Built (`src/astryx/plugins/login.py`; its docstring
-  holds the reasons). One record in the plugin's 0600 secrets file, for the url it was obtained for: a key the owner pasted
+- **Login (org → publisher credential), so hosted effects are real.** Built (`src/astryx/plugins/login.py`, and
+  `publisher.py` for the road there; their docstrings hold the reasons). One record in the plugin's 0600 secrets file, for the url it was obtained for: a key the owner pasted
   (12-13), or a sign-in at a hosted plugin's publisher (OAuth 2.1, 2027-01). The manifest says only `"login": {"kind":
   "oauth", "scopes": […]}`: where the owner signs in and where tokens go is derived, never declared, because a manifest is
   written by the party to guard against. Every address is on the plugin url's own registrable domain, by the public suffix

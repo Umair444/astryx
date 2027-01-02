@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The org's sign-in at a hosted plugin's publisher (src/astryx/plugins/login.py), against stand-in publishers that
-register, sign in, rotate and misbehave. No network: login.Guard's own transport and resolver are stood in, its checks are
+"""The org's sign-in at a hosted plugin's publisher (src/astryx/plugins/login.py, publisher.py), against stand-in publishers that
+register, sign in, rotate and misbehave. No network: road.Guard's own transport and resolver are stood in, its checks are
 the real ones.
 
   L1 DOMAIN   a sign-in's every address is on the plugin url's own registrable domain: split hosts pass; another company's,
@@ -26,6 +26,7 @@ import json
 import multiprocessing
 import os
 import sys
+import subprocess
 import tempfile
 import threading
 import time
@@ -40,7 +41,7 @@ gate("test_plugin_login", REPO, deps=("httpx", "mcp", "publicsuffixlist"), env=F
 TMP = tempfile.TemporaryDirectory(prefix="astryx-login-")
 os.environ["ASTRYX_PLUGINS_DIR"] = TMP.name
 import httpx  # noqa: E402
-from astryx.plugins import gateway as G, login, store  # noqa: E402
+from astryx.plugins import gateway as G, login, publisher as road, store  # noqa: E402
 
 FAILS = []
 URL = "https://mcp.shop.example/mcp"
@@ -122,8 +123,8 @@ async def _resolve(host, port):
     return got.pop(0) if len(got) > 1 else got[0]
 
 
-login._resolve = _resolve
-login.httpx.AsyncHTTPTransport = lambda *a, **k: httpx.MockTransport(_answer)
+road._resolve = _resolve
+road.httpx.AsyncHTTPTransport = lambda *a, **k: httpx.MockTransport(_answer)
 
 
 def publisher(**kw) -> Publisher:
@@ -152,7 +153,7 @@ async def signed_in(p, **kw):
 
 def domain():
     print("L1 DOMAIN")
-    ok = lambda a, b: login.own(a, b) == ""  # noqa: E731
+    ok = lambda a, b: road.own(a, b) == ""  # noqa: E731
     arm("its own host, and a sibling on its own domain", ok("https://mcp.stripe.com/x", "https://mcp.stripe.com/")
         and ok("https://access.stripe.com/token", "https://mcp.stripe.com/") and ok("https://vercel.com/a", "https://mcp.vercel.com/"))
     arm("another company's", not ok("https://access.stripe.com/token", "https://mcp.evil.example/mcp"))
@@ -161,9 +162,9 @@ def domain():
     arm("a name that only ends like it", not ok("https://notstripe.com/", "https://mcp.stripe.com/"))
     arm("plain http, a userinfo address, an address by number, nothing at all", not any(ok(u, URL) for u in (
         "http://auth.shop.example/", "https://me@auth.shop.example/", "https://93.184.216.34/", "", None)))
-    arm("one trailing slash aside, the same address; nothing else is", login._same(URL + "/", URL) and login._same(URL, URL + "/")
-        and not any(login._same(x, URL) for x in (URL.replace("/mcp", "/MCP"), URL + "/x", URL + "//", None)))
-    arm("the suffix list says its date", len(login.SUFFIXES_OF) == 8 and login.SUFFIXES_OF.isdigit(), login.SUFFIXES_OF)
+    arm("one trailing slash aside, the same address; nothing else is", road._same(URL + "/", URL) and road._same(URL, URL + "/")
+        and not any(road._same(x, URL) for x in (URL.replace("/mcp", "/MCP"), URL + "/x", URL + "//", None)))
+    arm("the suffix list says its date", len(road.SUFFIXES_OF) == 8 and road.SUFFIXES_OF.isdigit(), road.SUFFIXES_OF)
 
 
 async def start():
@@ -225,7 +226,7 @@ async def guard():
     arm("an IPv6 address: a request to it, Host and TLS keep the name", at and all(s[3] == "2606:4700:4700::1111" and s[4] == p.auth
         for s in at) and str(httpx.URL(f"https://{p.auth}/t").copy_with(host=at[0][3])) == "https://[2606:4700:4700::1111]/t", at)
     p = publisher()
-    got = await login._ask(URL, "GET", "https://auth.shop.example/hop")
+    got = await road.ask(URL, "GET", "https://auth.shop.example/hop")
     arm("a redirect is an answer, never followed", got[0] == 302 and len(p.seen) == 1, got)
 
 
@@ -358,7 +359,7 @@ def serve(status, header="", tools=None):
 
 async def call():
     print("L6 CALL")
-    login.httpx.AsyncHTTPTransport = HTTP
+    road.httpx.AsyncHTTPTransport = HTTP
     entry = {"id": "shop", "manifest": {"schema": 2, "id": "shop", "mcp": {"url": URL}, "hosts": ["mcp.shop.example"]}}
     carry, G.may_carry_secret = G.may_carry_secret, lambda w: ""          # the stand-in place is plain http on this machine
 
@@ -383,11 +384,11 @@ async def call():
     out, sent, until = await ask(401, entity="card:3/person:wa-x")
     arm("a person's call carries nothing, and a 401 to it touches nothing", sent == [""] and until > 0, (out, sent, until))
     s, sent = serve(401)
-    login.httpx.AsyncHTTPTransport = lambda *a, **k: httpx.MockTransport(_answer)
+    road.httpx.AsyncHTTPTransport = lambda *a, **k: httpx.MockTransport(_answer)
     p = publisher()
     await signed_in(p)
     store.seal("shop", lambda x: x["login"].update(until=0))
-    login.httpx.AsyncHTTPTransport, n = HTTP, len(p.seen)
+    road.httpx.AsyncHTTPTransport, n = HTTP, len(p.seen)
     out = await G.run(None, {"entity": "agent:cook"}, entry, "t", {}, where={"url": f"http://127.0.0.1:{s.server_port}/mcp", "uds": None,
                       "hosts": []}, classes={}, pins={}, grants=set(), timeout=5)
     s.shutdown()
@@ -410,7 +411,7 @@ async def call():
 
 async def out():
     print("L7 OUT")
-    login.httpx.AsyncHTTPTransport = lambda *a, **k: httpx.MockTransport(_answer)
+    road.httpx.AsyncHTTPTransport = lambda *a, **k: httpx.MockTransport(_answer)
     p = publisher()
     await signed_in(p)
     await login.sign_out("shop")
@@ -421,11 +422,22 @@ async def out():
     arm("a publisher that is down changes nothing: forgotten", not login.signed_in("shop", URL))
 
 
+def alone():
+    """Only signing in needs its packages: an install that has the code and not yet them still reads and calls."""
+    print("WITHOUT ITS PACKAGES")
+    blocked = "import sys; sys.modules.update(httpx=None, publicsuffixlist=None); "
+    for what in ("astryx.plugins.gateway", "astryx.people.people"):
+        r = subprocess.run([sys.executable, "-c", blocked + f"import {what}"], capture_output=True, text=True,
+                           env={**os.environ, "PYTHONPATH": str(REPO / "src")})
+        arm(f"{what} loads", r.returncode == 0, r.stderr[-300:])
+
+
 HTTP = None
 
 
 async def main():
     domain()
+    alone()
     for step in (start, guard, finish, bearer, call, out):
         await step()
 

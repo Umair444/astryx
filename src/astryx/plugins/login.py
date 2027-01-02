@@ -9,11 +9,7 @@ plugin's publisher, whose tokens core holds because core carries the bearer.
     sign_out(pid)               forget it, and tell the publisher
 
 What holds it up:
-- A plugin's manifest is a stranger's words, so nothing in it says where the owner signs in or a token goes. Every
-  address (sign-in page, registration, token, revocation) must be https on the plugin url's OWN registrable domain
-  (`own`): a plugin naming another company's sign-in would otherwise be sent the owner's token for that company.
-  This holds where everything under that domain is the publisher's. It doesn't where a company lets strangers publish
-  by path on the domain it signs people in at, nor for a shared domain newer than the suffix list (`SUFFIXES_OF`).
+- Where the owner signs in, and where a token goes, is never the manifest's word: see publisher.py.
 - A credential goes only to the url it was obtained for: an update that moves the plugin has to be signed in again.
 - A code is useless without the verifier, which never leaves the pending row. State and PKCE are what stop a planted
   code, not the session cookie: a page on another loopback port is same-site and gets that cookie too.
@@ -26,89 +22,18 @@ import base64
 import fcntl
 import hashlib
 import hmac
-import ipaddress
 import secrets
-import socket
 import time
 from contextlib import asynccontextmanager
-from importlib.metadata import version
 from urllib.parse import parse_qs, urlencode, urlsplit
-
-import httpx
-from publicsuffixlist import PublicSuffixList
 
 from . import decide as D, store
 
-SUFFIXES = PublicSuffixList()                      # bundled, its private section (github.io, workers.dev) included
-SUFFIXES_OF = version("publicsuffixlist").rsplit(".", 1)[-1]                   # the list's date, YYYYMMDD
-PENDING_S, EARLY_S, TIMEOUT, WAIT_S = 600, 60, 10.0, 20.0
-WELL_KNOWN = "/.well-known/oauth-"
+PENDING_S, EARLY_S, WAIT_S = 600, 60, 20.0
 
 
 class Refused(Exception):
     """No sign-in, or no credential to send: why, in a line."""
-
-
-class NoAnswer(Refused):
-    """The publisher didn't answer, so what it did is unknown."""
-
-
-# ------------------------------------------------------------------------------------------------- where it may go
-def own(url: str, plugin_url: str) -> str:
-    """Why `url` is NOT the plugin's publisher ("" = it is): https, and the plugin url's own registrable domain. Pure."""
-    u, p = urlsplit(url or ""), urlsplit(plugin_url)
-    if u.scheme != "https" or u.username is not None:
-        return f"{u.hostname or 'an address'} isn't a plain https address"
-    domain = lambda h: SUFFIXES.privatesuffix((h or "").lower())  # noqa: E731
-    if not domain(u.hostname) or domain(u.hostname) != domain(p.hostname):
-        return f"{u.hostname} isn't on the plugin's own domain ({p.hostname})"
-    return ""
-
-
-async def _resolve(host: str, port: int) -> list[str]:
-    try:
-        got = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except OSError:
-        return []
-    return [a[4][0] for a in got]
-
-
-class Guard(httpx.AsyncBaseTransport):
-    """Every request of a sign-in goes through here: to the publisher's own domain, at a public address, connected to the
-    very address that was checked (a name that answers differently the second time gets nowhere)."""
-
-    def __init__(self, plugin_url: str):
-        self.plugin_url, self.inner = plugin_url, httpx.AsyncHTTPTransport()
-
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        if why := own(str(request.url), self.plugin_url):
-            raise Refused(why)
-        host = request.url.host
-        found = await _resolve(host, request.url.port or 443)
-        if not found:
-            raise NoAnswer(f"{host} has no address")
-        if not all(ipaddress.ip_address(a).is_global for a in found):
-            raise Refused(f"{host} is a private address")
-        return await self.inner.handle_async_request(httpx.Request(
-            request.method, request.url.copy_with(host=found[0]), headers=request.headers, stream=request.stream,
-            extensions={**request.extensions, "sni_hostname": host}))
-
-    async def aclose(self) -> None:
-        await self.inner.aclose()
-
-
-async def _ask(plugin_url: str, method: str, url: str, **body) -> tuple[int, dict]:
-    """(status, its JSON object or {}). A redirect is an answer, never followed."""
-    try:
-        async with httpx.AsyncClient(transport=Guard(plugin_url), timeout=TIMEOUT, trust_env=False) as c:
-            r = await c.request(method, url, headers={"accept": "application/json"}, **body)
-    except httpx.HTTPError as e:
-        raise NoAnswer(f"{urlsplit(url).hostname} didn't answer ({type(e).__name__})") from None
-    try:
-        got = r.json()
-    except ValueError:
-        got = {}
-    return r.status_code, got if isinstance(got, dict) else {}
 
 
 def _words(host: str, status: int, got: dict) -> str:
@@ -118,48 +43,13 @@ def _words(host: str, status: int, got: dict) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------- signing in
-def _same(a, b: str) -> bool:
-    """The same address, one trailing slash aside."""
-    return isinstance(a, str) and (a == b or a + "/" == b or a == b + "/")
-
-
-async def _discover(url: str) -> dict:
-    """The publisher's sign-in server, as it describes itself (RFC 9728, RFC 8414), every address checked."""
-    async def first(base: str, name: str, path: str) -> dict:
-        for p in dict.fromkeys((path.rstrip("/"), "")):
-            status, got = await _ask(url, "GET", f"{base}{WELL_KNOWN}{name}{p}")
-            if status == 200 and got:
-                return got
-        return {}
-    u = urlsplit(url)
-    issuer = f"https://{u.netloc}"
-    about = await first(issuer, "protected-resource", u.path)
-    if about:
-        if not _same(about.get("resource"), url):
-            raise Refused("its sign-in is for another address than the plugin's")
-        issuer = str((about.get("authorization_servers") or [issuer])[0])
-        if why := own(issuer, url):
-            raise Refused(why)
-    i = urlsplit(issuer)
-    meta = await first(f"https://{i.netloc}", "authorization-server", i.path)
-    if not _same(meta.get("issuer"), issuer):
-        raise Refused(f"{i.hostname} doesn't describe a sign-in astryx can use")
-    if not meta.get("registration_endpoint"):
-        raise Refused(f"{i.hostname} only takes apps registered by hand")
-    if "S256" not in (meta.get("code_challenge_methods_supported") or []):
-        raise Refused(f"{i.hostname} doesn't protect a sign-in's code (PKCE)")
-    for k in ("authorization_endpoint", "token_endpoint", "registration_endpoint", "revocation_endpoint"):
-        if (meta.get(k) or k != "revocation_endpoint") and (why := own(meta.get(k), url)):
-            raise Refused(why)
-    return meta
-
-
 async def start(pid: str, url: str, redirect: str, scopes: list[str] | None = None) -> str:
     """Begin the owner's sign-in; returns the publisher's page to open. `redirect` names the org and the plugin, and is
     the client's only return address. A sign-in already begun is replaced."""
-    meta = await _discover(url)
+    from . import publisher
+    meta = await publisher.discover(url)
     methods = meta.get("token_endpoint_auth_methods_supported") or []
-    status, client = await _ask(url, "POST", meta["registration_endpoint"], json={
+    status, client = await publisher.ask(url, "POST", meta["registration_endpoint"], json={
         "client_name": "astryx", "redirect_uris": [redirect], "response_types": ["code"],
         "grant_types": ["authorization_code", "refresh_token"],
         "token_endpoint_auth_method": "none" if "none" in methods else "client_secret_post"})
@@ -207,7 +97,8 @@ async def finish(pid: str, url: str, landed: str) -> None:
 
 
 async def _token(rec: dict, **grant) -> tuple[int, dict]:
-    return await _ask(rec["url"], "POST", rec["token_endpoint"], data={**grant, **rec["client"], "resource": rec["url"]})
+    from . import publisher
+    return await publisher.ask(rec["url"], "POST", rec["token_endpoint"], data={**grant, **rec["client"], "resource": rec["url"]})
 
 
 def _tokens(t: dict) -> dict:
@@ -326,8 +217,9 @@ async def sign_out(pid: str) -> None:
         return rec
     rec = store.seal(pid, drop)
     if rec.get("revocation_endpoint"):
+        from . import publisher
         try:
-            await _ask(rec["url"], "POST", rec["revocation_endpoint"],
-                       data={"token": rec.get("refresh") or rec["access"], **rec["client"]})
+            await publisher.ask(rec["url"], "POST", rec["revocation_endpoint"],
+                                data={"token": rec.get("refresh") or rec["access"], **rec["client"]})
         except Refused:
             pass

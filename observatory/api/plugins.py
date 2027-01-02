@@ -102,7 +102,8 @@ async def plugins(request: Request):
                     "login": (m.get("login") or {}).get("kind", "none"), "signed_in": login.signed_in(e["id"], G.transport(e)["url"]),
                     "signing_in": login.signing_in(e["id"]),
                     "light": D.light(lights.get(e["id"], [])), "notice": m.get("notice", "")})
-    return {"plugins": out, "domains_as_of": login.SUFFIXES_OF}
+    from astryx.plugins import publisher
+    return {"plugins": out, "domains_as_of": publisher.SUFFIXES_OF}
 
 
 @router.get("/api/plugins/{pid}/review")
