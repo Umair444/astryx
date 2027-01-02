@@ -91,9 +91,13 @@ def rep(**rungs):
     return {"sites": sites, "covering": {}, "gates": {}, "extractors": {}, "blind": [], "run_not_searched": [], "stamp": STAMP}
 
 
-def red(led, r):
+def said(led, r, where="red"):
+    """What enforce says there, each line as its rule and the site's function."""
     out = enforce.enforce("", ledger=led, dsn="postgresql://nobody@127.0.0.1:1/none", rep=r)
-    return [x.split(" ", 1)[0] + " " + x.split("::", 1)[1].split(" ")[0] for x in out["red"]]
+    return [x.split(" ", 1)[0] + " " + x.split("::", 1)[1].split(" ")[0].rstrip(":") for x in out[where] if "::" in x]
+
+
+red = said
 
 
 print("B baseline")
@@ -148,7 +152,8 @@ for debt, rung in (("EXECUTED", "EXECUTED"), ("UNEXECUTED", "EXECUTED"), ("EXECU
 led = {"header": {}, "covering": {}, "rows": {M: {"debt": "EXECUTED", "reason": "seed", "fn": touched.fingerprint(M)}},
        "extractors": {"tests/x.py": {"gates": ["gx"], "listed_since": datetime.date.today().isoformat()}}}
 r = {**rep(**{M: DDL}), "covering": {M: ["gx"]}, "extractors": {"tests/x.py": ["gx"]}}
-arm("a fall to FIXTURE-DDL that a listed extractor explains is reported, not red", red(led, r) == [], red(led, r))
+arm("a fall to FIXTURE-DDL that a listed extractor explains is reported, not red", (said(led, r), said(led, r, "report")) == ([], ["EX3 C.m"]),
+    (said(led, r), said(led, r, "report")))
 T.cleanup()
 
 print("F on the real tree")

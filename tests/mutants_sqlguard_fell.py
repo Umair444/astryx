@@ -22,4 +22,6 @@ MUTANTS = {
         (LE, 'row.get("fn") in (None, fn) and not judge.fell(row["debt"], rung):', 'row.get("fn") is None:'),
     "F8 a listed extractor excuses nothing":
         (EN, 's["rung"] == "EXECUTED/FIXTURE-DDL" and cov and', 'not fell and s["rung"] == "EXECUTED/FIXTURE-DDL" and cov and'),
+    "F9 what it excuses goes unsaid":
+        (EN, 'report.append(f"EX3', '(f"EX3'),
 }
