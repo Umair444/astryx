@@ -102,8 +102,7 @@ async def plugins(request: Request):
                     "login": (m.get("login") or {}).get("kind", "none"), "signed_in": login.signed_in(e["id"], G.transport(e)["url"]),
                     "signing_in": login.signing_in(e["id"]),
                     "light": D.light(lights.get(e["id"], [])), "notice": m.get("notice", "")})
-    from astryx.plugins import publisher
-    return {"plugins": out, "domains_as_of": publisher.SUFFIXES_OF}
+    return {"plugins": out, "domains_as_of": login.domains_as_of()}
 
 
 @router.get("/api/plugins/{pid}/review")
@@ -496,7 +495,7 @@ class Login(BaseModel):
 async def set_login(request: Request, pid: str, body: Login):
     """The owner pastes the org's key at this publisher (login kind "key"). It is kept in the plugin's 0600 secrets file,
     never shown back, sent only to the manifest's declared hosts (or the plugin's own socket), never on a person's call.
-    An empty key forgets it, or ends a sign-in."""
+    An empty key forgets it, or ends a sign-in; `untold` says why the publisher may still hold it open."""
     if (d := _deny_decide(request)):
         return d
     e = store.get(pid)
@@ -505,11 +504,10 @@ async def set_login(request: Request, pid: str, body: Login):
     key = body.key.strip()
     if key and (len(key) > 4096 or any(c.isspace() for c in key)):
         return _err("a key is one line, with no spaces")
-    if key:
-        login.paste(pid, G.transport(e)["url"], key)
-    else:
-        await login.sign_out(pid)
-    return {"ok": True, "login": bool(key)}
+    if not key:
+        return {"ok": True, "login": False, "untold": await login.sign_out(pid)}
+    login.paste(pid, G.transport(e)["url"], key)
+    return {"ok": True, "login": True}
 
 
 class Begin(BaseModel):

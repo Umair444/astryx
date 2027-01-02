@@ -306,11 +306,20 @@ try:
         p = mine(r.json()["plugins"])
         arm("the page says signed in, where a sign-in waits, and the suffix list's date; no token", p["signed_in"] is True
             and p["signing_in"] == "auth.shop.example" and r.json()["domains_as_of"].isdigit() and "-live" not in r.text, p)
+        from importlib.metadata import PackageNotFoundError
+
+        def missing(name):
+            raise PackageNotFoundError(name)
+        had, login.version = login.version, missing
+        r = await c.get("/api/plugins", headers=H("owner"))
+        login.version = had
+        arm("without the suffix list installed the page still lists every plugin", r.status_code == 200
+            and r.json()["domains_as_of"] is None and mine(r.json()["plugins"])["signed_in"], r.text[:300])
         no = await c.post("/api/plugins/pub/login", json={"key": ""}, headers=H("key"))
         out = await c.post("/api/plugins/pub/login", json={"key": ""}, headers=H("owner"))
         p = mine((await c.get("/api/plugins", headers=H("owner"))).json()["plugins"])
         arm("signing out is the owner's, and forgets a waiting one too", no.status_code == 403 and out.status_code == 200
-            and not p["signed_in"] and not p["signing_in"], (no.status_code, out.text, p))
+            and not p["signed_in"] and not p["signing_in"] and "may still be open" in out.json()["untold"], (no.status_code, out.text, p))
         await c.aclose()
         await pool.close()
 

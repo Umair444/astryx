@@ -6,7 +6,7 @@ plugin's publisher, whose tokens core holds because core carries the bearer.
     start(pid, url, redirect)   owner: register a client, keep one pending sign-in, return the publisher's page to open
     finish(pid, url, landed)    owner: the ONLY place a code is exchanged
     bearer(pid, url)            a call: what to send, refreshed when it is about to run out; never a sign-in
-    sign_out(pid)               forget it, and tell the publisher
+    sign_out(pid)               forget it, tell the publisher, and say so when it wasn't told
 
 What holds it up:
 - Where the owner signs in, and where a token goes, is never the manifest's word: see publisher.py.
@@ -25,6 +25,7 @@ import hmac
 import secrets
 import time
 from contextlib import asynccontextmanager
+from importlib.metadata import PackageNotFoundError, version
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from . import decide as D, store
@@ -34,6 +35,23 @@ PENDING_S, EARLY_S, WAIT_S = 600, 60, 20.0
 
 class Refused(Exception):
     """No sign-in, or no credential to send: why, in a line."""
+
+
+def _road():
+    """The publisher module, loaded only here: its packages are needed to reach a publisher, and for nothing else."""
+    try:
+        from . import publisher
+    except ImportError as e:
+        raise Refused(f"signing in needs a package this install lacks ({e.name}): run ./init.sh") from None
+    return publisher
+
+
+def domains_as_of() -> str | None:
+    """The date (YYYYMMDD) of the list that says whose domain a host is on; None when it isn't installed."""
+    try:
+        return version("publicsuffixlist").rsplit(".", 1)[-1]
+    except PackageNotFoundError:
+        return None
 
 
 def _words(host: str, status: int, got: dict) -> str:
@@ -46,10 +64,10 @@ def _words(host: str, status: int, got: dict) -> str:
 async def start(pid: str, url: str, redirect: str, scopes: list[str] | None = None) -> str:
     """Begin the owner's sign-in; returns the publisher's page to open. `redirect` names the org and the plugin, and is
     the client's only return address. A sign-in already begun is replaced."""
-    from . import publisher
-    meta = await publisher.discover(url)
+    road = _road()
+    meta = await road.discover(url)
     methods = meta.get("token_endpoint_auth_methods_supported") or []
-    status, client = await publisher.ask(url, "POST", meta["registration_endpoint"], json={
+    status, client = await road.ask(url, "POST", meta["registration_endpoint"], json={
         "client_name": "astryx", "redirect_uris": [redirect], "response_types": ["code"],
         "grant_types": ["authorization_code", "refresh_token"],
         "token_endpoint_auth_method": "none" if "none" in methods else "client_secret_post"})
@@ -97,8 +115,7 @@ async def finish(pid: str, url: str, landed: str) -> None:
 
 
 async def _token(rec: dict, **grant) -> tuple[int, dict]:
-    from . import publisher
-    return await publisher.ask(rec["url"], "POST", rec["token_endpoint"], data={**grant, **rec["client"], "resource": rec["url"]})
+    return await _road().ask(rec["url"], "POST", rec["token_endpoint"], data={**grant, **rec["client"], "resource": rec["url"]})
 
 
 def _tokens(t: dict) -> dict:
@@ -208,18 +225,25 @@ def paste(pid: str, url: str, key: str) -> None:
     store.seal(pid, lambda s: s.__setitem__("login", {"url": url, "key": key}))
 
 
-async def sign_out(pid: str) -> None:
-    """Forget the credential, then tell the publisher (it may not hear)."""
+async def sign_out(pid: str) -> str:
+    """Forget the credential, whatever comes next, then tell the publisher. Returns "" or, when a sign-in may live on
+    there, a line for the owner."""
     def drop(s: dict) -> dict:
         s.pop("signing_in", None)
         rec = _record(pid)
         s.pop("login", None)
         return rec
     rec = store.seal(pid, drop)
-    if rec.get("revocation_endpoint"):
-        from . import publisher
-        try:
-            await publisher.ask(rec["url"], "POST", rec["revocation_endpoint"],
-                                data={"token": rec.get("refresh") or rec["access"], **rec["client"]})
-        except Refused:
-            pass
+    if "access" not in rec:
+        return ""
+    host = urlsplit(rec["url"]).hostname
+    try:
+        if not rec.get("revocation_endpoint"):
+            raise Refused(f"{host} has no way to be told")
+        status, got = await _road().ask(rec["url"], "POST", rec["revocation_endpoint"],
+                                        data={"token": rec.get("refresh") or rec["access"], **rec["client"]})
+        if status != 200:
+            raise Refused(_words(host, status, got))
+    except Refused as e:
+        return f"Signed out here, but the sign-in may still be open at {host}: {e}. End it on their site too."
+    return ""

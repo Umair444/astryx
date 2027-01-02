@@ -164,7 +164,7 @@ def domain():
         "http://auth.shop.example/", "https://me@auth.shop.example/", "https://93.184.216.34/", "", None)))
     arm("one trailing slash aside, the same address; nothing else is", road._same(URL + "/", URL) and road._same(URL, URL + "/")
         and not any(road._same(x, URL) for x in (URL.replace("/mcp", "/MCP"), URL + "/x", URL + "//", None)))
-    arm("the suffix list says its date", len(road.SUFFIXES_OF) == 8 and road.SUFFIXES_OF.isdigit(), road.SUFFIXES_OF)
+    arm("the suffix list says its date", len(login.domains_as_of()) == 8 and login.domains_as_of().isdigit(), login.domains_as_of())
 
 
 async def start():
@@ -414,12 +414,22 @@ async def out():
     road.httpx.AsyncHTTPTransport = lambda *a, **k: httpx.MockTransport(_answer)
     p = publisher()
     await signed_in(p)
-    await login.sign_out("shop")
-    arm("forgotten, and the publisher told", not login.signed_in("shop", URL) and p.asked("/revoke")[0][2]["token"] == ["refresh-0001"])
+    said = await login.sign_out("shop")
+    arm("forgotten, and the publisher told", said == "" and not login.signed_in("shop", URL) and p.asked("/revoke")[0][2]["token"] == ["refresh-0001"])
     await signed_in(p)
     p.down = True
-    await login.sign_out("shop")
-    arm("a publisher that is down changes nothing: forgotten", not login.signed_in("shop", URL))
+    said = await login.sign_out("shop")
+    arm("a publisher that is down: forgotten all the same, and the owner hears it may live on there",
+        not login.signed_in("shop", URL) and "may still be open" in said and "didn't answer" in said, said)
+    p.down = False
+    for name, change in (("has no way to be told", {"revocation_endpoint": None}),
+                         ("status 302", {"revocation_endpoint": "https://auth.shop.example/hop"})):
+        await signed_in(p)
+        store.seal("shop", lambda s: s["login"].update(change))
+        said = await login.sign_out("shop")
+        arm(f"…nor told: {name}", not login.signed_in("shop", URL) and "may still be open" in said and name in said, said)
+    login.paste("shop", URL, "a-pasted-key")
+    arm("a pasted key has nobody to tell", await login.sign_out("shop") == "" and not login.signed_in("shop", URL))
 
 
 def alone():
@@ -430,6 +440,27 @@ def alone():
         r = subprocess.run([sys.executable, "-c", blocked + f"import {what}"], capture_output=True, text=True,
                            env={**os.environ, "PYTHONPATH": str(REPO / "src")})
         arm(f"{what} loads", r.returncode == 0, r.stderr[-300:])
+    r = subprocess.run([sys.executable, "-c", blocked + """
+import asyncio
+from astryx.plugins import login, store
+URL = "https://mcp.shop.example/mcp"
+REC = {"url": URL, "access": "access-0001", "refresh": "refresh-0001", "until": 0, "client": {},
+       "token_endpoint": "https://auth.shop.example/t", "revocation_endpoint": "https://auth.shop.example/r"}
+store.seal("bare", lambda s: s.__setitem__("login", REC))
+for step in (login.start("bare", URL, "http://127.0.0.1/?x=1"), login.bearer("bare", URL)):
+    try:
+        asyncio.run(step)
+    except login.Refused as e:
+        print(e)
+print("kept" if login.signed_in("bare", URL) else "lost")
+print(asyncio.run(login.sign_out("bare")))
+print("kept" if login.signed_in("bare", URL) else "forgotten")
+"""], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(REPO / "src")})
+    said = r.stdout.splitlines()
+    arm("signing in and renewing say which package is missing; the sign-in is kept, and signing out still forgets it",
+        len(said) == 5 and all("httpx" in said[i] and "init.sh" in said[i] for i in (0, 1, 3)) and "may still be open" in said[3]
+        and (said[2], said[4]) == ("kept", "forgotten"),
+        r.stdout + r.stderr[-300:])
 
 
 HTTP = None

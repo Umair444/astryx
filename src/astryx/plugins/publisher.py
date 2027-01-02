@@ -8,16 +8,15 @@ A plugin's manifest is a stranger's words, so nothing in it says where the owner
 (sign-in page, registration, token, revocation) must be https on the plugin url's OWN registrable domain (`own`): a
 plugin naming another company's sign-in would otherwise be sent the owner's token for that company. This holds where
 everything under that domain is the publisher's. It doesn't where a company lets strangers publish by path on the domain
-it signs people in at, nor for a shared domain newer than the suffix list (`SUFFIXES_OF`).
+it signs people in at, nor for a shared domain newer than the suffix list (`login.domains_as_of`).
 
-Its own module because only signing in needs these packages: login imports it where it asks, so reading a credential, a
+Its own module because only signing in needs these packages: login loads it where it asks (`_road`), so reading a credential, a
 plugin call and everything built on them run without."""
 from __future__ import annotations
 
 import asyncio
 import ipaddress
 import socket
-from importlib.metadata import version
 from urllib.parse import urlsplit
 
 import httpx
@@ -26,7 +25,6 @@ from publicsuffixlist import PublicSuffixList
 from .login import Refused
 
 SUFFIXES = PublicSuffixList()                      # bundled, its private section (github.io, workers.dev) included
-SUFFIXES_OF = version("publicsuffixlist").rsplit(".", 1)[-1]                   # the list's date, YYYYMMDD
 TIMEOUT = 10.0
 WELL_KNOWN = "/.well-known/oauth-"
 

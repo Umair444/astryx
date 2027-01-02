@@ -12,7 +12,9 @@ export async function signInAt(id: string): Promise<void> {
   const { page } = await apiSend<{ page: string }>('POST', `/plugins/${id}/oauth/start`, { origin: location.origin })
   location.assign(page)
 }
-export const signOutOf = (id: string) => apiSend('POST', `/plugins/${id}/login`, { key: '' })
+/* What the owner should hear about it, '' when it is over on both sides. */
+export const signOutOf = async (id: string) =>
+  (await apiSend<{ untold: string }>('POST', `/plugins/${id}/login`, { key: '' })).untold
 
 async function of<T>(b: Back, path: string, body?: unknown): Promise<T> {
   const r = await fetch(`${b.org ? `/o/${b.org}` : ''}/api/plugins${path}`, body === undefined ? { cache: 'no-store' }

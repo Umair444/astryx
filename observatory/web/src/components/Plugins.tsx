@@ -55,9 +55,10 @@ export default function Plugins() {
 
   if (!rows) return null                         // not the owner
 
+  /* A line the action answers with is said above the list, like an error. */
   async function act(fn: () => Promise<unknown>) {
     setErr(null)
-    try { await fn(); await load() } catch (e) { setErr(message(e)) }
+    try { const said = await fn(); await load(); if (said && typeof said === 'string') setErr(said) } catch (e) { setErr(message(e)) }
   }
 
   return (
